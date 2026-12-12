@@ -60,6 +60,20 @@ final class CrossNames {
         demo = new Label[]{a, b};
     }
 
+    /**
+     * Pruebas («cruces-demo:2», 2.50 r3): varios cruces seguidos, tan juntos que unos globitos chocan con otros, con la
+     * flecha o con la píldora y tienen que irse al otro lado de su calle (así se vio en el Picanto el globito vacío).
+     */
+    static void demoCrowded(double la, double lo, float br) {
+        if (Float.isNaN(br)) br = 0;
+        Label[] d = {
+            make("Calle 45", la, lo, br, 6, 1), make("Carrera 26B", la, lo, br, 38, 1), make("Carrera 26C", la, lo, br, 44, 1),
+            make("Carrera 26D", la, lo, br, 50, -1), make("Calle 11", la, lo, br, 90, 1), make("Carrera 19D", la, lo, br, 150, -1)
+        };
+        for (Label l : d) l.since = 0;
+        demo = d;
+    }
+
     private static Label make(String name, double la, double lo, double br, double along, int side) {
         double[] c = off(la, lo, br, along), sd = off(c[0], c[1], br + 90 * side, 25);
         Label l = new Label();

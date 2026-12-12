@@ -278,7 +278,7 @@ if part 1; then
   step cruces-centro carro:centro 2
   step cruces-2d mapa-3d:0 3
   step cruces-norte rumbo:0 3
-  for t in faro carbono cards cockpit mirage; do step "cruces-$t" "tema-premium:$t" 6; done
+  for t in faro carbono cards cockpit mirage; do step "cruces-$t" "tema-premium:$t" 6; step "cruces-$t-inicio" inicio 3; done
   step cruces-sin-premium tema-premium: 6
   step cruces-demo-fin cruces-demo:0 2
   step cruces-calle-fin calle-demo: 2
@@ -539,6 +539,37 @@ if part 2; then
 fi
 # ════ Parte 3: escáner OBD y temas de pago ════
 if part 3; then
+  # ── 2.50 r3 (Andrés, Picanto): «Abajo» con el panel de Android Auto PLEGADO en los temas gratis y Aurora (antes el carro
+  # se quedaba en el centro), globitos apretados (el texto siempre dentro de su globito) y Sport Cockpit en Mapa (la píldora
+  # encima de la pestaña de la hora) y en Cabina (la flecha y la píldora encima de la atribución). «inicio» cierra Ajustes.
+  step abajo-r3-3d mapa-3d:1 3
+  step abajo-r3-abajo carro:abajo 3
+  step abajo-r3-rumbo rumbo:1 5
+  step abajo-r3-calle calle-demo:Calle_16 3
+  for n in 1 4; do
+    step "abajo-r3-gratis$n" "tema-gratis:$n" 6
+    step "abajo-r3-gratis$n-plegado" pref:aa_panel_open=false 6
+    step "abajo-r3-gratis$n-pos" pos:4.6533,-74.0836,45,30 4
+    step "abajo-r3-gratis$n-apretados" cruces-demo:2 3
+    step "abajo-r3-gratis$n-fin" cruces-demo:0 2
+  done
+  step abajo-r3-aurora tema-premium:aurora 6
+  step abajo-r3-aurora-inicio inicio 3
+  step abajo-r3-aurora-pos pos:4.6533,-74.0836,45,30 4
+  step abajo-r3-aurora-apretados cruces-demo:2 3
+  step abajo-r3-cockpit tema-premium:cockpit 6
+  step abajo-r3-cockpit-cabina cabina:0 3
+  step abajo-r3-cockpit-pos pos:4.6533,-74.0836,45,30 4
+  step abajo-r3-cockpit-mapa cabina:1 4
+  step abajo-r3-cockpit-vuelve cabina:0 3
+  step abajo-r3-sin-premium tema-premium: 6
+  step abajo-r3-abierto pref:aa_panel_open=true 6
+  step abajo-r3-fin cruces-demo:0 2
+  step abajo-r3-calle-fin calle-demo: 2
+  step abajo-r3-centro carro:centro 2
+  step abajo-r3-2d mapa-3d:0 3
+  step abajo-r3-norte rumbo:0 3
+  step abajo-r3-clasico tema-gratis:1 6
   # ── escáner OBD-II: panel, subpáginas y guía ──
   step obd-demo obd-demo 20
   step obd-panel obd-panel 4 1

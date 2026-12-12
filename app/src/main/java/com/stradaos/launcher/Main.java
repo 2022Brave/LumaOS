@@ -1181,8 +1181,25 @@ public class Main extends Activity {
                     if (liveMap != null) liveMap.invalidate();
                 }
                 else if (v.startsWith("cruces-demo:")) {
-                    CrossNames.demo(v.endsWith("1"), wLat, wLon, LiveMapView.headingUp ? 90f : 0f);
+                    // «cruces-demo:1» dos globitos; 2.50 r3: «cruces-demo:2» varios juntos (unos tienen que irse al otro lado
+                    // de su calle o encima de la píldora: así se ve que el texto va siempre dentro de su globito)
+                    float dbr = LiveMapView.headingUp ? (Float.isNaN(testBr) ? 90f : testBr) : 0f;
+                    if (v.endsWith("2")) CrossNames.demoCrowded(wLat, wLon, dbr);
+                    else CrossNames.demo(v.endsWith("1"), wLat, wLon, dbr);
                     if (liveMap != null) liveMap.invalidate();
+                }
+                else if (v.startsWith("pos:")) {
+                    // 2.50 r3: «pos:LAT,LON,RUMBO,KMH» = cuatro lecturas del GPS en ese punto (con rumbo y velocidad), para las
+                    // capturas del mapa en cada tema con el nombre de la calle y las calles que cruzan del .map
+                    String[] pa = v.substring(4).split(",");
+                    final double pLa = Double.parseDouble(pa[0]), pLo = Double.parseDouble(pa[1]);
+                    final float pBr = pa.length > 2 ? Float.parseFloat(pa[2]) : 0f, pKmh = pa.length > 3 ? Float.parseFloat(pa[3]) : 30f;
+                    testBr = pBr;
+                    for (int k = 0; k < 4; k++) h.postDelayed(new Runnable() { public void run() {
+                        Location l = new Location(LocationManager.GPS_PROVIDER);
+                        l.setLatitude(pLa); l.setLongitude(pLo); l.setBearing(pBr); l.setSpeed(pKmh / 3.6f); l.setTime(System.currentTimeMillis());
+                        feedMap(l);
+                    }}, k * 700L);
                 }
                 else if (v.startsWith("cobalto-acento:")) {   // 2.50 (#130)
                     prefs.edit().putBoolean("cobalto_accent", v.endsWith("1")).apply(); applyAccent(); rebuild();
@@ -1670,7 +1687,7 @@ public class Main extends Activity {
         ckClock = false; ckGauge = null; ckLogo = null; ckRing = null; ckHoleMask = null; ckTap = null; ckDot = null;
         ckMapUi = null; ckMaintBox = null; ckWxIc = null; ckWxTv = null; ckCityTv = null;
         if (ckAnim != null) { ckAnim.cancel(); ckAnim = null; }
-        if (liveMap != null) liveMap.clearHoleFocus();
+        if (liveMap != null) { liveMap.clearHoleFocus(); liveMap.clearBottomBlock(); }
         if (premium) buildPremium();
         else {
             buildTop();
@@ -3441,6 +3458,7 @@ public class Main extends Activity {
         mapGauge = null;
         ctlTopEdge = 0; ctlBottomEdge = 9999;
         boolean gaugeTopLeft = false;
+        View gaugeView = null;   // 2.50 r3: para que los globitos de las calles no queden encima
         // Aurora con «Solo mapa»: velocímetro mixto abajo a la izquierda (horizontal y vertical)
         final boolean premGauge = premium && mapOnly && carSpeed;
         if (premGauge || (!premium && !showCar && carSpeed && prefs.getBoolean("map_gauge", false))) {
@@ -3472,8 +3490,12 @@ public class Main extends Activity {
                 mapGaugeBox = gb;
             } else mapGaugeBox = null;
             place(card, gb, gx, gy, gs, gs);
+            gaugeView = gb;
             if (!gLeft) { if (gBottom) ctlBottomEdge = Math.min(ctlBottomEdge, gy); else ctlTopEdge = Math.max(ctlTopEdge, gy + gs); }
         } else mapGaugeBox = null;
+        // 2.50 r3: lo que flota sobre el mapa (botón del navegador, mini velocímetro, «Mapa en vivo» / «Ir a…»): los
+        // globitos de las calles que cruzan no se ponen encima (ahora bajan hasta el panel plegado, donde está el botón)
+        if (liveMap != null && !faroT) liveMap.setFloating(navBtn, gaugeView, mapTagBox);
         // 2.35: los botones de «Explorar» (a la derecha) quedan entre lo de arriba y lo de abajo de este tema
         if (liveMap != null && !faroT) {
             float cb = Math.min(hasPanel ? panelY - 28 : mapH, ctlBottomEdge);
@@ -7452,6 +7474,8 @@ public class Main extends Activity {
 
     private String ckDock = "left";
     private boolean ckPlayerLeft = true, ckWide, ckClock;
+    /** Pruebas: el rumbo del último «pos:» (para que «cruces-demo» ponga los globitos delante del carro). */
+    private float testBr = Float.NaN;
     private float ckTopH, ckRailX, ckRailY, ckRailW, ckRailH, ckDockX, ckDockY, ckDockW, ckDockH,
         ckBodyX, ckBodyY, ckBodyW, ckBodyH, ckPX, ckPY, ckPW, ckPH, ckIns,
         ckPlX, ckPlY, ckPlW, ckPlH, ckMtX, ckMtY, ckMtW, ckMtH;
@@ -7762,6 +7786,12 @@ public class Main extends Activity {
         if (ckHoleMask != null) ckHoleMask.setHole(l * s, tp * s, rt * s, bt * s, rad * s);
         if (ckRing != null) ckRing.set(l * s, tp * s, rt * s, bt * s, rad * s, 1 - t);
         if (liveMap != null) liveMap.setHoleFocus(l * s, tp * s, rt * s, bt * s);
+        // 2.50 r3 (Andrés, Picanto): en Mapa, la pestaña de la hora y el clima (y encima los puntitos del carrusel) tapa el
+        // centro de abajo del mapa: el carro sube lo justo para que la píldora del nombre quede encima de ella, no detrás
+        if (liveMap != null) {
+            if (t > 0.5f) liveMap.setBottomBlock((W / 2 - ckTabW / 2) * s, (H - ckTabH * 0.62f - 16) * s, (W / 2 + ckTabW / 2) * s, H * s);
+            else liveMap.clearBottomBlock();
+        }
         if (ckGauge != null) {
             // chico abajo a la izquierda, adentro de la curva de la píldora
             float small = H * 0.42f, sc = 1 + (small / D - 1) * t;

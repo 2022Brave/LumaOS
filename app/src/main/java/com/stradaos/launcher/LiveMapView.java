@@ -253,6 +253,52 @@ public class LiveMapView extends View {
     }
     void clearHoleFocus() { if (focusOn) { focusOn = false; invalidate(); } }
 
+    // 2.50 r3 (Andrés, Picanto): en la vista Mapa de Sport Cockpit la pestaña de la hora y el clima tapa el centro de
+    // abajo del mapa; la píldora del nombre quedaba detrás de ella. Main dice dónde está (px) y el carro sube lo justo.
+    private final RectF bottomBlock = new RectF();
+    void setBottomBlock(float l, float t, float r, float b) {
+        if (bottomBlock.left == l && bottomBlock.top == t && bottomBlock.right == r && bottomBlock.bottom == b) return;
+        bottomBlock.set(l, t, r, b);
+        invalidate();
+    }
+    void clearBottomBlock() { if (!bottomBlock.isEmpty()) { bottomBlock.setEmpty(); invalidate(); } }
+
+    // 2.50 r3: botones y tarjetas que flotan encima del mapa (los temas gratis y Aurora/Cobalto/Mirage): los globitos de
+    // las calles que cruzan no se ponen encima. Se miden en cada cuadro (el botón del navegador baja con el panel plegado).
+    private View[] floating = new View[0];
+    private final int[] locF = new int[2];
+    void setFloating(View... vs) { floating = vs != null ? vs : new View[0]; }
+
+    private void addFloating(java.util.ArrayList<RectF> into) {
+        if (floating.length == 0) return;
+        getLocationInWindow(locA);
+        for (View v : floating) {
+            if (v == null || v.getVisibility() != View.VISIBLE || v.getAlpha() < 0.05f || v.getWidth() <= 0) continue;
+            v.getLocationInWindow(locF);
+            float x = locF[0] - locA[0], y = locF[1] - locA[1];
+            into.add(new RectF(x - 4 * s, y - 4 * s, x + v.getWidth() + 4 * s, y + v.getHeight() + 4 * s));
+        }
+    }
+
+    /** Cuánto se mete hacia adentro el borde del hueco (círculo o píldora de Sport Cockpit) a la altura y; 0 sin hueco. */
+    private float holeInset(float y) {
+        if (!focusOn) return 0;
+        float rad = Math.min(fR - fL, fB - fT) / 2f;
+        float dy = y < fT + rad ? fT + rad - y : y > fB - rad ? y - (fB - rad) : 0;
+        if (dy <= 0) return 0;
+        if (dy >= rad) return rad;
+        return rad - (float) Math.sqrt(rad * rad - dy * dy);
+    }
+
+    /** ¿El rectángulo se ve entero dentro del hueco? (sin hueco, siempre) */
+    private boolean inHole(RectF r) {
+        if (!focusOn) return true;
+        float tol = 2 * s;
+        if (r.top < fT - tol || r.bottom > fB + tol) return false;
+        float in = Math.max(holeInset(r.top), holeInset(r.bottom)) - tol;
+        return r.left >= fL + in && r.right <= fR - in;
+    }
+
     // Tema Cobalto: el mapa se difumina hacia un borde (1 = derecha, 2 = abajo) hasta quedar en el fondo.
     private int fadeEdge;
     private float fadeLen;
@@ -410,12 +456,29 @@ public class LiveMapView extends View {
      * Etiqueta con el nombre de la vía, centrada debajo del carro (x, y). Si abajo no cabe (panel de Android Auto,
      * el reproductor de Carbono, el borde del hueco de Cabina) va encima; si tampoco, no se dibuja.
      */
-    /** Hasta dónde puede llegar la píldora del nombre por abajo (panel de Android Auto y CarPlay, su flechita, el difuminado). */
+    /**
+     * Hasta dónde puede llegar la píldora del nombre por abajo: el panel de Android Auto y CarPlay (o el reproductor de
+     * Carbono) tal como está AHORA, su flechita, el difuminado de Cobalto, el hueco de Sport Cockpit, su pestaña de la
+     * hora y la atribución dentro del círculo de Cabina.
+     * 2.50 r3: antes contaba también ctlBottom, que es el lugar de los botones de «Explorar» y vale como si el panel de
+     * Android Auto estuviera siempre abierto: con el panel plegado (la flechita «^»), en los temas gratis y en Aurora el
+     * carro «Abajo» se quedaba en el centro.
+     */
     private float roadBottom(float h) {
-        float bottom = h - Math.max(coverB, ctlBottom) - 6 * s;
+        float bottom = h - coverB - 6 * s;
         if (fadeEdge == 2 && fadeLen > 0) bottom = Math.min(bottom, h - fadeLen * 0.55f);
+        if (focusOn) bottom = Math.min(bottom, fB - 6 * s);
+        float w = getWidth(), cx = focusOn ? (fL + fR) / 2f : leftInset + (w - leftInset - rightInset) / 2f;
+        float mid = focusOn ? (fT + fB) / 2f : h / 2f;
+        if (!bottomBlock.isEmpty() && bottomBlock.top > mid && bottomBlock.left < cx + 60 * s && bottomBlock.right > cx - 60 * s)
+            bottom = Math.min(bottom, bottomBlock.top - 6 * s);
+        if (focusOn && attrCenter && !attrBox.isEmpty() && attrBox.top > mid && attrBox.left < cx + 60 * s && attrBox.right > cx - 60 * s)
+            bottom = Math.min(bottom, attrBox.top - 4 * s);
         return bottom;
     }
+
+    /** La atribución centrada (Sport Cockpit) tal como se dibujó en el último cuadro (px; vacío si no hay). */
+    private final RectF attrBox = new RectF();
 
     private final float ROAD_BELOW, ROAD_PH;   // separación carro → píldora y alto de la píldora (px)
 
@@ -425,19 +488,24 @@ public class LiveMapView extends View {
         if (n == null) return;
         float l = leftInset + 8 * s, r = w - rightInset - 8 * s;
         float bottom = roadBottom(h), top = 6 * s;
-        if (focusOn) { l = Math.max(l, fL + 6 * s); r = Math.min(r, fR - 6 * s); top = fT + 6 * s; bottom = Math.min(bottom, fB - 6 * s); }
-        float maxW = Math.min(r - l, Math.min(380 * s, (w - leftInset - rightInset) * 0.7f));
+        if (focusOn) { l = Math.max(l, fL + 6 * s); r = Math.min(r, fR - 6 * s); top = fT + 6 * s; }
         float padX = 12 * s, ph = ROAD_PH;
-        if (maxW < 90 * s) return;
-        roadTxt.setTextSize(14 * s);
-        String t = android.text.TextUtils.ellipsize(n, new android.text.TextPaint(roadTxt), maxW - 2 * padX, android.text.TextUtils.TruncateAt.END).toString();
-        if (t.length() == 0) return;
-        float tw = roadTxt.measureText(t), pw = tw + 2 * padX;
         float py = y + ROAD_BELOW;
         if (py + ph > bottom + 0.5f) py = Math.min(y - 30 * s - ph, Math.max(top, bottom - ph));   // abajo no cabe: encima del carro
         // 2.49: antes, con el carro «Abajo» bajo el borde útil (panel o barra encima del mapa), tampoco cabía encima y no
         // salía; ahora encima del carro basta con que quepa arriba (el carro mismo se ve ahí)
         if (py < top) return;
+        // 2.50 r3: dentro del círculo de Cabina, abajo el círculo es más angosto: la píldora no pasa de su borde
+        if (focusOn) {
+            float in = Math.max(holeInset(py), holeInset(py + ph));
+            l = Math.max(l, fL + in + 4 * s); r = Math.min(r, fR - in - 4 * s);
+        }
+        float maxW = Math.min(r - l, Math.min(380 * s, (w - leftInset - rightInset) * 0.7f));
+        if (maxW < 90 * s) return;
+        roadTxt.setTextSize(14 * s);
+        String t = android.text.TextUtils.ellipsize(n, new android.text.TextPaint(roadTxt), maxW - 2 * padX, android.text.TextUtils.TruncateAt.END).toString();
+        if (t.length() == 0) return;
+        float tw = roadTxt.measureText(t), pw = tw + 2 * padX;
         float px = Math.max(l, Math.min(r - pw, x - pw / 2f));
         roadR.set(px, py, px + pw, py + ph);
         boolean light = Main.MAP_LIGHT;
@@ -477,7 +545,8 @@ public class LiveMapView extends View {
         if (ls.length == 0) return;
         float l = Math.max(vL, leftInset) + 6 * s, r = Math.min(vR, w - rightInset) - 6 * s;
         float top = vT + (tilted ? (vB - vT) * 0.16f : 6 * s);
-        float bottom = Math.min(vB, h - Math.max(coverB, ctlBottom)) - 6 * s;
+        // 2.50 r3: el panel de abajo tal como está ahora (coverB); ctlBottom es el lugar de los botones de «Explorar»
+        float bottom = Math.min(vB, h - coverB) - 6 * s;
         if (fadeEdge == 2 && fadeLen > 0) bottom = Math.min(bottom, h - fadeLen * 0.55f);
         bottom = Math.max(bottom, Math.min(cy + 8 * s, h - 4 * s));   // 2.49: hasta la altura del carro (antes se iban antes del cruce)
         float ph = 22 * s, padX = 8 * s, gap = 10 * s;
@@ -486,6 +555,9 @@ public class LiveMapView extends View {
         crossUsed.clear();
         if (!roadR.isEmpty()) crossUsed.add(new RectF(roadR));
         crossUsed.add(new RectF(cx - 22 * s, cy - 26 * s, cx + 22 * s, cy + 22 * s));   // la flecha del carro
+        if (!bottomBlock.isEmpty()) crossUsed.add(new RectF(bottomBlock));            // Sport Cockpit: la pestaña de la hora
+        if (!attrBox.isEmpty()) crossUsed.add(new RectF(attrBox));                    // Sport Cockpit: la atribución
+        addFloating(crossUsed);                                                        // botones y tarjetas encima del mapa
         boolean light = Main.MAP_LIGHT, fadingIn = false;
         for (CrossNames.Label lb : ls) {
             project(lb.la, lb.lo, 0, fx, fy, cx, cy, ts, n, mapBr, rot, tilted);
@@ -502,26 +574,20 @@ public class LiveMapView extends View {
             float x0 = right ? px + gap : px - gap - pw, y0 = py - ph / 2f;
             if (x0 < l) x0 = l; if (x0 + pw > r) x0 = r - pw;
             if (x0 < l) continue;
-            crossR.set(x0, y0, x0 + pw, y0 + ph);
-            boolean hit = false;
-            for (RectF u : crossUsed) if (RectF.intersects(u, crossR)) { hit = true; break; }
-            if (hit) {   // del otro lado, si allá cabe
-                float xs = right ? px - gap - pw : px + gap;
-                if (xs >= l && xs + pw <= r) {
-                    crossR.set(xs, y0, xs + pw, y0 + ph);
-                    hit = false;
-                    for (RectF u : crossUsed) if (RectF.intersects(u, crossR)) { hit = true; break; }
-                }
-                if (hit && !roadR.isEmpty() && RectF.intersects(roadR, crossR.left == xs ? crossR : new RectF(x0, y0, x0 + pw, y0 + ph))) {
-                    // 2.50: lo que estorba es la píldora del nombre (cuando no cupo debajo del carro): justo encima de ella,
-                    // del lado de la calle, en vez de no salir
-                    y0 = roadR.top - ph - 4 * s;
-                    crossR.set(x0, y0, x0 + pw, y0 + ph);
-                    hit = y0 < top;
-                    if (!hit) for (RectF u : crossUsed) if (RectF.intersects(u, crossR)) { hit = true; break; }
-                }
-                if (hit) continue;
+            float xs = right ? px - gap - pw : px + gap;   // el otro lado
+            boolean otherOk = xs >= l && xs + pw <= r;
+            // 2.50 r3: el globito y su texto van SIEMPRE en el mismo lugar (crossR). En la r2, al pasar al otro lado se
+            // movía el recuadro pero el texto seguía donde estaba: salían globitos vacíos y nombres sueltos al lado.
+            // Orden: del lado de la calle; del otro lado; y, si lo que estorba es la píldora del nombre, justo encima de ella.
+            float minY = top - ph / 2f;   // como antes: basta con que el cruce (la mitad del globito) esté debajo de «top»
+            boolean ok = crossFits(x0, y0, pw, ph, minY);
+            if (!ok && otherOk) ok = crossFits(xs, y0, pw, ph, minY);
+            if (!ok && !roadR.isEmpty()) {
+                float ya = roadR.top - ph - 4 * s;
+                if (RectF.intersects(roadR, new RectF(x0, y0, x0 + pw, y0 + ph))) ok = crossFits(x0, ya, pw, ph, top);
+                if (!ok && otherOk && RectF.intersects(roadR, new RectF(xs, y0, xs + pw, y0 + ph))) ok = crossFits(xs, ya, pw, ph, top);
             }
+            if (!ok) continue;   // crossFits dejó crossR donde va
             crossUsed.add(new RectF(crossR));
             float a = lb.since == 0 ? 1f : Math.max(0f, Math.min(1f, (android.os.SystemClock.uptimeMillis() - lb.since) / 300f));
             if (a < 1f) fadingIn = true;
@@ -538,9 +604,17 @@ public class LiveMapView extends View {
             crossTxt.setColor(MapStyle.contrast() ? (light ? 0xFF000000 : 0xFFFFFFFF) : light ? 0xFF3C4043 : 0xFFE8EAED);
             crossTxt.setAlpha(al);
             Paint.FontMetrics fm = crossTxt.getFontMetrics();
-            c.drawText(t, x0 + padX, y0 + ph / 2f - (fm.ascent + fm.descent) / 2f, crossTxt);
+            c.drawText(t, crossR.left + padX, crossR.centerY() - (fm.ascent + fm.descent) / 2f, crossTxt);
         }
         if (fadingIn) postInvalidateDelayed(FRAME_MS);
+    }
+
+    /** Pone crossR en (x, y) y dice si ahí cabe: no más arriba de minY, sin chocar con nada y (Sport Cockpit) dentro del hueco. */
+    private boolean crossFits(float x, float y, float pw, float ph, float minY) {
+        crossR.set(x, y, x + pw, y + ph);
+        if (y < minY || !inHole(crossR)) return false;
+        for (RectF u : crossUsed) if (RectF.intersects(u, crossR)) return false;
+        return true;
     }
 
     @Override
@@ -868,11 +942,16 @@ public class LiveMapView extends View {
         if (low) {
             float cover = Math.max(coverB, fadeEdge == 2 ? fadeLen * 0.5f : 0);   // Cobalto vertical: se difumina abajo
             float top = 84 * s, bottom = h - cover;   // arriba, el letrero de la guía
-            t = Math.max(cy0, Math.min(top + (bottom - top) * LOW_AT, h - 40 * s));
+            float floor = h - 40 * s;
+            // 2.50 r3: en Sport Cockpit lo que se ve es el hueco (el círculo de Cabina o la píldora de Mapa), no toda la
+            // vista: antes, en Cabina, el carro bajaba hasta el borde del círculo y quedaba detrás de la atribución
+            if (focusOn) { top = Math.max(top, fT); bottom = Math.min(bottom, fB); floor = Math.min(floor, fB - 40 * s); }
+            t = Math.max(cy0, Math.min(top + (bottom - top) * LOW_AT, floor));
             // 2.50 (Andrés, Picanto con Cobalto): con «Nombre de la calle», el carro baja solo hasta donde la píldora todavía
             // cabe DEBAJO de él. Antes no cabía (el difuminado de abajo le quita sitio), saltaba encima del carro y tapaba el
             // cruce de la cuadra siguiente: el globito de esa calle no encontraba lugar y no salía o se iba enseguida.
             if (roadLabel) t = Math.max(cy0, Math.min(t, roadBottom(h) - ROAD_BELOW - ROAD_PH));
+            else t = Math.max(cy0, Math.min(t, roadBottom(h) - 20 * s));   // sin píldora: la flecha tampoco queda tapada
         }
         if (holdLow && lowY >= 0) t = lowY;   // esperando a autoZoom(): la vista no se mueve hasta que vuelve a seguir
         if (lowY < 0) lowY = t;
@@ -1319,10 +1398,12 @@ public class LiveMapView extends View {
                 float target;
                 if (focusOn) target = vT + (vB - vT) * 0.64f;
                 else {
-                    float bot = h - Math.max(coverB, ctlBottom);
+                    float bot = h - coverB;   // 2.50 r3: el panel tal como está (antes, siempre como si estuviera abierto)
                     if (fadeEdge == 2 && fadeLen > 0) bot = Math.min(bot, h - fadeLen * 0.5f);
                     target = Math.min(h * 0.64f, bot * 0.74f);
                 }
+                // 2.50 r3: nunca tan abajo que la píldora del nombre deje de caber debajo del carro (ni la flecha quede tapada)
+                target = Math.min(target, roadLabel ? roadBottom(h) - ROAD_BELOW - ROAD_PH : roadBottom(h) - 20 * s);
                 cy += (Math.max(cy, target) - cy) * (tv / TILT);
             }
             if (bk > 0) cy += (backCy - cy) * bk;
@@ -1450,7 +1531,11 @@ public class LiveMapView extends View {
                 if (Nav.active == null) ay = 13 * s;
             }
             if (attrCenter && attrMaxW > 0 && attrY >= 0 && text.measureText(attr) > attrMaxW) drawAttrFit(c, attr, ay);
-            else c.drawText(attr, ax, ay, text);
+            else {
+                c.drawText(attr, ax, ay, text);
+                attrBox.set(ax - 2 * s, ay - text.getTextSize() - 2 * s, ax + text.measureText(attr) + 2 * s, ay + 4 * s);
+            }
+            if (!attrCenter) attrBox.setEmpty();   // solo cuenta la centrada de Sport Cockpit (los demás temas, como siempre)
         }
         if (bd) c.drawPath(corners, back);
         else {
@@ -1477,9 +1562,13 @@ public class LiveMapView extends View {
                 float lh = ts0 * k * 1.15f;
                 c.drawText(a1, attrX - text.measureText(a1) / 2f, ay - lh, text);
                 c.drawText(a2, attrX - text.measureText(a2) / 2f, ay, text);
+                float hw = Math.max(text.measureText(a1), text.measureText(a2)) / 2f;
+                attrBox.set(attrX - hw - 2 * s, ay - lh - text.getTextSize() - 2 * s, attrX + hw + 2 * s, ay + 4 * s);
             } else {
                 text.setTextSize(ts0 * Math.max(0.62f, attrMaxW / tw));
-                c.drawText(attr, attrX - text.measureText(attr) / 2f, ay, text);
+                float hw = text.measureText(attr) / 2f;
+                c.drawText(attr, attrX - hw, ay, text);
+                attrBox.set(attrX - hw - 2 * s, ay - text.getTextSize() - 2 * s, attrX + hw + 2 * s, ay + 4 * s);
             }
         } finally { text.setTextSize(ts0); }
     }
