@@ -7828,7 +7828,9 @@ public class Main extends Activity {
         // 2.41: con el mapa sin conexión la atribución es más ancha que el círculo y se cortaba: ahora tiene un ancho máximo
         if (ckWide) liveMap.setAttributionCentered(((mapW / 2 + ckTabW / 2) + (mapW - 80)) / 2 * s, (mapH - 24) * s,
             Math.max(60, (mapW - 80) - (mapW / 2 + ckTabW / 2) - 16) * s);
-        else liveMap.setAttributionCentered(ckMx * s, (ckCy + ckD * 0.33f) * s, ckD * 0.66f * s);
+        // 2.50 r3: en Cabina va ARRIBA dentro del círculo (antes abajo): abajo queda el sitio para el carro «Abajo» y la
+        // píldora del nombre de la calle (antes el carro quedaba detrás de la atribución y la píldora encima del carro)
+        else liveMap.setAttributionCentered(ckMx * s, (ckCy - ckD * 0.31f) * s, ckD * 0.66f * s, true);
         liveMap.setZoomBias(ckWide ? 0 : -1);
     }
 

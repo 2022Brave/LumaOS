@@ -240,8 +240,14 @@ public class LiveMapView extends View {
     /** Sport Cockpit: la atribución centrada en x (dentro del círculo o de la píldora). */
     void setAttributionCentered(float x, float y) { setAttributionCentered(x, y, 0); }
     /** Igual, pero sin pasar de maxW px: se achica o va en dos líneas (el círculo de Sport Cockpit, con el mapa sin conexión). */
-    void setAttributionCentered(float x, float y, float maxW) { attrX = x; attrY = y; attrCenter = true; attrMaxW = maxW; invalidate(); }
+    void setAttributionCentered(float x, float y, float maxW) { setAttributionCentered(x, y, maxW, false); }
+    /**
+     * 2.50 r3: arriba del círculo de Cabina (top). Abajo del círculo no dejaba sitio para el carro «Abajo» y la píldora
+     * del nombre. Arriba, si va en dos líneas, la corta («mapsforge») va primero, donde el círculo es más angosto.
+     */
+    void setAttributionCentered(float x, float y, float maxW, boolean top) { attrX = x; attrY = y; attrCenter = true; attrMaxW = maxW; attrTopFirst = top; invalidate(); }
     private float attrMaxW;
+    private boolean attrTopFirst;
 
     // Sport Cockpit (2.40): el mapa llena la píldora, pero en «Cabina» solo se ve por un hueco redondo. El carro se
     // centra en ese hueco (focus, en px); el hueco crece hasta la píldora y el centro lo sigue cuadro a cuadro.
@@ -467,7 +473,16 @@ public class LiveMapView extends View {
     private float roadBottom(float h) {
         float bottom = h - coverB - 6 * s;
         if (fadeEdge == 2 && fadeLen > 0) bottom = Math.min(bottom, h - fadeLen * 0.55f);
-        if (focusOn) bottom = Math.min(bottom, fB - 6 * s);
+        if (focusOn) {
+            bottom = Math.min(bottom, fB - 6 * s);
+            // 2.50 r3: en el círculo de Cabina la píldora no baja hasta donde el círculo ya es más angosto que ella
+            float rad = Math.min(fR - fL, fB - fT) / 2f, hw = fR - fL;
+            float m = (hw - Math.min(hw * 0.7f, roadNeedW())) / 2f - 4 * s;   // cuánto puede entrar el borde a cada lado
+            if (m < rad) {
+                float k = rad - Math.max(0, m);
+                bottom = Math.min(bottom, fB - rad + (float) Math.sqrt(Math.max(0, rad * rad - k * k)));
+            }
+        }
         float w = getWidth(), cx = focusOn ? (fL + fR) / 2f : leftInset + (w - leftInset - rightInset) / 2f;
         float mid = focusOn ? (fT + fB) / 2f : h / 2f;
         if (!bottomBlock.isEmpty() && bottomBlock.top > mid && bottomBlock.left < cx + 60 * s && bottomBlock.right > cx - 60 * s)
@@ -479,6 +494,14 @@ public class LiveMapView extends View {
 
     /** La atribución centrada (Sport Cockpit) tal como se dibujó en el último cuadro (px; vacío si no hay). */
     private final RectF attrBox = new RectF();
+
+    /** Ancho de la píldora con el nombre de la calle de ahora (px; uno corriente si todavía no hay nombre). */
+    private float roadNeedW() {
+        String n = RoadName.current();
+        if (n == null || n.length() == 0) return 110 * s;
+        roadTxt.setTextSize(14 * s);
+        return roadTxt.measureText(n) + 24 * s;
+    }
 
     private final float ROAD_BELOW, ROAD_PH;   // separación carro → píldora y alto de la píldora (px)
 
@@ -1560,10 +1583,16 @@ public class LiveMapView extends View {
                 float k = Math.max(0.62f, Math.min(1f, attrMaxW / Math.max(text.measureText(a1), text.measureText(a2))));
                 text.setTextSize(ts0 * k);
                 float lh = ts0 * k * 1.15f;
-                c.drawText(a1, attrX - text.measureText(a1) / 2f, ay - lh, text);
-                c.drawText(a2, attrX - text.measureText(a2) / 2f, ay, text);
                 float hw = Math.max(text.measureText(a1), text.measureText(a2)) / 2f;
-                attrBox.set(attrX - hw - 2 * s, ay - lh - text.getTextSize() - 2 * s, attrX + hw + 2 * s, ay + 4 * s);
+                if (attrTopFirst) {   // arriba del círculo: la línea corta primero y la larga debajo (ay = la primera línea)
+                    c.drawText(a2, attrX - text.measureText(a2) / 2f, ay, text);
+                    c.drawText(a1, attrX - text.measureText(a1) / 2f, ay + lh, text);
+                    attrBox.set(attrX - hw - 2 * s, ay - text.getTextSize() - 2 * s, attrX + hw + 2 * s, ay + lh + 4 * s);
+                } else {
+                    c.drawText(a1, attrX - text.measureText(a1) / 2f, ay - lh, text);
+                    c.drawText(a2, attrX - text.measureText(a2) / 2f, ay, text);
+                    attrBox.set(attrX - hw - 2 * s, ay - lh - text.getTextSize() - 2 * s, attrX + hw + 2 * s, ay + 4 * s);
+                }
             } else {
                 text.setTextSize(ts0 * Math.max(0.62f, attrMaxW / tw));
                 float hw = text.measureText(attr) / 2f;
