@@ -1,0 +1,63 @@
+name: "Limpiar ramas viejas"
+
+# Un solo uso (se quita después). Borra las ramas de capturas y de trabajo que ya no hacen falta.
+# NUNCA toca: main, licencias (códigos de los temas) ni pruebas (enlace de docs/PRUEBAS.md), ni etiquetas ni Releases.
+# Una rama wip-* con commits que NO están en main no se pierde: antes de borrarla queda guardada como etiqueta
+# «archivo/<rama>» (se puede volver a crear la rama desde ahí cuando se quiera).
+# Modo «ver» (de fábrica): solo muestra la lista. Para borrar de verdad, escribe BORRAR.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: "Escribe BORRAR para borrar (con «ver» solo muestra qué se borraría)"
+        required: true
+        default: ver
+
+permissions:
+  contents: write
+
+jobs:
+  limpiar:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      MODO: ${{ github.event.inputs.confirmar }}
+    steps:
+      - name: Limpiar
+        run: |
+          set -u
+          KEEP=" main licencias pruebas "
+          echo "## Limpiar ramas viejas (modo: $MODO)" >> "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$R/branches" --paginate --jq '.[] | "\(.name) \(.commit.sha)"' > ramas.txt
+          echo "Ramas antes: $(wc -l < ramas.txt)" >> "$GITHUB_STEP_SUMMARY"
+          borradas=0; archivadas=0; fallos=0
+          while read -r b sha; do
+            case "$KEEP" in *" $b "*) echo "- se queda: \`$b\`" >> "$GITHUB_STEP_SUMMARY"; continue;; esac
+            ahead=0
+            case "$b" in wip-*)
+              ahead=$(gh api "repos/$R/compare/main...$sha" --jq '.ahead_by' 2>/dev/null || echo 1);;
+            esac
+            if [ "$MODO" != "BORRAR" ]; then
+              if [ "$ahead" != "0" ]; then echo "- se guardaría como \`archivo/$b\` ($ahead commits fuera de main) y se borraría: \`$b\`" >> "$GITHUB_STEP_SUMMARY"
+              else echo "- se borraría: \`$b\`" >> "$GITHUB_STEP_SUMMARY"; fi
+              continue
+            fi
+            if [ "$ahead" != "0" ]; then
+              if gh api -X POST "repos/$R/git/refs" -f ref="refs/tags/archivo/$b" -f sha="$sha" >/dev/null 2>&1 \
+                 || gh api "repos/$R/git/refs/tags/archivo/$b" >/dev/null 2>&1; then
+                archivadas=$((archivadas+1)); echo "- guardada como etiqueta \`archivo/$b\`" >> "$GITHUB_STEP_SUMMARY"
+              else
+                fallos=$((fallos+1)); echo "- NO se pudo guardar \`$b\`: se deja sin borrar" >> "$GITHUB_STEP_SUMMARY"; continue
+              fi
+            fi
+            if gh api -X DELETE "repos/$R/git/refs/heads/$b" >/dev/null 2>&1; then
+              borradas=$((borradas+1)); echo "- borrada: \`$b\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              fallos=$((fallos+1)); echo "- NO se pudo borrar: \`$b\`" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done < ramas.txt
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Borradas: $borradas · guardadas como archivo: $archivadas · fallos: $fallos**" >> "$GITHUB_STEP_SUMMARY"
+          echo "Ramas que quedan: $(gh api "repos/$R/branches" --paginate --jq '.[].name' | tr '\n' ' ')" >> "$GITHUB_STEP_SUMMARY"
+          [ "$fallos" = "0" ]
