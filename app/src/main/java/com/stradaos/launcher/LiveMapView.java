@@ -272,18 +272,25 @@ public class LiveMapView extends View {
     // 2.50 r3: botones y tarjetas que flotan encima del mapa (los temas gratis y Aurora/Cobalto/Mirage): los globitos de
     // las calles que cruzan no se ponen encima. Se miden en cada cuadro (el botón del navegador baja con el panel plegado).
     private View[] floating = new View[0];
+    private android.view.ViewGroup floatGroup;   // Faro, Carbono, Cards y Cockpit: una capa del tamaño del mapa; cuentan sus hijos
     private final int[] locF = new int[2];
     void setFloating(View... vs) { floating = vs != null ? vs : new View[0]; }
+    void setFloatingGroup(android.view.ViewGroup g) { floatGroup = g; }
 
     private void addFloating(java.util.ArrayList<RectF> into) {
-        if (floating.length == 0) return;
+        android.view.ViewGroup g = floatGroup;
+        if (floating.length == 0 && g == null) return;
         getLocationInWindow(locA);
-        for (View v : floating) {
-            if (v == null || v.getVisibility() != View.VISIBLE || v.getAlpha() < 0.05f || v.getWidth() <= 0) continue;
-            v.getLocationInWindow(locF);
-            float x = locF[0] - locA[0], y = locF[1] - locA[1];
-            into.add(new RectF(x - 4 * s, y - 4 * s, x + v.getWidth() + 4 * s, y + v.getHeight() + 4 * s));
-        }
+        for (View v : floating) addFloatingView(v, into);
+        if (g != null && g.getVisibility() == View.VISIBLE && g.getAlpha() >= 0.05f)
+            for (int i = 0; i < g.getChildCount(); i++) addFloatingView(g.getChildAt(i), into);
+    }
+
+    private void addFloatingView(View v, java.util.ArrayList<RectF> into) {
+        if (v == null || v.getVisibility() != View.VISIBLE || v.getAlpha() < 0.05f || v.getWidth() <= 0) return;
+        v.getLocationInWindow(locF);
+        float x = locF[0] - locA[0], y = locF[1] - locA[1];
+        into.add(new RectF(x - 4 * s, y - 4 * s, x + v.getWidth() + 4 * s, y + v.getHeight() + 4 * s));
     }
 
     /** Cuánto se mete hacia adentro el borde del hueco (círculo o píldora de Sport Cockpit) a la altura y; 0 sin hueco. */
@@ -973,7 +980,18 @@ public class LiveMapView extends View {
             // 2.50 (Andrés, Picanto con Cobalto): con «Nombre de la calle», el carro baja solo hasta donde la píldora todavía
             // cabe DEBAJO de él. Antes no cabía (el difuminado de abajo le quita sitio), saltaba encima del carro y tapaba el
             // cruce de la cuadra siguiente: el globito de esa calle no encontraba lugar y no salía o se iba enseguida.
-            if (roadLabel) t = Math.max(cy0, Math.min(t, roadBottom(h) - ROAD_BELOW - ROAD_PH));
+            if (roadLabel) {
+                float rb = roadBottom(h), lim = rb - ROAD_BELOW - ROAD_PH;
+                if (lim >= cy0) t = Math.max(cy0, Math.min(t, lim));
+                else {
+                    // 2.50 r3: ni en su sitio de siempre cabe la píldora debajo (panel de Android Auto abierto en un mapa bajo,
+                    // como el de Aurora): el carro sube lo justo para que la píldora vaya debajo y no tape los globitos de
+                    // adelante, pero no más arriba del primer tercio de lo que se ve; si ni así cabe, se queda donde siempre
+                    float vTop = focusOn ? fT : 0, minT = vTop + (rb + 6 * s - vTop) * 0.3f;
+                    if (Nav.active != null) minT = Math.max(minT, 114 * s);   // debajo del letrero de la guía
+                    t = lim >= minT ? lim : cy0;
+                }
+            }
             else t = Math.max(cy0, Math.min(t, roadBottom(h) - 20 * s));   // sin píldora: la flecha tampoco queda tapada
         }
         if (holdLow && lowY >= 0) t = lowY;   // esperando a autoZoom(): la vista no se mueve hasta que vuelve a seguir
