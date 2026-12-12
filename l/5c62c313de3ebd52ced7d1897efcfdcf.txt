@@ -1,0 +1,5 @@
+STRADAOS-LIC-1
+id=DQ3C8SBQ
+temas=mirage,cockpit
+fecha=2026-12-12
+firma=fhkr3ujFgXBuiykckd27OD/kcSmOd1sXsfLbmeAAZHtze5opEyq7rPafTFyMsRpT/SebzE3EoKOxL5Hi+pfIRtGfEvIJb1MJ6IhDwFWf+toIysUwyXMMvzE48Vwq5SVgEq8YoqzdgfjeuBJ+dJtAmVa7yWqdDSpKRQshWCgZ+6hdc/Cd32cEw5idvPAIRmZC14FE6FJmo0yciP/T99JE/YucTCmv9R2GdGpcxNpR4nEJAT3kINjHQNdOxlzrT9Ql9duYP8/QlRxVQeMppa716lG4NRbeVQDdW0v5EF9BNopyQcAHCX0xJHpITDKzN8nCCOjfd/m6sjaQkLtuk+64yw==
