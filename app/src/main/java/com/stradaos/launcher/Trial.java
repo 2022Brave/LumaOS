@@ -220,8 +220,11 @@ final class Trial {
         if (t == null) return TICK_NONE;
         SharedPreferences sp = p(c);
         if (sp.getBoolean("try_over", false)) return TICK_OVER;
+        // dt grande = la app estuvo congelada en segundo plano (Android 12+ congela las apps que no están al frente,
+        // p. ej. en el celular): con la pantalla encendida ese rato también cuenta, hasta 30 min por vez. uptimeMillis
+        // no corre con el equipo dormido, así que el tiempo con la pantalla apagada no se descuenta.
         if (screenOn && dt > 0) {
-            long left = sp.getLong("try_left", 0) - Math.min(dt, 60000);
+            long left = sp.getLong("try_left", 0) - Math.min(dt, 30 * 60000L);
             sp.edit().putLong("try_left", Math.max(0, left)).apply();
         }
         long left = left(c);
