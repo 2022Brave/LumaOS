@@ -35,6 +35,7 @@ button[disabled]{opacity:.45;cursor:default}
 #demo .n{font:700 64px R,system-ui,sans-serif;color:var(--a)}
 .hide{display:none}
 a{color:var(--a)}
+.btn{display:block;text-align:center;text-decoration:none;border-radius:999px;background:var(--a);color:#fff;font:700 17px R,system-ui,sans-serif;padding:15px 20px;margin:6px 0 16px}
 </style>
 </head>
 <body>
@@ -59,6 +60,7 @@ a{color:var(--a)}
 <div class="hide" id="v-done">
 <h1 class="ok" id="dh"></h1>
 <p id="dp"></p>
+<a class="hide" id="back" href="#"></a>
 <div class="card">
 <p id="dc" style="margin:0"></p>
 <div class="code" id="code"></div>
@@ -82,7 +84,8 @@ a{color:var(--a)}
   var NAMES = {faro: 'Faro', carbono: 'Carbono', cards: 'Premium Cards', cockpit: 'Sport Cockpit', mirage: 'Mirage Glass'};
   // Textos: español de base; los demás idiomas de StradaOS (si falta uno, inglés).
   var L = {
-    es: {h: 'Prueba {t} por {m} minutos', lead: 'Mira un anuncio corto aquí en tu celular y {t} se activa en la pantalla de tu carro durante {m} minutos.',
+    es: {back: 'Volver a StradaOS', dpv: '{t} ya se activó en StradaOS. Toca «Volver a StradaOS» o el botón Inicio de la pantalla.', dcv: 'Si no se activó, en StradaOS toca «Escribir el código» y escribe:',
+      h: 'Prueba {t} por {m} minutos', lead: 'Mira un anuncio corto aquí en tu celular y {t} se activa en la pantalla de tu carro durante {m} minutos.',
       r1: 'Es 1 anuncio. Al terminar de verlo, recibes la prueba.', r2: 'Puedes probar cada tema 1 vez al día.', r3: 'Los minutos solo cuentan con la pantalla encendida.',
       go: 'Ver el anuncio', loading: 'Cargando el anuncio…', priv: 'El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.',
       dh: '¡Listo!', dp: 'Mira la pantalla del carro: {t} se activa solo en unos segundos.', dc: 'Si la pantalla no tiene internet, toca «Escribir el código» y escribe:',
@@ -91,7 +94,8 @@ a{color:var(--a)}
       today: 'Ya probaste {t} hoy en esa pantalla. Puedes probarlo otra vez desde {when}.', nofill: 'Ahora no hay anuncios disponibles. Inténtalo de nuevo en unos minutos.',
       dismissed: 'El anuncio se cerró antes de terminar, así que la prueba no se activó.', net: 'No hay conexión con StradaOS. Revisa el internet del celular e inténtalo de nuevo.',
       retry: 'Intentar de nuevo', demo: 'Anuncio de prueba', demot: 'Aquí irá el anuncio de Google cuando se active.'},
-    en: {h: 'Try {t} for {m} minutes', lead: 'Watch a short ad here on your phone and {t} turns on in your car screen for {m} minutes.',
+    en: {back: 'Back to StradaOS', dpv: "{t} is now on in StradaOS. Tap «Back to StradaOS» or the screen's Home button.", dcv: "If it didn't turn on, tap «Type the code» in StradaOS and enter:",
+      h: 'Try {t} for {m} minutes', lead: 'Watch a short ad here on your phone and {t} turns on in your car screen for {m} minutes.',
       r1: "It's 1 ad. When it finishes, you get the trial.", r2: 'You can try each theme once a day.', r3: 'Minutes only count while the screen is on.',
       go: 'Watch the ad', loading: 'Loading the ad…', priv: 'The ad is shown by Google on your phone. StradaOS doesn\'t receive your data.',
       dh: 'Done!', dp: 'Look at the car screen: {t} turns on by itself in a few seconds.', dc: 'If the screen has no internet, tap "Type the code" and enter:',
@@ -100,7 +104,8 @@ a{color:var(--a)}
       today: 'You already tried {t} today on that screen. You can try it again from {when}.', nofill: 'No ads are available right now. Try again in a few minutes.',
       dismissed: 'The ad was closed before it finished, so the trial was not activated.', net: "Can't reach StradaOS. Check your phone's internet and try again.",
       retry: 'Try again', demo: 'Test ad', demot: "Google's ad will go here once it's turned on."},
-    pt: {h: 'Experimente {t} por {m} minutos', lead: 'Assista a um anúncio curto aqui no celular e {t} é ativado na tela do carro por {m} minutos.',
+    pt: {back: 'Voltar ao StradaOS', dpv: '{t} já foi ativado no StradaOS. Toque em «Voltar ao StradaOS» ou no botão Início da tela.', dcv: 'Se não foi ativado, no StradaOS toque em «Digitar o código» e digite:',
+      h: 'Experimente {t} por {m} minutos', lead: 'Assista a um anúncio curto aqui no celular e {t} é ativado na tela do carro por {m} minutos.',
       r1: 'É 1 anúncio. Ao terminar, você recebe o teste.', r2: 'Você pode testar cada tema 1 vez por dia.', r3: 'Os minutos só contam com a tela ligada.',
       go: 'Ver o anúncio', loading: 'Carregando o anúncio…', priv: 'O anúncio é exibido pelo Google no seu celular. O StradaOS não recebe seus dados.',
       dh: 'Pronto!', dp: 'Olhe a tela do carro: {t} é ativado sozinho em alguns segundos.', dc: 'Se a tela não tiver internet, toque em «Digitar o código» e digite:',
@@ -109,7 +114,8 @@ a{color:var(--a)}
       today: 'Você já testou {t} hoje nessa tela. Pode testar de novo a partir de {when}.', nofill: 'Agora não há anúncios disponíveis. Tente de novo em alguns minutos.',
       dismissed: 'O anúncio foi fechado antes de terminar, então o teste não foi ativado.', net: 'Sem conexão com o StradaOS. Verifique a internet do celular e tente de novo.',
       retry: 'Tentar de novo', demo: 'Anúncio de teste', demot: 'Aqui vai o anúncio do Google quando for ativado.'},
-    fr: {h: 'Essayez {t} pendant {m} minutes', lead: "Regardez une courte publicité ici sur votre téléphone et {t} s'active sur l'écran de votre voiture pendant {m} minutes.",
+    fr: {back: 'Retour à StradaOS', dpv: "{t} est activé dans StradaOS. Touchez « Retour à StradaOS » ou le bouton Accueil de l'écran.", dcv: "S'il ne s'est pas activé, dans StradaOS touchez « Saisir le code » et tapez :",
+      h: 'Essayez {t} pendant {m} minutes', lead: "Regardez une courte publicité ici sur votre téléphone et {t} s'active sur l'écran de votre voiture pendant {m} minutes.",
       r1: "C'est 1 publicité. À la fin, vous recevez l'essai.", r2: 'Vous pouvez essayer chaque thème 1 fois par jour.', r3: "Les minutes ne comptent que lorsque l'écran est allumé.",
       go: 'Voir la publicité', loading: 'Chargement de la publicité…', priv: 'La publicité est affichée par Google sur votre téléphone. StradaOS ne reçoit pas vos données.',
       dh: "C'est prêt !", dp: "Regardez l'écran de la voiture : {t} s'active tout seul dans quelques secondes.", dc: "Si l'écran n'a pas internet, touchez « Saisir le code » et tapez :",
@@ -118,7 +124,8 @@ a{color:var(--a)}
       today: "Vous avez déjà essayé {t} aujourd'hui sur cet écran. Vous pourrez le réessayer à partir de {when}.", nofill: "Aucune publicité n'est disponible pour l'instant. Réessayez dans quelques minutes.",
       dismissed: "La publicité a été fermée avant la fin : l'essai n'a pas été activé.", net: "Impossible de joindre StradaOS. Vérifiez l'internet du téléphone et réessayez.",
       retry: 'Réessayer', demo: 'Publicité de test', demot: 'La publicité de Google apparaîtra ici une fois activée.'},
-    it: {h: 'Prova {t} per {m} minuti', lead: "Guarda un breve annuncio qui sul telefono e {t} si attiva sullo schermo dell'auto per {m} minuti.",
+    it: {back: 'Torna a StradaOS', dpv: '{t} è attivo in StradaOS. Tocca «Torna a StradaOS» o il tasto Home dello schermo.', dcv: 'Se non si è attivato, in StradaOS tocca «Scrivi il codice» e inserisci:',
+      h: 'Prova {t} per {m} minuti', lead: "Guarda un breve annuncio qui sul telefono e {t} si attiva sullo schermo dell'auto per {m} minuti.",
       r1: "È 1 annuncio. Alla fine ricevi la prova.", r2: 'Puoi provare ogni tema 1 volta al giorno.', r3: 'I minuti contano solo con lo schermo acceso.',
       go: "Guarda l'annuncio", loading: "Caricamento dell'annuncio…", priv: "L'annuncio è mostrato da Google sul tuo telefono. StradaOS non riceve i tuoi dati.",
       dh: 'Fatto!', dp: "Guarda lo schermo dell'auto: {t} si attiva da solo in pochi secondi.", dc: 'Se lo schermo non ha internet, tocca «Scrivi il codice» e inserisci:',
@@ -127,7 +134,8 @@ a{color:var(--a)}
       today: 'Hai già provato {t} oggi su quello schermo. Puoi riprovarlo da {when}.', nofill: 'Al momento non ci sono annunci disponibili. Riprova tra qualche minuto.',
       dismissed: "L'annuncio è stato chiuso prima della fine, quindi la prova non si è attivata.", net: 'Impossibile raggiungere StradaOS. Controlla internet sul telefono e riprova.',
       retry: 'Riprova', demo: 'Annuncio di prova', demot: "Qui apparirà l'annuncio di Google quando sarà attivo."},
-    de: {h: '{t} {m} Minuten testen', lead: 'Sieh dir hier auf dem Handy eine kurze Werbung an, und {t} wird {m} Minuten lang auf dem Autobildschirm aktiviert.',
+    de: {back: 'Zurück zu StradaOS', dpv: '{t} ist in StradaOS aktiviert. Tippe auf „Zurück zu StradaOS“ oder die Home-Taste des Bildschirms.', dcv: 'Falls nicht, tippe in StradaOS auf „Code eingeben“ und gib ein:',
+      h: '{t} {m} Minuten testen', lead: 'Sieh dir hier auf dem Handy eine kurze Werbung an, und {t} wird {m} Minuten lang auf dem Autobildschirm aktiviert.',
       r1: 'Es ist 1 Werbung. Danach bekommst du den Test.', r2: 'Jedes Design kann einmal am Tag getestet werden.', r3: 'Die Minuten zählen nur bei eingeschaltetem Bildschirm.',
       go: 'Werbung ansehen', loading: 'Werbung wird geladen…', priv: 'Die Werbung zeigt Google auf deinem Handy. StradaOS erhält keine Daten von dir.',
       dh: 'Fertig!', dp: 'Schau auf den Autobildschirm: {t} wird in wenigen Sekunden von selbst aktiviert.', dc: 'Hat der Bildschirm kein Internet, tippe auf „Code eingeben“ und gib ein:',
@@ -136,7 +144,8 @@ a{color:var(--a)}
       today: 'Du hast {t} heute auf diesem Bildschirm schon getestet. Ab {when} geht es wieder.', nofill: 'Gerade ist keine Werbung verfügbar. Versuche es in ein paar Minuten erneut.',
       dismissed: 'Die Werbung wurde vor dem Ende geschlossen, daher wurde der Test nicht aktiviert.', net: 'StradaOS ist nicht erreichbar. Prüfe das Internet am Handy und versuche es erneut.',
       retry: 'Erneut versuchen', demo: 'Testwerbung', demot: 'Hier erscheint die Google-Werbung, sobald sie aktiviert ist.'},
-    tr: {h: '{t} temasını {m} dakika deneyin', lead: 'Telefonunuzda kısa bir reklam izleyin, {t} aracınızın ekranında {m} dakika boyunca açılsın.',
+    tr: {back: "StradaOS'a dön", dpv: "{t} StradaOS'ta açıldı. «StradaOS'a dön»e ya da ekranın Ana sayfa düğmesine dokunun.", dcv: "Açılmadıysa StradaOS'ta «Kodu yaz»a dokunun ve şunu girin:",
+      h: '{t} temasını {m} dakika deneyin', lead: 'Telefonunuzda kısa bir reklam izleyin, {t} aracınızın ekranında {m} dakika boyunca açılsın.',
       r1: '1 reklamdır. Bitince denemeyi alırsınız.', r2: 'Her temayı günde 1 kez deneyebilirsiniz.', r3: 'Dakikalar yalnızca ekran açıkken sayılır.',
       go: 'Reklamı izle', loading: 'Reklam yükleniyor…', priv: 'Reklamı telefonunuzda Google gösterir. StradaOS verilerinizi almaz.',
       dh: 'Tamam!', dp: 'Araç ekranına bakın: {t} birkaç saniye içinde kendiliğinden açılır.', dc: 'Ekranda internet yoksa «Kodu yaz»a dokunun ve şunu girin:',
@@ -145,7 +154,8 @@ a{color:var(--a)}
       today: '{t} temasını bugün o ekranda zaten denediniz. {when} itibarıyla tekrar deneyebilirsiniz.', nofill: 'Şu anda reklam yok. Birkaç dakika sonra tekrar deneyin.',
       dismissed: 'Reklam bitmeden kapatıldı, bu yüzden deneme açılmadı.', net: "StradaOS'a ulaşılamıyor. Telefonun internetini kontrol edip tekrar deneyin.",
       retry: 'Tekrar dene', demo: 'Deneme reklamı', demot: 'Etkinleştirildiğinde Google reklamı burada görünecek.'},
-    ms: {h: 'Cuba {t} selama {m} minit', lead: 'Tonton iklan pendek di telefon anda dan {t} dihidupkan pada skrin kereta anda selama {m} minit.',
+    ms: {back: 'Kembali ke StradaOS', dpv: '{t} sudah hidup dalam StradaOS. Sentuh «Kembali ke StradaOS» atau butang Laman Utama skrin.', dcv: 'Jika tidak hidup, dalam StradaOS sentuh «Taip kod» dan masukkan:',
+      h: 'Cuba {t} selama {m} minit', lead: 'Tonton iklan pendek di telefon anda dan {t} dihidupkan pada skrin kereta anda selama {m} minit.',
       r1: 'Ia 1 iklan. Selepas tamat, anda mendapat percubaan.', r2: 'Anda boleh mencuba setiap tema sekali sehari.', r3: 'Minit hanya dikira semasa skrin hidup.',
       go: 'Tonton iklan', loading: 'Memuatkan iklan…', priv: 'Iklan dipaparkan oleh Google di telefon anda. StradaOS tidak menerima data anda.',
       dh: 'Siap!', dp: 'Lihat skrin kereta: {t} hidup sendiri dalam beberapa saat.', dc: 'Jika skrin tiada internet, sentuh «Taip kod» dan masukkan:',
@@ -154,7 +164,8 @@ a{color:var(--a)}
       today: 'Anda sudah mencuba {t} hari ini pada skrin itu. Anda boleh mencuba lagi dari {when}.', nofill: 'Tiada iklan tersedia sekarang. Cuba lagi dalam beberapa minit.',
       dismissed: 'Iklan ditutup sebelum tamat, jadi percubaan tidak dihidupkan.', net: 'Tidak dapat menghubungi StradaOS. Semak internet telefon dan cuba lagi.',
       retry: 'Cuba lagi', demo: 'Iklan percubaan', demot: 'Iklan Google akan muncul di sini apabila diaktifkan.'},
-    ru: {h: 'Попробуйте {t} на {m} минут', lead: 'Посмотрите короткую рекламу на телефоне, и {t} включится на экране автомобиля на {m} минут.',
+    ru: {back: 'Вернуться в StradaOS', dpv: '{t} уже включена в StradaOS. Нажмите «Вернуться в StradaOS» или кнопку «Домой» на экране.', dcv: 'Если не включилась, в StradaOS нажмите «Ввести код» и введите:',
+      h: 'Попробуйте {t} на {m} минут', lead: 'Посмотрите короткую рекламу на телефоне, и {t} включится на экране автомобиля на {m} минут.',
       r1: 'Это 1 реклама. После неё вы получите пробный период.', r2: 'Каждую тему можно пробовать 1 раз в день.', r3: 'Минуты считаются только при включённом экране.',
       go: 'Смотреть рекламу', loading: 'Загрузка рекламы…', priv: 'Рекламу показывает Google на вашем телефоне. StradaOS не получает ваши данные.',
       dh: 'Готово!', dp: 'Посмотрите на экран автомобиля: {t} включится сам через несколько секунд.', dc: 'Если на экране нет интернета, нажмите «Ввести код» и введите:',
@@ -172,6 +183,9 @@ a{color:var(--a)}
   var id = (q.i || '').toUpperCase(), th = (q.t || '').toLowerCase(), n = (q.n || '').toUpperCase();
   var name = NAMES[th] || 'StradaOS', min = Number(q.m) > 0 ? Number(q.m) : 30;
   var C = window.PROBAR || {};
+  // abierto en el navegador de la misma pantalla del carro (v=1): al terminar, botón «Volver a StradaOS»
+  var pkg = /^com\.stradaos\.launcher(\.debug)?$/.test(q.p || '') ? q.p : 'com.stradaos.launcher';
+  var here = q.v === '1';
   function f(s) { return s.replace(/\{t\}/g, name).replace(/\{m\}/g, min); }
   function $(x) { return document.getElementById(x); }
   function show(v) { ['v-start', 'v-done', 'v-err'].forEach(function (k) { $(k).className = k === v ? '' : 'hide'; }); window.scrollTo(0, 0); }
@@ -193,7 +207,8 @@ a{color:var(--a)}
       var r = {};
       try { r = JSON.parse(x.responseText); } catch (e) { }
       if (x.status === 200 && r.c) {
-        $('dh').textContent = T.dh; $('dp').textContent = f(T.dp); $('dc').textContent = T.dc;
+        $('dh').textContent = T.dh; $('dp').textContent = f(here ? T.dpv : T.dp); $('dc').textContent = here ? T.dcv : T.dc;
+        if (here) { var bk = $('back'); bk.textContent = T.back; bk.href = 'intent://probar#Intent;scheme=stradaos;package=' + pkg + ';end'; bk.className = 'btn'; }
         $('code').textContent = r.c.slice(0, 4) + '-' + r.c.slice(4); $('dn').textContent = T.dn; $('buy').textContent = T.buy;
         show('v-done');
       } else if (x.status === 409 && r.error === 'today') {
