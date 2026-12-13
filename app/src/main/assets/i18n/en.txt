@@ -2377,3 +2377,5 @@ Prueba · {} min	Trial · {} min
 Probar {} min gratis	Try free for {} min
 Quedan {} min de prueba · Comprar	{} min of trial left · Buy
 Prueba: el código no coincide	Test: the code doesn't match
+Ver el anuncio en esta pantalla	Watch the ad on this screen
+No se pudo abrir el navegador de esta pantalla.	Couldn't open this screen's browser.

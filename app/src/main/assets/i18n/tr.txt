@@ -2375,3 +2375,5 @@ Prueba · {} min	Deneme · {} dk
 Probar {} min gratis	{} dk ücretsiz dene
 Quedan {} min de prueba · Comprar	{} dk deneme kaldı · Satın al
 Prueba: el código no coincide	Test: kod eşleşmiyor
+Ver el anuncio en esta pantalla	Reklamı bu ekranda izle
+No se pudo abrir el navegador de esta pantalla.	Bu ekranın tarayıcısı açılamadı.

@@ -2358,3 +2358,5 @@ Prueba · {} min	Próba · {} perc
 Probar {} min gratis	{} perc ingyenes próba
 Quedan {} min de prueba · Comprar	Még {} perc próba · Vásárlás
 Prueba: el código no coincide	Teszt: a kód nem egyezik
+Ver el anuncio en esta pantalla	Hirdetés megnézése ezen a kijelzőn
+No se pudo abrir el navegador de esta pantalla.	Nem sikerült megnyitni a kijelző böngészőjét.
