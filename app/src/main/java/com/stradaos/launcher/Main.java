@@ -515,6 +515,7 @@ public class Main extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (Trial.theme(this) != null) { h.removeCallbacks(trialTick); h.post(trialTick); }   // 2.51
         resumed = true;
         front = true;
         if (videoCard != null) videoCard.onResume();
@@ -9325,6 +9326,7 @@ public class Main extends Activity {
         final boolean trying = !free && Trial.active(this, id);   // 2.51: en prueba de 30 min
         TextView badge = tv(inUse ? "En uso" : free ? "Gratis" : "Premium", 11, inUse ? 0xFFFFFFFF : RED, true);
         if (trying) badge.setText(I18n.t("Prueba · {} min").replace("{}", String.valueOf(Trial.leftMin(this))));
+        if (trying) trialBadge = badge;
         badge.setBackground(inUse ? round(RED, 10) : round(RED_DARK, 10));
         badge.setPadding((int) (8 * s), (int) (2 * s), (int) (8 * s), (int) (2 * s));
         nameRow.addView(badge);
@@ -9371,6 +9373,7 @@ public class Main extends Activity {
             tl.setPadding((int) (2 * s), (int) (8 * s), 0, 0);
             cell.addView(tl);
             tl.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { unlockDialog(id); } });
+            trialLine = tl;
         }
         View.OnClickListener act = new View.OnClickListener() { public void onClick(View v) {
             if (!unlocked) unlockDialog(id); else applyPremium(inUse ? null : id);
@@ -9851,6 +9854,14 @@ public class Main extends Activity {
     }
 
     private boolean trialWaitShown;
+    /** Etiqueta «Prueba · N min» y línea «Quedan N min» de la tarjeta en prueba (Personalización), para refrescarlas. */
+    private TextView trialBadge, trialLine;
+
+    private void trialRefreshCard() {
+        int m = Trial.leftMin(this);
+        if (trialBadge != null && trialBadge.getParent() != null) trialBadge.setText(I18n.t("Prueba · {} min").replace("{}", String.valueOf(m)));
+        if (trialLine != null && trialLine.getParent() != null) trialLine.setText(I18n.t("Quedan {} min de prueba · Comprar").replace("{}", String.valueOf(m)));
+    }
 
     /** Cada 15 s: descuenta los minutos (solo con la pantalla encendida), avisa a los 2 minutos y termina la prueba
      *  cuando el carro está detenido. */
@@ -9862,6 +9873,7 @@ public class Main extends Activity {
         boolean on = true;
         try { on = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isScreenOn(); } catch (Throwable ignored) { }
         int r = Trial.tick(Main.this, on);
+        trialRefreshCard();
         if (r == Trial.TICK_WARN) toast(I18n.t("Quedan 2 minutos de la prueba de {}.").replace("{}", Prem.name(t)));
         if (r == Trial.TICK_OVER) {
             float v = currentKmh();
