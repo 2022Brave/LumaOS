@@ -1,0 +1,4 @@
+--------- beginning of main
+12-13 14:25:53.805  2374  2420 W StradaVias: Overpass java.lang.Exception: HTTP 502
+12-13 14:26:55.929  2374  2557 W StradaVias: Overpass org.json.JSONException: Value <?xml of type java.lang.String cannot be converted to JSONObject
+12-13 14:27:57.567  2374  2795 W StradaVias: Overpass java.lang.Exception: HTTP 504
