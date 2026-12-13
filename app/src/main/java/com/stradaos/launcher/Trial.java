@@ -60,7 +60,8 @@ final class Trial {
     static boolean enabled(Context c) {
         if (key(c).length() == 0) return false;
         SharedPreferences sp = p(c);
-        return sp.getBoolean("try_on", false) || (debug(c) && sp.getBoolean("try_force", false));
+        // en StradaOS Prueba también aparece con «Prueba: desbloquear como en la versión normal» (lic_test), para probarla a mano
+        return sp.getBoolean("try_on", false) || (debug(c) && (sp.getBoolean("try_force", false) || sp.getBoolean("lic_test", false)));
     }
 
     static int minutes(Context c) {
