@@ -1,0 +1,31 @@
+12-13 22:06:57.667  2279  2279 E AndroidRuntime: FATAL EXCEPTION: main
+12-13 22:06:57.667  2279  2279 E AndroidRuntime: Process: com.stradaos.launcher.debug, PID: 2279
+12-13 22:06:57.667  2279  2279 E AndroidRuntime: DeadSystemException: The system died; earlier logs will point to the root cause
+12-13 22:06:57.677  2279  2279 E IPCThreadState: Binder transaction failure: 183163/29189/-22
+12-13 22:06:57.865     0     0 I init    : ... started service 'bootanim' has pid 3180
+12-13 22:06:57.866     0     0 I init    : Control message: Processed ctl.start for 'bootanim' from pid: 391 (/system/bin/surfaceflinger)
+12-13 22:06:57.868     0     0 I init    : Service 'zygote' (pid 327) received signal 9
+12-13 22:06:57.679  2279  2279 I Process : Sending signal. PID: 2279 SIG: 9
+12-13 22:06:57.689   786   786 I wpa_supplicant: p2p-dev-wlan0: CTRL-EVENT-TERMINATING 
+12-13 22:06:57.739   146   146 D vold    : Aborting fuse connection entry /sys/fs/fuse/connections/39/abort
+12-13 22:06:57.739   146   146 W vold    : Skip fsync /sys/fs/fuse/connections/39/abort on a file system does not support synchronization: Invalid argument
+12-13 22:06:57.749   786   786 I wpa_supplicant: wlan0: CTRL-EVENT-DISCONNECTED bssid=02:15:b2:00:00:01 reason=3 locally_generated=1
+12-13 22:06:57.749   786   786 E wpa_supplicant: Failed to invoke AIDL iface callback
+12-13 22:06:57.749   786   786 I wpa_supplicant: assoc key_mgmt 0x4 network key_mgmt 0x4
+12-13 22:06:57.749   786   786 E wpa_supplicant: Failed to invoke AIDL iface callback
+12-13 22:06:57.749   786   786 E wpa_supplicant: Failed to invoke AIDL iface callback
+12-13 22:06:57.749   786   786 I wpa_supplicant: wlan0: CTRL-EVENT-DSCP-POLICY clear_all
+12-13 22:06:57.749   464   464 I wificond: Regulatory domain changed to country: 00 on wiphy_index: 1
+12-13 22:06:57.750   464   464 E IPCThreadState: Binder transaction failure: 183185/29189/-22
+12-13 22:06:57.750   464   464 I wificond: UpdateBandInfo
+12-13 22:06:57.751   464   464 I wificond: 2.4Ghz frequencies: 2412 2417 2422 2427 2432 2437 2442 2447 2452 2457 2462 2467 2472 2484
+12-13 22:06:57.751   464   464 I wificond: 5Ghz non-DFS frequencies:
+12-13 22:06:57.751   464   464 I wificond: 5Ghz DFS frequencies: 5180 5200 5220 5240 5260 5280 5300 5320 5500 5520 5540 5560 5580 5600 5620 5640 5660 5680 5700 5745 5765 5785 5805 5825
+12-13 22:06:57.751   464   464 I wificond: 6Ghz frequencies:
+12-13 22:06:57.751   464   464 I wificond: 60Ghz frequencies:
+12-13 22:06:57.761   786   786 I BpBinder: onLastStrongRef automatically unlinking death recipients: android.hardware.wifi.supplicant.ISupplicantStaNetworkCallback
+12-13 22:06:57.761   786   786 E wpa_supplicant: Failed to invoke AIDL iface callback
+12-13 22:06:57.761   786   786 I wpa_supplicant: Deinit sm=0x79fc6ca05550
+12-13 22:06:57.777   786   786 I wpa_supplicant: wlan0: CTRL-EVENT-DSCP-POLICY clear_all
+12-13 22:06:57.777   786   786 I wpa_supplicant: nl80211: deinit ifname=wlan0 disabled_11b_rates=0
+12-13 22:06:57.777   786   786 E wpa_supplicant: Error deregistering for death notification for iface callback object
