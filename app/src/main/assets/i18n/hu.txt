@@ -2328,3 +2328,33 @@ Bluetooth con la misma canción de otra fuente: {}	Bluetooth ugyanazzal a dallal
 Nombres siempre al derecho	Nevek mindig egyenesen
 Calles, barrios y lugares se leen derechos al girar o inclinar el mapa. Si la pantalla va lenta, apágalo	Az utcák, negyedek és helyek nevei egyenesen maradnak, ha a térkép forog vagy dől. Ha a kijelző lelassul, kapcsold ki
 Nombres al derecho: {} ms por cuadro	Egyenes nevek: {} ms képkockánként
+# 2.51: probar un tema de pago con un anuncio en el celular
+Puedes probar un tema con el carro detenido.	Témát akkor próbálhatsz ki, amikor az autó áll.
+Probar {}	{} kipróbálása
+Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.	A(z) {} témát ma már kipróbáltad ezen a kijelzőn. Minden téma naponta 1 alkalommal próbálható ki.
+Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.	Nézz meg egy rövid hirdetést a telefonodon, és próbáld ki ingyen a(z) {} témát {1} percig ezen a kijelzőn. Így fizetés nélkül támogatod a StradaOS-t.
+Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal.	Hirdetés csak akkor van, ha te kéred: a StradaOS soha nem jelenít meg hirdetést a kezdőképernyőn.
+El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.	A hirdetést a Google jeleníti meg a telefonodon. A StradaOS nem kapja meg az adataidat.
+Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.	Minden téma naponta 1 alkalommal próbálható ki. A percek csak bekapcsolt kijelzőnél számítanak.
+Ver el anuncio en el celular	Hirdetés megnézése a telefonon
+1. Escanea el código con la cámara de tu celular.	1. Olvasd be a kódot a telefonod kamerájával.
+2. Mira el anuncio en la página que se abre.	2. Nézd meg a hirdetést a megnyíló oldalon.
+3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».	3. A(z) {} magától bekapcsol ezen a kijelzőn, ha van internet. Ha nincs, koppints a „Kód beírása” gombra.
+Esperando el anuncio…	Várakozás a hirdetésre…
+Escribir el código	Kód beírása
+Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código».	Ezen a kijelzőn nincs internet: amikor a telefon megadja a kódot, koppints a „Kód beírása” gombra.
+Es el código de 8 letras y números que te muestra el celular después del anuncio.	Ez a 8 betűből és számból álló kód, amelyet a telefon a hirdetés után mutat.
+Escribe el código de la prueba	Add meg a próbakódot
+No se pudo activar	Nem sikerült aktiválni
+El código venció. Vuelve a tocar «Probar» para pedir uno nuevo.	A kód lejárt. Koppints újra a „Kipróbálás” gombra egy újért.
+Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.	Ez a kód nem ehhez a próbához tartozik. Ellenőrizd, hogy jól írtad-e be, és hogy a legutóbbi QR-kódból származik-e.
+Ver el código QR	QR-kód megjelenítése
+¡Listo! Prueba de {} por {1} minutos.	Kész! A(z) {} {1} percig kipróbálható.
+Quedan 2 minutos de la prueba de {}.	Még 2 perc van a(z) {} próbából.
+La prueba de {} terminó. El tema cambia cuando el carro se detenga.	A(z) {} próbája véget ért. A téma akkor vált, amikor az autó megáll.
+Terminó la prueba de {}	A(z) {} próbája véget ért
+Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla.	Köszönjük, hogy kipróbáltad. Ha tetszett, örökre megtarthatod ezen a kijelzőn.
+Prueba · {} min	Próba · {} perc
+Probar {} min gratis	{} perc ingyenes próba
+Quedan {} min de prueba · Comprar	Még {} perc próba · Vásárlás
+Prueba: el código no coincide	Teszt: a kód nem egyezik

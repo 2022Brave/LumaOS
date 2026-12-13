@@ -2347,3 +2347,33 @@ Bluetooth con la misma canción de otra fuente: {}	Bluetooth with the same song 
 Nombres siempre al derecho	Names always upright
 Calles, barrios y lugares se leen derechos al girar o inclinar el mapa. Si la pantalla va lenta, apágalo	Streets, neighborhoods and places stay upright when the map turns or tilts. If the screen gets slow, turn it off
 Nombres al derecho: {} ms por cuadro	Upright names: {} ms per frame
+# 2.51: probar un tema de pago con un anuncio en el celular
+Puedes probar un tema con el carro detenido.	You can try a theme while the car is stopped.
+Probar {}	Try {}
+Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.	You already tried {} today on this screen. You can try each theme once a day.
+Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.	Watch a short ad on your phone and try {} for free for {1} minutes on this screen. It's a way to support StradaOS without paying.
+Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal.	There's only an ad when you ask for it: StradaOS never shows ads on the home screen.
+El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.	The ad is shown by Google on your phone. StradaOS doesn't receive your data.
+Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.	You can try each theme once a day. Minutes only count while the screen is on.
+Ver el anuncio en el celular	Watch the ad on my phone
+1. Escanea el código con la cámara de tu celular.	1. Scan the code with your phone's camera.
+2. Mira el anuncio en la página que se abre.	2. Watch the ad on the page that opens.
+3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».	3. {} turns on by itself on this screen if it has internet. If not, tap «Type the code».
+Esperando el anuncio…	Waiting for the ad…
+Escribir el código	Type the code
+Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código».	This screen has no internet: when your phone gives you the code, tap «Type the code».
+Es el código de 8 letras y números que te muestra el celular después del anuncio.	It's the 8-character code your phone shows after the ad.
+Escribe el código de la prueba	Enter the trial code
+No se pudo activar	Couldn't activate it
+El código venció. Vuelve a tocar «Probar» para pedir uno nuevo.	The code expired. Tap «Try» again to get a new one.
+Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.	That code isn't for this trial. Check that it's typed correctly and that it's from the latest QR code.
+Ver el código QR	Show the QR code
+¡Listo! Prueba de {} por {1} minutos.	Done! {} trial for {1} minutes.
+Quedan 2 minutos de la prueba de {}.	2 minutes left in the {} trial.
+La prueba de {} terminó. El tema cambia cuando el carro se detenga.	The {} trial is over. The theme changes when the car stops.
+Terminó la prueba de {}	The {} trial is over
+Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla.	Thanks for trying it. If you liked it, you can keep it forever on this screen.
+Prueba · {} min	Trial · {} min
+Probar {} min gratis	Try free for {} min
+Quedan {} min de prueba · Comprar	{} min of trial left · Buy
+Prueba: el código no coincide	Test: the code doesn't match

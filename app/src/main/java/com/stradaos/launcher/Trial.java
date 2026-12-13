@@ -1,0 +1,245 @@
+package com.stradaos.launcher;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.SystemClock;
+
+import org.json.JSONObject;
+
+import java.net.HttpURLConnection;
+import java.security.SecureRandom;
+import java.util.Locale;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+/**
+ * Probar un tema de pago 30 minutos viendo un anuncio (2.51).
+ *
+ * La app NO muestra anuncios ni lleva código de anuncios: la pantalla muestra un QR con el ID de la pantalla, el tema y
+ * un número de un solo uso (nonce). El celular abre stradaos.org/probar, ve un anuncio con premio y el servicio de
+ * Cloudflare (worker/) crea el código; la pantalla lo recibe sola (poll) o la persona lo escribe.
+ *
+ * Código: 8 letras de HMAC-SHA256(TrialKey.K, "STRADAOS-TRY-1|id|tema|nonce") en base32 de Crockford (Lic.b32).
+ * La app hace la misma cuenta, así que el código también sirve sin internet en la pantalla. El límite de 1 prueba por
+ * tema al día lo guarda el servicio (el celular siempre tiene internet para ver el anuncio).
+ *
+ * Los minutos solo cuentan con la pantalla encendida: se suman con uptimeMillis (no corre con el equipo dormido y no
+ * depende de la hora del sistema), así cambiar la hora o quitar internet no alarga la prueba.
+ *
+ * Interruptor remoto: prueba.json en main (on, min, api). Se enciende cuando AdSense apruebe el sitio.
+ */
+final class Trial {
+    private Trial() { }
+
+    static final String HEAD = "STRADAOS-TRY-1|";
+    static final String DEFAULT_API = "https://stradaos-pruebas.stradaoslauncher.workers.dev";
+    static final String PAGE = "https://stradaos.org/probar/";
+    private static final String[] CONF = {
+        "https://raw.githubusercontent.com/lordnordic-debug/StradaOS/main/prueba.json",
+        "https://cdn.jsdelivr.net/gh/lordnordic-debug/StradaOS@main/prueba.json"};
+    private static final String ALPHA = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    /** Un código pedido vale 30 minutos (lo mismo que guarda el servicio). */
+    private static final long PENDING_MS = 30 * 60000L;
+    /** Aviso cuando quedan 2 minutos. */
+    static final long WARN_MS = 2 * 60000L;
+
+    private static SharedPreferences p(Context c) { return c.getSharedPreferences("launcher", 0); }
+
+    static boolean debug(Context c) { return c.getPackageName().endsWith(".debug"); }
+
+    /** Llave de esta compilación. Sin la llave de publicación queda vacía; StradaOS Prueba usa una de prueba para que
+     *  la regresión pueda recorrer las pantallas (esos códigos no los acepta el servicio de verdad). */
+    static String key(Context c) {
+        String k = TrialKey.K;
+        if (k != null && k.length() > 0) return k;
+        return debug(c) ? "stradaos-prueba-sin-llave" : "";
+    }
+
+    /** ¿Se ofrece «Probar 30 min»? Con llave, y encendido en prueba.json (o forzado en StradaOS Prueba). */
+    static boolean enabled(Context c) {
+        if (key(c).length() == 0) return false;
+        SharedPreferences sp = p(c);
+        return sp.getBoolean("try_on", false) || (debug(c) && sp.getBoolean("try_force", false));
+    }
+
+    static int minutes(Context c) {
+        int m = p(c).getInt("try_min", 30);
+        return m < 5 || m > 120 ? 30 : m;
+    }
+
+    static String api(Context c) {
+        String a = p(c).getString("try_api", DEFAULT_API);
+        return okApi(a) ? a : DEFAULT_API;
+    }
+
+    /** Solo servicios propios: un prueba.json alterado no puede mandar la pantalla a otro sitio. */
+    static boolean okApi(String a) {
+        return a != null && a.matches("https://[a-z0-9-]+\\.stradaoslauncher\\.workers\\.dev") || "https://api.stradaos.org".equals(a);
+    }
+
+    /** Baja prueba.json (en un hilo aparte), como mucho cada 6 horas salvo que se pida. */
+    static void refresh(final Context c, boolean force) {
+        final SharedPreferences sp = p(c);
+        long last = sp.getLong("try_conf_at", 0), now = System.currentTimeMillis();
+        if (!force && last > 0 && now - last < 6 * 3600000L && now >= last) return;
+        sp.edit().putLong("try_conf_at", now).apply();
+        new Thread(new Runnable() { public void run() {
+            for (String u : CONF) {
+                try {
+                    JSONObject o = new JSONObject(new String(Net.get(u + "?t=" + (System.currentTimeMillis() / 600000), 10000), "UTF-8"));
+                    SharedPreferences.Editor e = sp.edit().putBoolean("try_on", o.optBoolean("on", false));
+                    int m = o.optInt("min", 30);
+                    if (m >= 5 && m <= 120) e.putInt("try_min", m);
+                    String a = o.optString("api", "");
+                    if (okApi(a)) e.putString("try_api", a);
+                    e.apply();
+                    return;
+                } catch (Throwable e) {
+                    Guard.log("Prueba de temas: " + e);
+                }
+            }
+        }}).start();
+    }
+
+    // ───────────────────────── código ─────────────────────────
+
+    static String code(Context c, String theme, String nonce) {
+        try {
+            Mac m = Mac.getInstance("HmacSHA256");
+            m.init(new SecretKeySpec(key(c).getBytes("UTF-8"), "HmacSHA256"));
+            return Lic.b32(m.doFinal((HEAD + Lic.id(c) + "|" + theme + "|" + nonce).getBytes("UTF-8")), 8);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** Lo que escribió la persona → 8 letras (sin guion; O→0, I/L→1), o null. */
+    static String norm(String in) {
+        if (in == null) return null;
+        String s = in.toUpperCase(Locale.US).replaceAll("[^0-9A-Z]", "").replace('O', '0').replace('I', '1').replace('L', '1');
+        if (s.length() != 8) return null;
+        for (int i = 0; i < 8; i++) if (ALPHA.indexOf(s.charAt(i)) < 0) return null;
+        return s;
+    }
+
+    // ───────────────────────── solicitud pendiente (el QR) ─────────────────────────
+
+    /** Crea un número nuevo para este tema y lo guarda como la solicitud pendiente. */
+    static String newRequest(Context c, String theme) {
+        byte[] r = new byte[8];
+        new SecureRandom().nextBytes(r);
+        String n = Lic.b32(r, 7);
+        p(c).edit().putString("try_req_n", n).putString("try_req_t", theme).putLong("try_req_at", System.currentTimeMillis()).apply();
+        return n;
+    }
+
+    static String pendingNonce(Context c, String theme) {
+        SharedPreferences sp = p(c);
+        long at = sp.getLong("try_req_at", 0), now = System.currentTimeMillis();
+        if (!theme.equals(sp.getString("try_req_t", "")) || now < at || now - at > PENDING_MS) return null;
+        return sp.getString("try_req_n", null);
+    }
+
+    static String url(Context c, String theme, String nonce) {
+        return PAGE + "?i=" + Lic.id(c) + "&t=" + theme + "&n=" + nonce + "&m=" + minutes(c) + "&l=" + I18n.lang;
+    }
+
+    /** ¿El código escrito es el de la solicitud pendiente de este tema? */
+    static boolean matches(Context c, String theme, String typed) {
+        String n = pendingNonce(c, theme), want = n == null ? null : code(c, theme, n), got = norm(typed);
+        return want != null && want.equals(got);
+    }
+
+    static final int WAIT = 0, OK = 1, NO_NET = 2, BAD = 3;
+
+    /** Pregunta al servicio si ya está el código de la solicitud pendiente (en un hilo aparte). */
+    static int poll(Context c, String theme) {
+        String n = pendingNonce(c, theme);
+        if (n == null) return BAD;
+        try {
+            HttpURLConnection h = Net.open(api(c) + "/poll?i=" + Lic.id(c) + "&n=" + n, 10000);
+            int rc = h.getResponseCode();
+            if (rc != 200) { h.disconnect(); return rc == 404 ? WAIT : NO_NET; }
+            JSONObject o = new JSONObject(new String(Backup.readAll(h.getInputStream()), "UTF-8"));
+            h.disconnect();
+            String got = o.optString("c", "");
+            return theme.equals(o.optString("t", "")) && got.equals(code(c, theme, n)) ? OK : BAD;
+        } catch (Throwable e) {
+            return NO_NET;
+        }
+    }
+
+    // ───────────────────────── la prueba ─────────────────────────
+
+    /** Empieza la prueba de este tema: guarda el tema que estaba puesto para volver a él al terminar. */
+    static void start(Context c, String theme, String current, long ms) {
+        SharedPreferences sp = p(c);
+        String prev = current;
+        // si ya había una prueba de otro tema, se vuelve al tema de antes de esa prueba
+        if (prev != null && prev.equals(sp.getString("try_theme", null))) prev = sp.getString("try_prev", "");
+        sp.edit().putString("try_theme", theme).putLong("try_left", ms).putString("try_prev", prev == null ? "" : prev)
+            .putBoolean("try_warned", false).putBoolean("try_over", false)
+            .putLong("try_day_" + theme, System.currentTimeMillis())
+            .remove("try_req_n").remove("try_req_t").remove("try_req_at").commit();
+        lastTick = SystemClock.uptimeMillis();
+    }
+
+    /** Tema en prueba (aunque ya se haya acabado el tiempo y espere a que el carro pare), o null. */
+    static String theme(Context c) {
+        String t = p(c).getString("try_theme", null);
+        return t == null || t.length() == 0 ? null : t;
+    }
+
+    static boolean active(Context c, String theme) { return theme != null && theme.equals(theme(c)); }
+
+    static long left(Context c) { return Math.max(0, p(c).getLong("try_left", 0)); }
+
+    /** Minutos que faltan, redondeados hacia arriba (para mostrarlos). */
+    static int leftMin(Context c) { return (int) ((left(c) + 59999) / 60000); }
+
+    /** ¿Probó este tema en las últimas 20 horas en esta pantalla? (solo para avisar antes; el límite real es del servicio) */
+    static boolean triedRecently(Context c, String theme) {
+        long t = p(c).getLong("try_day_" + theme, 0), now = System.currentTimeMillis();
+        return t > 0 && now >= t && now - t < 20 * 3600000L;
+    }
+
+    private static long lastTick;
+
+    static final int TICK_NONE = 0, TICK_WARN = 1, TICK_OVER = 2;
+
+    /** Descuenta el tiempo desde la última vez (solo con la pantalla encendida). Devuelve si toca avisar o terminar. */
+    static int tick(Context c, boolean screenOn) {
+        long now = SystemClock.uptimeMillis();
+        long dt = lastTick == 0 ? 0 : now - lastTick;
+        lastTick = now;
+        String t = theme(c);
+        if (t == null) return TICK_NONE;
+        SharedPreferences sp = p(c);
+        if (sp.getBoolean("try_over", false)) return TICK_OVER;
+        if (screenOn && dt > 0) {
+            long left = sp.getLong("try_left", 0) - Math.min(dt, 60000);
+            sp.edit().putLong("try_left", Math.max(0, left)).apply();
+        }
+        long left = left(c);
+        if (left <= 0) { sp.edit().putBoolean("try_over", true).apply(); return TICK_OVER; }
+        if (left <= WARN_MS && !sp.getBoolean("try_warned", false)) { sp.edit().putBoolean("try_warned", true).apply(); return TICK_WARN; }
+        return TICK_NONE;
+    }
+
+    /** Termina la prueba. Devuelve el tema al que hay que volver ("" = el tema sin premium) o null si el tema en uso no
+     *  era el de la prueba (no hay que cambiar nada). */
+    static String end(Context c, String current) {
+        SharedPreferences sp = p(c);
+        String t = theme(c), prev = sp.getString("try_prev", "");
+        sp.edit().remove("try_theme").remove("try_left").remove("try_prev").remove("try_warned").remove("try_over").commit();
+        if (t == null || current == null || !current.equals(t)) return null;
+        return prev == null ? "" : prev;
+    }
+
+    /** Solo para las pruebas en el emulador: deja la prueba en estos milisegundos. */
+    static void setLeft(Context c, long ms) {
+        p(c).edit().putLong("try_left", ms).putBoolean("try_over", false).putBoolean("try_warned", false).apply();
+        lastTick = SystemClock.uptimeMillis();
+    }
+}

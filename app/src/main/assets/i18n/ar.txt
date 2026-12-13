@@ -2343,3 +2343,33 @@ Bluetooth con la misma canción de otra fuente: {}	بلوتوث بنفس أغن�
 Nombres siempre al derecho	الأسماء دائمًا معتدلة
 Calles, barrios y lugares se leen derechos al girar o inclinar el mapa. Si la pantalla va lenta, apágalo	تبقى أسماء الشوارع والأحياء والأماكن معتدلة عند تدوير الخريطة أو إمالتها. إذا أصبحت الشاشة بطيئة، أوقفه
 Nombres al derecho: {} ms por cuadro	الأسماء المعتدلة: {} مللي ث لكل إطار
+# 2.51: probar un tema de pago con un anuncio en el celular
+Puedes probar un tema con el carro detenido.	يمكنك تجربة سمة والسيارة متوقفة.
+Probar {}	جرّب {}
+Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.	لقد جرّبت {} اليوم على هذه الشاشة. يمكنك تجربة كل سمة مرة واحدة في اليوم.
+Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.	شاهد إعلانًا قصيرًا على هاتفك وجرّب {} مجانًا لمدة {1} دقيقة على هذه الشاشة. هكذا تدعم StradaOS دون أن تدفع.
+Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal.	لا يظهر إعلان إلا عندما تطلبه: لا يعرض StradaOS أي إعلانات على الشاشة الرئيسية أبدًا.
+El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.	يعرض Google الإعلان على هاتفك. لا يتلقى StradaOS بياناتك.
+Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.	يمكنك تجربة كل سمة مرة واحدة في اليوم. تُحسب الدقائق فقط والشاشة مشغّلة.
+Ver el anuncio en el celular	شاهد الإعلان على الهاتف
+1. Escanea el código con la cámara de tu celular.	1. امسح الرمز بكاميرا هاتفك.
+2. Mira el anuncio en la página que se abre.	2. شاهد الإعلان في الصفحة التي تُفتح.
+3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».	3. تُفعَّل {} تلقائيًا على هذه الشاشة إذا كان فيها إنترنت. وإن لم يكن، المس «اكتب الرمز».
+Esperando el anuncio…	بانتظار الإعلان…
+Escribir el código	اكتب الرمز
+Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código».	لا يوجد إنترنت في هذه الشاشة: عندما يعطيك الهاتف الرمز، المس «اكتب الرمز».
+Es el código de 8 letras y números que te muestra el celular después del anuncio.	هو الرمز المكوّن من 8 أحرف وأرقام الذي يعرضه الهاتف بعد الإعلان.
+Escribe el código de la prueba	اكتب رمز التجربة
+No se pudo activar	تعذّر التفعيل
+El código venció. Vuelve a tocar «Probar» para pedir uno nuevo.	انتهت صلاحية الرمز. المس «جرّب» مرة أخرى لطلب رمز جديد.
+Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.	هذا الرمز ليس لهذه التجربة. تأكد من كتابته بشكل صحيح ومن أنه من آخر رمز QR.
+Ver el código QR	عرض رمز QR
+¡Listo! Prueba de {} por {1} minutos.	تم! تجربة {} لمدة {1} دقيقة.
+Quedan 2 minutos de la prueba de {}.	بقيت دقيقتان من تجربة {}.
+La prueba de {} terminó. El tema cambia cuando el carro se detenga.	انتهت تجربة {}. تتغير السمة عندما تتوقف السيارة.
+Terminó la prueba de {}	انتهت تجربة {}
+Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla.	شكرًا لتجربتها. إن أعجبتك، يمكنك الاحتفاظ بها للأبد على هذه الشاشة.
+Prueba · {} min	تجربة · {} د
+Probar {} min gratis	جرّب {} د مجانًا
+Quedan {} min de prueba · Comprar	بقي {} د من التجربة · شراء
+Prueba: el código no coincide	اختبار: الرمز غير مطابق

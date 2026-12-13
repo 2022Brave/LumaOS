@@ -2322,3 +2322,33 @@ Bluetooth con la misma canción de otra fuente: {}	Bluetooth z tą samą piosenk
 Nombres siempre al derecho	Nazwy zawsze prosto
 Calles, barrios y lugares se leen derechos al girar o inclinar el mapa. Si la pantalla va lenta, apágalo	Ulice, dzielnice i miejsca pozostają czytelne, gdy mapa się obraca lub pochyla. Jeśli ekran zwalnia, wyłącz to
 Nombres al derecho: {} ms por cuadro	Nazwy prosto: {} ms na klatkę
+# 2.51: probar un tema de pago con un anuncio en el celular
+Puedes probar un tema con el carro detenido.	Motyw możesz wypróbować, gdy samochód stoi.
+Probar {}	Wypróbuj {}
+Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.	Motyw {} był już dziś testowany na tym ekranie. Każdy motyw można wypróbować raz dziennie.
+Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.	Obejrzyj krótką reklamę na telefonie i wypróbuj {} za darmo przez {1} minut na tym ekranie. W ten sposób wspierasz StradaOS bez płacenia.
+Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal.	Reklama pojawia się tylko wtedy, gdy o nią poprosisz: StradaOS nigdy nie pokazuje reklam na ekranie głównym.
+El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.	Reklamę wyświetla Google na Twoim telefonie. StradaOS nie otrzymuje Twoich danych.
+Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.	Każdy motyw można wypróbować raz dziennie. Minuty liczą się tylko przy włączonym ekranie.
+Ver el anuncio en el celular	Obejrzyj reklamę na telefonie
+1. Escanea el código con la cámara de tu celular.	1. Zeskanuj kod aparatem telefonu.
+2. Mira el anuncio en la página que se abre.	2. Obejrzyj reklamę na otwartej stronie.
+3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».	3. {} włączy się sam na tym ekranie, jeśli ma internet. Jeśli nie ma, dotknij «Wpisz kod».
+Esperando el anuncio…	Czekam na reklamę…
+Escribir el código	Wpisz kod
+Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código».	Ten ekran nie ma internetu: gdy telefon poda Ci kod, dotknij «Wpisz kod».
+Es el código de 8 letras y números que te muestra el celular después del anuncio.	To 8-znakowy kod z liter i cyfr, który telefon pokazuje po reklamie.
+Escribe el código de la prueba	Wpisz kod próbny
+No se pudo activar	Nie udało się włączyć
+El código venció. Vuelve a tocar «Probar» para pedir uno nuevo.	Kod wygasł. Dotknij ponownie «Wypróbuj», aby dostać nowy.
+Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.	Ten kod nie pasuje do tej próby. Sprawdź, czy jest dobrze wpisany i czy pochodzi z ostatniego kodu QR.
+Ver el código QR	Pokaż kod QR
+¡Listo! Prueba de {} por {1} minutos.	Gotowe! Próba motywu {} przez {1} minut.
+Quedan 2 minutos de la prueba de {}.	Zostały 2 minuty próby motywu {}.
+La prueba de {} terminó. El tema cambia cuando el carro se detenga.	Próba motywu {} się skończyła. Motyw zmieni się, gdy samochód się zatrzyma.
+Terminó la prueba de {}	Koniec próby motywu {}
+Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla.	Dziękujemy za wypróbowanie. Jeśli Ci się spodobał, możesz go mieć na zawsze na tym ekranie.
+Prueba · {} min	Próba · {} min
+Probar {} min gratis	Wypróbuj za darmo przez {} min
+Quedan {} min de prueba · Comprar	Zostało {} min próby · Kup
+Prueba: el código no coincide	Test: kod się nie zgadza

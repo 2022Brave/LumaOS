@@ -208,6 +208,8 @@ public class Main extends Activity {
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
         I18n.init(this, prefs);
         Mirage.init(this, prefs);
+        Trial.refresh(this, false);              // 2.51: interruptor de la prueba de temas (prueba.json)
+        if (Trial.theme(this) != null) h.postDelayed(trialTick, 15000);
         LiveMapView.headingUp = prefs.getBoolean("map_heading", false);
         LiveMapView.carLow = prefs.getInt("map_car_pos", 0) == 1;
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -974,6 +976,25 @@ public class Main extends Activity {
                 }
                 else if (v.startsWith("lic-prueba:")) prefs.edit().putBoolean("lic_test", v.endsWith("1")).apply();
                 else if (v.startsWith("desbloquear:")) unlockDialog(v.substring(12));
+                // 2.51: probar un tema de pago 30 min con un anuncio en el celular
+                else if ("probar-on".equals(v) || "probar-off".equals(v)) {
+                    boolean on = "probar-on".equals(v);
+                    SharedPreferences.Editor e = prefs.edit().putBoolean("try_force", on).putBoolean("lic_test", on).remove("try_skip_intro");
+                    for (String t : Prem.IDS) e.remove("try_day_" + t);
+                    e.apply();
+                    if (!on && Trial.theme(Main.this) != null) trialFinish(Trial.theme(Main.this));
+                }
+                else if (v.startsWith("probar:")) trialAsk(v.substring(7));
+                else if (v.startsWith("probar-previa:")) trialIntro(v.substring(14));
+                else if (v.startsWith("probar-qr:")) trialQr(v.substring(10));
+                else if (v.startsWith("probar-codigo:")) trialCodeDialog(v.substring(14));
+                else if (v.startsWith("probar-activar:")) {
+                    String t = v.substring(15), n = Trial.newRequest(Main.this, t);
+                    if (Trial.matches(Main.this, t, Trial.code(Main.this, t, n))) trialStart(t); else toast("Prueba: el código no coincide");
+                }
+                else if (v.startsWith("probar-hoy:")) { prefs.edit().putLong("try_day_" + v.substring(11), System.currentTimeMillis()).apply(); trialAsk(v.substring(11)); }
+                else if ("probar-aviso".equals(v)) { Trial.setLeft(Main.this, Trial.WARN_MS - 1000); h.removeCallbacks(trialTick); h.post(trialTick); }
+                else if ("probar-fin".equals(v)) { Trial.setLeft(Main.this, 0); h.removeCallbacks(trialTick); h.post(trialTick); }
                 else if ("play-restaurar".equals(v)) playRestore();
                 else if (v.startsWith("play-comprado:")) playBought(v.substring(14));
                 else if (v.startsWith("play-error:")) playError(Integer.parseInt(v.substring(11)));
@@ -4728,7 +4749,8 @@ public class Main extends Activity {
     /** Aurora y Cobalto son gratis para todos desde la 2.24. Los temas siguientes: en StradaOS Prueba sin código
      *  y, en la versión normal, con el código atado al ID de la pantalla (Fase 3). */
     private boolean premiumUnlocked(String id) {
-        return Prem.known(id) && (Prem.free(id) || debugUnlock() || Lic.has(this, id) || (Canal.PLAY && Pay.owns(this, id)));
+        return Prem.known(id) && (Prem.free(id) || debugUnlock() || Lic.has(this, id) || (Canal.PLAY && Pay.owns(this, id))
+            || Trial.active(this, id));   // 2.51: prueba de 30 min con anuncio
     }
 
     /** StradaOS Prueba aplica los temas sin código, salvo que se quiera probar el desbloqueo como en la versión normal. */
@@ -9300,7 +9322,9 @@ public class Main extends Activity {
         nameRow.setPadding((int) (2 * s), (int) (9 * s), (int) (2 * s), 0);
         TextView nm = tv(Prem.name(id), 15, TEXT, true);
         nameRow.addView(nm, new LinearLayout.LayoutParams(0, -2, 1));
+        final boolean trying = !free && Trial.active(this, id);   // 2.51: en prueba de 30 min
         TextView badge = tv(inUse ? "En uso" : free ? "Gratis" : "Premium", 11, inUse ? 0xFFFFFFFF : RED, true);
+        if (trying) badge.setText(I18n.t("Prueba · {} min").replace("{}", String.valueOf(Trial.leftMin(this))));
         badge.setBackground(inUse ? round(RED, 10) : round(RED_DARK, 10));
         badge.setPadding((int) (8 * s), (int) (2 * s), (int) (8 * s), (int) (2 * s));
         nameRow.addView(badge);
@@ -9326,6 +9350,28 @@ public class Main extends Activity {
         more.setPadding((int) (12 * s), (int) (8 * s), (int) (8 * s), (int) (8 * s));
         br.addView(more);
         cell.addView(br);
+        if (!unlocked && !free && Trial.enabled(this)) {
+            // 2.51: probar 30 min viendo un anuncio en el celular (nunca anuncios en la pantalla de StradaOS)
+            TextView tr = tv(I18n.t("Probar {} min gratis").replace("{}", String.valueOf(Trial.minutes(this))), 12.5f, TEXT, true);
+            tr.setText(tr.getText() + " ");
+            tr.setEllipsize(null);
+            tr.setGravity(Gravity.CENTER);
+            GradientDrawable tb2 = round(0x00000000, 16);
+            tb2.setStroke(Math.max(1, (int) (1.5f * s)), RED);
+            tr.setBackground(tb2);
+            tr.setPadding((int) (13 * s), (int) (6 * s), (int) (13 * s), (int) (6 * s));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+            tlp.topMargin = (int) (8 * s);
+            cell.addView(tr, tlp);
+            tr.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { trialAsk(id); } });
+        }
+        if (trying) {
+            TextView tl = tv(I18n.t("Quedan {} min de prueba · Comprar").replace("{}", String.valueOf(Trial.leftMin(this))), 11.5f, RED, true);
+            multiLine(tl);
+            tl.setPadding((int) (2 * s), (int) (8 * s), 0, 0);
+            cell.addView(tl);
+            tl.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { unlockDialog(id); } });
+        }
         View.OnClickListener act = new View.OnClickListener() { public void onClick(View v) {
             if (!unlocked) unlockDialog(id); else applyPremium(inUse ? null : id);
         }};
@@ -9613,6 +9659,240 @@ public class Main extends Activity {
             .setPositiveButton("Aplicar ahora", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) { if (Prem.known(th)) applyPremium(th); } })
             .setNegativeButton("Después", null)
+            .show();
+    }
+
+    // ── Probar un tema de pago viendo un anuncio (2.51): la app no muestra anuncios; el anuncio sale en el celular ──
+
+    /** «Probar 30 min»: solo con el carro detenido, y una vez al día por tema. */
+    private void trialAsk(final String id) {
+        float v = currentKmh();
+        if (!Float.isNaN(v) && v > 5) { toast("Puedes probar un tema con el carro detenido."); return; }
+        if (Trial.triedRecently(this, id)) {
+            new TB(this, dlg()).raw()
+                .setTitle(I18n.t("Probar {}").replace("{}", Prem.name(id)))
+                .setMessage(I18n.t("Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.").replace("{}", Prem.name(id)))
+                .setPositiveButton(I18n.t("Comprar"), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { unlockDialog(id); } })
+                .setNegativeButton(I18n.t("Cerrar"), null)
+                .show();
+            return;
+        }
+        if (prefs.getBoolean("try_skip_intro", false)) trialQr(id); else trialIntro(id);
+    }
+
+    /** Antes del anuncio: qué pasa, que solo hay anuncio si uno lo pide y que StradaOS no recibe datos. */
+    private void trialIntro(final String id) {
+        int min = Trial.minutes(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * s);
+        box.setPadding(pad, (int) (12 * s), pad, 0);
+        String[] lines = {
+            I18n.t("Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.")
+                .replace("{1}", String.valueOf(min)).replace("{}", Prem.name(id)),
+            I18n.t("Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal."),
+            I18n.t("El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos."),
+            I18n.t("Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.")};
+        for (int i = 0; i < lines.length; i++) {
+            TextView t = tv("", i == 0 ? 15 : 13, i == 0 ? TEXT : SOFT, false);
+            t.setText(lines[i]);
+            multiLine(t);
+            t.setPadding(0, i == 0 ? 0 : (int) (10 * s), 0, 0);
+            box.addView(t);
+        }
+        final android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setText(I18n.t("No volver a mostrar"));
+        cb.setTextColor(SOFT);
+        cb.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13 * s * FONT);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
+        cl.topMargin = (int) (12 * s);
+        box.addView(cb, cl);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        new TB(this, dlg()).raw().wide()
+            .setTitle(I18n.t("Probar {}").replace("{}", Prem.name(id)))
+            .setView(sv)
+            .setPositiveButton(I18n.t("Ver el anuncio en el celular"), new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    if (cb.isChecked()) prefs.edit().putBoolean("try_skip_intro", true).apply();
+                    trialQr(id);
+                } })
+            .setNeutralButton(I18n.t("Comprar"), new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    if (cb.isChecked()) prefs.edit().putBoolean("try_skip_intro", true).apply();
+                    unlockDialog(id);
+                } })
+            .setNegativeButton(I18n.t("Cancelar"), null)
+            .show();
+    }
+
+    private int trialPollGen;
+
+    /** El QR para el celular. Con internet en la pantalla, el tema se activa solo; sin internet, se escribe el código. */
+    private void trialQr(final String id) {
+        String n = Trial.pendingNonce(this, id);
+        if (n == null) n = Trial.newRequest(this, id);
+        final String url = Trial.url(this, id, n);
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = (int) (20 * s);
+        box.setPadding(pad, pad, pad, (int) (6 * s));
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        boolean narrow = dm.widthPixels < dm.heightPixels;
+        box.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        ImageView qr = new ImageView(this);
+        qr.setImageBitmap(qrBitmap(url, (int) (190 * s)));
+        // fondo blanco con margen: algunos celulares no leen el QR sobre el fondo oscuro del diálogo
+        qr.setBackgroundColor(Color.WHITE);
+        int qp = (int) (8 * s);
+        qr.setPadding(qp, qp, qp, qp);
+        box.addView(qr, new LinearLayout.LayoutParams((int) (206 * s), (int) (206 * s)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(narrow ? 0 : (int) (20 * s), narrow ? (int) (14 * s) : 0, 0, 0);
+        String[] steps = {
+            I18n.t("1. Escanea el código con la cámara de tu celular."),
+            I18n.t("2. Mira el anuncio en la página que se abre."),
+            I18n.t("3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».").replace("{}", Prem.name(id))};
+        for (int i = 0; i < steps.length; i++) {
+            TextView t = tv("", 13, SOFT, false);
+            t.setText(steps[i]);
+            multiLine(t);
+            t.setPadding(0, i == 0 ? 0 : (int) (8 * s), 0, 0);
+            col.addView(t);
+        }
+        final TextView st = tv("Esperando el anuncio…", 12, MUTED, false);
+        multiLine(st);
+        st.setPadding(0, (int) (12 * s), 0, 0);
+        col.addView(st);
+        box.addView(col, narrow ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1f));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        final int gen = ++trialPollGen;
+        final AlertDialog d = new TB(this, dlg()).raw().wide()
+            .setTitle(I18n.t("Probar {}").replace("{}", Prem.name(id)))
+            .setView(sv)
+            .setPositiveButton(I18n.t("Escribir el código"), new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface di, int w) { trialPollGen++; trialCodeDialog(id); } })
+            .setNegativeButton(I18n.t("Cancelar"), new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface di, int w) { trialPollGen++; } })
+            .show();
+        // pregunta al servicio cada 4 s mientras el QR esté a la vista (máximo 30 minutos)
+        new Thread(new Runnable() { public void run() {
+            long end = SystemClock.uptimeMillis() + 30 * 60000L;
+            int fails = 0;
+            while (gen == trialPollGen && SystemClock.uptimeMillis() < end && !isFinishing()) {
+                try { Thread.sleep(4000); } catch (InterruptedException e) { return; }
+                if (gen != trialPollGen || d == null || !d.isShowing()) return;
+                final int r = Trial.poll(Main.this, id);
+                if (r == Trial.OK) {
+                    h.post(new Runnable() { public void run() {
+                        try { d.dismiss(); } catch (Throwable ignored) { }
+                        trialStart(id);
+                    }});
+                    return;
+                }
+                fails = r == Trial.NO_NET ? fails + 1 : 0;
+                final boolean offline = fails >= 3;
+                h.post(new Runnable() { public void run() {
+                    st.setText(I18n.t(offline ? "Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código»."
+                        : "Esperando el anuncio…"));
+                }});
+            }
+        }}).start();
+    }
+
+    private void trialCodeDialog(final String id) {
+        final android.widget.EditText et = field();
+        et.setSingleLine(true);
+        et.setHint("XXXX-XXXX");
+        et.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * s);
+        box.setPadding(pad, (int) (10 * s), pad, 0);
+        box.addView(et, new LinearLayout.LayoutParams(-1, -2));
+        TextView hint = tv("Es el código de 8 letras y números que te muestra el celular después del anuncio.", 12, MUTED, false);
+        multiLine(hint);
+        hint.setPadding(0, (int) (8 * s), 0, 0);
+        box.addView(hint);
+        new TB(this, dlg())
+            .setTitle("Escribe el código de la prueba")
+            .setView(box)
+            .setPositiveButton("Activar", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    if (Trial.matches(Main.this, id, et.getText().toString())) { trialStart(id); return; }
+                    new TB(Main.this, dlg()).setTitle("No se pudo activar")
+                        .setMessage(Trial.pendingNonce(Main.this, id) == null
+                            ? "El código venció. Vuelve a tocar «Probar» para pedir uno nuevo."
+                            : "Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.")
+                        .setPositiveButton("Intentar de nuevo", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d2, int w2) { trialCodeDialog(id); } })
+                        .setNeutralButton("Ver el código QR", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d2, int w2) { trialQr(id); } })
+                        .setNegativeButton("Cerrar", null).show();
+                } })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    /** Empieza la prueba y pone el tema (sin abrir Ajustes de nuevo si ya están abiertos). */
+    private void trialStart(String id) {
+        int min = Trial.minutes(this);
+        Trial.start(this, id, prefs.getString("premium_theme", null), min * 60000L);
+        prefs.edit().putString("premium_theme", id).apply();
+        rebuild();
+        if (settingsView != null && settingsCat == C_STYLE) showSettings(C_STYLE);
+        toast(I18n.t("¡Listo! Prueba de {} por {1} minutos.").replace("{1}", String.valueOf(min)).replace("{}", Prem.name(id)));
+        h.removeCallbacks(trialTick);
+        h.postDelayed(trialTick, 15000);
+    }
+
+    private boolean trialWaitShown;
+
+    /** Cada 15 s: descuenta los minutos (solo con la pantalla encendida), avisa a los 2 minutos y termina la prueba
+     *  cuando el carro está detenido. */
+    private final Runnable trialTick = new Runnable() { public void run() {
+        h.removeCallbacks(this);
+        if (isFinishing()) return;
+        String t = Trial.theme(Main.this);
+        if (t == null) { Trial.tick(Main.this, true); trialWaitShown = false; return; }
+        boolean on = true;
+        try { on = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isScreenOn(); } catch (Throwable ignored) { }
+        int r = Trial.tick(Main.this, on);
+        if (r == Trial.TICK_WARN) toast(I18n.t("Quedan 2 minutos de la prueba de {}.").replace("{}", Prem.name(t)));
+        if (r == Trial.TICK_OVER) {
+            float v = currentKmh();
+            if (!Float.isNaN(v) && v > 3) {
+                // con el carro andando no se cambia nada: el tema vuelve cuando la velocidad llegue a 0
+                if (!trialWaitShown) { trialWaitShown = true; toast(I18n.t("La prueba de {} terminó. El tema cambia cuando el carro se detenga.").replace("{}", Prem.name(t))); }
+                h.postDelayed(this, 3000);
+                return;
+            }
+            trialFinish(t);
+            return;
+        }
+        h.postDelayed(this, 15000);
+    }};
+
+    private void trialFinish(final String t) {
+        trialWaitShown = false;
+        String back = Trial.end(this, prefs.getString("premium_theme", null));
+        if (back != null) {
+            SharedPreferences.Editor e = prefs.edit();
+            if (back.length() > 0 && premiumUnlocked(back)) e.putString("premium_theme", back); else e.remove("premium_theme");
+            e.apply();
+            rebuild();
+        }
+        if (settingsView != null && settingsCat == C_STYLE) showSettings(C_STYLE);
+        new TB(this, dlg()).raw()
+            .setTitle(I18n.t("Terminó la prueba de {}").replace("{}", Prem.name(t)))
+            .setMessage(I18n.t("Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla."))
+            .setPositiveButton(I18n.t("Comprar"), new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) { unlockDialog(t); } })
+            .setNegativeButton(I18n.t("Cerrar"), null)
             .show();
     }
 

@@ -723,6 +723,21 @@ if part 3; then
   step paquete paquete:1 2
   step desbloquear-paquete desbloquear:faro 5 1
   step paquete-off paquete:0 2
+  # ── 2.51: probar un tema de pago 30 min con un anuncio en el celular (la app solo muestra el QR) ──
+  step probar-on probar-on 2
+  step probar-galeria pestana-temas:1 4
+  scroll; shot "$(printf %03d $N)-probar-galeria-abajo"
+  adb shell input keyevent 4; sleep 2
+  step probar-previa probar-previa:faro 4 1
+  step probar-qr probar-qr:mirage 6 1
+  step probar-codigo probar-codigo:faro 4 1
+  step probar-activar probar-activar:faro 7
+  step probar-galeria-activa pestana-temas:1 4
+  adb shell input keyevent 4; sleep 2
+  step probar-aviso probar-aviso 4
+  step probar-fin probar-fin 6 1
+  step probar-hoy probar-hoy:faro 4 1
+  step probar-off probar-off 3
   step lic-prueba-off lic-prueba:0 3
   # ── P4 (solo la versión de Google Play): cobro de Google para los temas de pago. El emulador no tiene Play Store:
   #    la compra debe avisar «Google Play no está disponible», sin cerrarse; lo comprado se simula con play_owned ──

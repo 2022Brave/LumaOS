@@ -2343,3 +2343,33 @@ Bluetooth con la misma canción de otra fuente: {}	蓝牙与另一来源播放�
 Nombres siempre al derecho	名称始终保持正向
 Calles, barrios y lugares se leen derechos al girar o inclinar el mapa. Si la pantalla va lenta, apágalo	地图旋转或倾斜时，街道、街区和地点名称保持正向。如果屏幕变慢，请关闭
 Nombres al derecho: {} ms por cuadro	正向名称：每帧 {} 毫秒
+# 2.51: probar un tema de pago con un anuncio en el celular
+Puedes probar un tema con el carro detenido.	车辆停下时才能试用主题。
+Probar {}	试用 {}
+Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.	你今天已在这块屏幕上试用过 {}。每个主题每天可试用 1 次。
+Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.	在手机上看一段短广告，即可在这块屏幕上免费试用 {} {1} 分钟。这样不花钱也能支持 StradaOS。
+Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal.	只有你主动请求时才会有广告：StradaOS 从不在主屏幕上显示广告。
+El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.	广告由 Google 在你的手机上显示。StradaOS 不会收到你的数据。
+Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.	每个主题每天可试用 1 次。只有屏幕亮着时才计时。
+Ver el anuncio en el celular	在手机上看广告
+1. Escanea el código con la cámara de tu celular.	1. 用手机相机扫描二维码。
+2. Mira el anuncio en la página que se abre.	2. 在打开的网页上观看广告。
+3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».	3. 如果这块屏幕有网络，{} 会自动启用；没有网络时，点“输入代码”。
+Esperando el anuncio…	正在等待广告…
+Escribir el código	输入代码
+Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código».	这块屏幕没有网络：手机给出代码后，点“输入代码”。
+Es el código de 8 letras y números que te muestra el celular después del anuncio.	这是广告结束后手机上显示的 8 位字母和数字代码。
+Escribe el código de la prueba	输入试用代码
+No se pudo activar	无法启用
+El código venció. Vuelve a tocar «Probar» para pedir uno nuevo.	代码已过期。请再点一次“试用”获取新的代码。
+Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.	这个代码不属于本次试用。请检查是否输入正确，以及是否来自最新的二维码。
+Ver el código QR	显示二维码
+¡Listo! Prueba de {} por {1} minutos.	好了！{} 试用 {1} 分钟。
+Quedan 2 minutos de la prueba de {}.	{} 试用还剩 2 分钟。
+La prueba de {} terminó. El tema cambia cuando el carro se detenga.	{} 试用已结束。车辆停下后会切换主题。
+Terminó la prueba de {}	{} 试用结束
+Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla.	感谢试用。如果你喜欢，可以在这块屏幕上永久拥有它。
+Prueba · {} min	试用 · {} 分钟
+Probar {} min gratis	免费试用 {} 分钟
+Quedan {} min de prueba · Comprar	试用还剩 {} 分钟 · 购买
+Prueba: el código no coincide	测试：代码不匹配
