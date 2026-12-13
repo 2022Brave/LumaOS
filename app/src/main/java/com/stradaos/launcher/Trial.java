@@ -85,6 +85,7 @@ final class Trial {
         if (!force && last > 0 && now - last < 6 * 3600000L && now >= last) return;
         sp.edit().putLong("try_conf_at", now).apply();
         new Thread(new Runnable() { public void run() {
+            Net.init(c);   // TLS 1.2 y raíces actuales en Android 4.x (refresh corre antes que el resto de la red)
             for (String u : CONF) {
                 try {
                     JSONObject o = new JSONObject(new String(Net.get(u + "?t=" + (System.currentTimeMillis() / 600000), 10000), "UTF-8"));
@@ -157,6 +158,7 @@ final class Trial {
     static int poll(Context c, String theme) {
         String n = pendingNonce(c, theme);
         if (n == null) return BAD;
+        Net.init(c);
         try {
             HttpURLConnection h = Net.open(api(c) + "/poll?i=" + Lic.id(c) + "&n=" + n, 10000);
             int rc = h.getResponseCode();
