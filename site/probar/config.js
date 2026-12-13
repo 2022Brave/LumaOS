@@ -4,6 +4,6 @@
    «anuncio de prueba» de unos segundos. La app solo ofrece la prueba cuando update.json lo enciende (try_on). */
 window.PROBAR = {
   api: 'https://stradaos-pruebas.stradaoslauncher.workers.dev',
-  client: '',
+  client: 'ca-pub-6147538339346917',
   slot: ''
 };

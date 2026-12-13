@@ -58,6 +58,8 @@ def chrome(fname, t_es, t_en, d_es, d_en, body_es, body_en):
 <link href="img/favicon.png" rel="icon"/>
 <link href="https://stradaos.org/{fname}" rel="canonical"/>
 <link href="doc.css" rel="stylesheet"/>
+<meta content="ca-pub-6147538339346917" name="google-adsense-account"/>
+<script async crossorigin="anonymous" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6147538339346917"></script>
 </head>
 <body>
 <div class="wrap">
