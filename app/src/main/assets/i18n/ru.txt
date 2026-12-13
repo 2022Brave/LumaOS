@@ -2344,3 +2344,33 @@ Bluetooth con la misma canción de otra fuente: {}	Bluetooth с той же пе
 Nombres siempre al derecho	Названия всегда ровно
 Calles, barrios y lugares se leen derechos al girar o inclinar el mapa. Si la pantalla va lenta, apágalo	Названия улиц, районов и мест остаются ровными при повороте или наклоне карты. Если экран тормозит, выключите
 Nombres al derecho: {} ms por cuadro	Ровные названия: {} мс на кадр
+# 2.51: probar un tema de pago con un anuncio en el celular
+Puedes probar un tema con el carro detenido.	Тему можно попробовать, когда автомобиль стоит.
+Probar {}	Попробовать {}
+Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.	Вы уже пробовали {} сегодня на этом экране. Каждую тему можно пробовать 1 раз в день.
+Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.	Посмотрите короткую рекламу на телефоне и попробуйте {} бесплатно {1} минут на этом экране. Так вы поддерживаете StradaOS, не платя.
+Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal.	Реклама появляется, только если вы сами её запросите: StradaOS никогда не показывает рекламу на главном экране.
+El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.	Рекламу показывает Google на вашем телефоне. StradaOS не получает ваши данные.
+Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.	Каждую тему можно пробовать 1 раз в день. Минуты считаются только при включённом экране.
+Ver el anuncio en el celular	Смотреть рекламу на телефоне
+1. Escanea el código con la cámara de tu celular.	1. Отсканируйте код камерой телефона.
+2. Mira el anuncio en la página que se abre.	2. Посмотрите рекламу на открывшейся странице.
+3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».	3. {} включится на этом экране сам, если есть интернет. Если нет, нажмите «Ввести код».
+Esperando el anuncio…	Ожидание рекламы…
+Escribir el código	Ввести код
+Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código».	На этом экране нет интернета: когда телефон покажет код, нажмите «Ввести код».
+Es el código de 8 letras y números que te muestra el celular después del anuncio.	Это код из 8 букв и цифр, который телефон показывает после рекламы.
+Escribe el código de la prueba	Введите код пробного периода
+No se pudo activar	Не удалось включить
+El código venció. Vuelve a tocar «Probar» para pedir uno nuevo.	Срок действия кода истёк. Нажмите «Попробовать» ещё раз, чтобы получить новый.
+Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.	Этот код не от этого пробного периода. Проверьте, правильно ли он введён и взят ли из последнего QR-кода.
+Ver el código QR	Показать QR-код
+¡Listo! Prueba de {} por {1} minutos.	Готово! Пробный период {} на {1} минут.
+Quedan 2 minutos de la prueba de {}.	До конца пробного периода {} осталось 2 минуты.
+La prueba de {} terminó. El tema cambia cuando el carro se detenga.	Пробный период {} закончился. Тема сменится, когда автомобиль остановится.
+Terminó la prueba de {}	Пробный период {} закончился
+Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla.	Спасибо, что попробовали. Если понравилось, её можно оставить навсегда на этом экране.
+Prueba · {} min	Проба · {} мин
+Probar {} min gratis	Попробовать {} мин бесплатно
+Quedan {} min de prueba · Comprar	Осталось {} мин пробы · Купить
+Prueba: el código no coincide	Тест: код не совпадает

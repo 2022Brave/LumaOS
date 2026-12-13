@@ -20,7 +20,7 @@ public class Updates {
     public static final String REPO_URL = "https://github.com/" + OWNER + "/" + REPO;
     public static final String RELEASES_URL = REPO_URL + "/releases/latest";
     /** Página oficial (GitHub Pages). Con el repositorio, las únicas fuentes oficiales de StradaOS. */
-    public static final String SITE_URL = "https://" + OWNER + ".github.io/" + REPO + "/";
+    public static final String SITE_URL = "https://stradaos.org/";   // dominio propio desde la 2.51 (antes OWNER.github.io/REPO, que redirige)
     /** Ficha de StradaOS en Google Play (mismo paquete que la de GitHub). */
     public static final String PLAY_URL = "https://play.google.com/store/apps/details?id=com.stradaos.launcher";
     /** Ficha de StradaOS Link en Google Play (P5): la versión de Play manda ahí el código QR del panel del celular. */

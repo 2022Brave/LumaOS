@@ -2343,3 +2343,33 @@ Bluetooth con la misma canción de otra fuente: {}	Bluetooth avec la même chans
 Nombres siempre al derecho	Noms toujours à l’endroit
 Calles, barrios y lugares se leen derechos al girar o inclinar el mapa. Si la pantalla va lenta, apágalo	Rues, quartiers et lieux restent à l’endroit quand la carte tourne ou s’incline. Si l’écran ralentit, désactivez-le
 Nombres al derecho: {} ms por cuadro	Noms à l’endroit : {} ms par image
+# 2.51: probar un tema de pago con un anuncio en el celular
+Puedes probar un tema con el carro detenido.	Vous pouvez essayer un thème voiture à l'arrêt.
+Probar {}	Essayer {}
+Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.	Vous avez déjà essayé {} aujourd'hui sur cet écran. Vous pouvez essayer chaque thème 1 fois par jour.
+Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.	Regardez une courte publicité sur votre téléphone et essayez {} gratuitement pendant {1} minutes sur cet écran. Vous soutenez ainsi StradaOS sans payer.
+Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal.	Il n'y a de publicité que si vous la demandez : StradaOS n'affiche jamais de publicité sur l'écran d'accueil.
+El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.	La publicité est affichée par Google sur votre téléphone. StradaOS ne reçoit pas vos données.
+Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.	Vous pouvez essayer chaque thème 1 fois par jour. Les minutes ne comptent que lorsque l'écran est allumé.
+Ver el anuncio en el celular	Voir la publicité sur le téléphone
+1. Escanea el código con la cámara de tu celular.	1. Scannez le code avec l'appareil photo de votre téléphone.
+2. Mira el anuncio en la página que se abre.	2. Regardez la publicité sur la page qui s'ouvre.
+3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».	3. {} s'active tout seul sur cet écran s'il a internet. Sinon, touchez « Saisir le code ».
+Esperando el anuncio…	En attente de la publicité…
+Escribir el código	Saisir le code
+Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código».	Cet écran n'a pas internet : quand le téléphone vous donne le code, touchez « Saisir le code ».
+Es el código de 8 letras y números que te muestra el celular después del anuncio.	C'est le code de 8 lettres et chiffres que le téléphone affiche après la publicité.
+Escribe el código de la prueba	Saisissez le code de l'essai
+No se pudo activar	Activation impossible
+El código venció. Vuelve a tocar «Probar» para pedir uno nuevo.	Le code a expiré. Touchez de nouveau « Essayer » pour en demander un autre.
+Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.	Ce code ne correspond pas à cet essai. Vérifiez qu'il est bien saisi et qu'il vient du dernier code QR.
+Ver el código QR	Voir le code QR
+¡Listo! Prueba de {} por {1} minutos.	C'est prêt ! Essai de {} pendant {1} minutes.
+Quedan 2 minutos de la prueba de {}.	Il reste 2 minutes d'essai de {}.
+La prueba de {} terminó. El tema cambia cuando el carro se detenga.	L'essai de {} est terminé. Le thème changera quand la voiture s'arrêtera.
+Terminó la prueba de {}	Essai de {} terminé
+Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla.	Merci de l'avoir essayé. S'il vous a plu, vous pouvez le garder pour toujours sur cet écran.
+Prueba · {} min	Essai · {} min
+Probar {} min gratis	Essayer {} min gratuitement
+Quedan {} min de prueba · Comprar	Il reste {} min d'essai · Acheter
+Prueba: el código no coincide	Test : le code ne correspond pas

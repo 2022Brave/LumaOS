@@ -2343,3 +2343,33 @@ Bluetooth con la misma canción de otra fuente: {}	Bluetooth dengan lagu yang sa
 Nombres siempre al derecho	Nama sentiasa tegak
 Calles, barrios y lugares se leen derechos al girar o inclinar el mapa. Si la pantalla va lenta, apágalo	Nama jalan, kejiranan dan tempat kekal tegak apabila peta berputar atau condong. Jika skrin menjadi perlahan, matikannya
 Nombres al derecho: {} ms por cuadro	Nama tegak: {} ms setiap bingkai
+# 2.51: probar un tema de pago con un anuncio en el celular
+Puedes probar un tema con el carro detenido.	Anda boleh mencuba tema semasa kereta berhenti.
+Probar {}	Cuba {}
+Ya probaste {} hoy en esta pantalla. Puedes probar cada tema 1 vez al día.	Anda sudah mencuba {} hari ini pada skrin ini. Anda boleh mencuba setiap tema sekali sehari.
+Mira un anuncio corto en tu celular y prueba {} gratis durante {1} minutos en esta pantalla. Así apoyas a StradaOS sin pagar.	Tonton iklan pendek di telefon anda dan cuba {} secara percuma selama {1} minit pada skrin ini. Dengan cara ini anda menyokong StradaOS tanpa membayar.
+Solo hay anuncio cuando tú lo pides: StradaOS nunca muestra anuncios en la pantalla principal.	Iklan hanya ada apabila anda memintanya: StradaOS tidak pernah memaparkan iklan pada skrin utama.
+El anuncio lo pone Google en tu celular. StradaOS no recibe tus datos.	Iklan dipaparkan oleh Google di telefon anda. StradaOS tidak menerima data anda.
+Puedes probar cada tema 1 vez al día. Los minutos solo cuentan con la pantalla encendida.	Anda boleh mencuba setiap tema sekali sehari. Minit hanya dikira semasa skrin hidup.
+Ver el anuncio en el celular	Tonton iklan di telefon
+1. Escanea el código con la cámara de tu celular.	1. Imbas kod dengan kamera telefon anda.
+2. Mira el anuncio en la página que se abre.	2. Tonton iklan pada halaman yang dibuka.
+3. {} se activa solo en esta pantalla si tiene internet. Si no tiene, toca «Escribir el código».	3. {} hidup sendiri pada skrin ini jika ada internet. Jika tiada, sentuh «Taip kod».
+Esperando el anuncio…	Menunggu iklan…
+Escribir el código	Taip kod
+Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código».	Skrin ini tiada internet: apabila telefon memberi anda kod, sentuh «Taip kod».
+Es el código de 8 letras y números que te muestra el celular después del anuncio.	Ia kod 8 huruf dan nombor yang dipaparkan oleh telefon selepas iklan.
+Escribe el código de la prueba	Masukkan kod percubaan
+No se pudo activar	Tidak dapat diaktifkan
+El código venció. Vuelve a tocar «Probar» para pedir uno nuevo.	Kod telah tamat tempoh. Sentuh «Cuba» sekali lagi untuk meminta kod baharu.
+Ese código no es el de esta prueba. Revisa que esté bien escrito y que sea el del último código QR.	Kod itu bukan untuk percubaan ini. Pastikan ia ditaip dengan betul dan daripada kod QR terkini.
+Ver el código QR	Lihat kod QR
+¡Listo! Prueba de {} por {1} minutos.	Siap! Percubaan {} selama {1} minit.
+Quedan 2 minutos de la prueba de {}.	Tinggal 2 minit percubaan {}.
+La prueba de {} terminó. El tema cambia cuando el carro se detenga.	Percubaan {} telah tamat. Tema bertukar apabila kereta berhenti.
+Terminó la prueba de {}	Percubaan {} tamat
+Gracias por probarlo. Si te gustó, puedes tenerlo para siempre en esta pantalla.	Terima kasih kerana mencuba. Jika anda suka, anda boleh memilikinya selama-lamanya pada skrin ini.
+Prueba · {} min	Percubaan · {} min
+Probar {} min gratis	Cuba percuma {} min
+Quedan {} min de prueba · Comprar	Tinggal {} min percubaan · Beli
+Prueba: el código no coincide	Ujian: kod tidak sepadan
