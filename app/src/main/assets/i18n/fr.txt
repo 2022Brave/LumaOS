@@ -2373,3 +2373,5 @@ Prueba · {} min	Essai · {} min
 Probar {} min gratis	Essayer {} min gratuitement
 Quedan {} min de prueba · Comprar	Il reste {} min d'essai · Acheter
 Prueba: el código no coincide	Test : le code ne correspond pas
+Ver el anuncio en esta pantalla	Voir la publicité sur cet écran
+No se pudo abrir el navegador de esta pantalla.	Impossible d'ouvrir le navigateur de cet écran.

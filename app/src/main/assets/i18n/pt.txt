@@ -2376,3 +2376,5 @@ Prueba · {} min	Teste · {} min
 Probar {} min gratis	Testar {} min grátis
 Quedan {} min de prueba · Comprar	Faltam {} min de teste · Comprar
 Prueba: el código no coincide	Teste: o código não confere
+Ver el anuncio en esta pantalla	Ver o anúncio nesta tela
+No se pudo abrir el navegador de esta pantalla.	Não foi possível abrir o navegador desta tela.

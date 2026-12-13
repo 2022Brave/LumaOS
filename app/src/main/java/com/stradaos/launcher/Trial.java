@@ -147,6 +147,35 @@ final class Trial {
         return PAGE + "?i=" + Lic.id(c) + "&t=" + theme + "&n=" + nonce + "&m=" + minutes(c) + "&l=" + I18n.lang;
     }
 
+    /** Tema de la solicitud pendiente (QR o anuncio en esta pantalla), o null si no hay o ya venció. */
+    static String pendingTheme(Context c) {
+        String t = p(c).getString("try_req_t", null);
+        return t != null && pendingNonce(c, t) != null ? t : null;
+    }
+
+    /** 3.ª forma: ver el anuncio en el navegador de esta misma pantalla. Solo si la pantalla puede: Android 5 o más
+     *  nuevo (TLS 1.2 y un navegador que corre los anuncios de Google; en Android 4.x el navegador ni abre la página),
+     *  un navegador instalado y conexión a internet en este momento. */
+    static boolean canHere(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 21) return false;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo ni = cm == null ? null : cm.getActiveNetworkInfo();
+            if (ni == null || !ni.isConnected()) return false;
+            android.content.pm.ResolveInfo ri = c.getPackageManager().resolveActivity(
+                new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(PAGE)),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            return ri != null && ri.activityInfo != null && !c.getPackageName().equals(ri.activityInfo.packageName);
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** La dirección para abrir en esta pantalla: la página muestra «Volver a StradaOS» al terminar. */
+    static String urlHere(Context c, String theme, String nonce) {
+        return url(c, theme, nonce) + "&v=1&p=" + c.getPackageName();
+    }
+
     /** ¿El código escrito es el de la solicitud pendiente de este tema? */
     static boolean matches(Context c, String theme, String typed) {
         String n = pendingNonce(c, theme), want = n == null ? null : code(c, theme, n), got = norm(typed);

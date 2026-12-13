@@ -2374,3 +2374,5 @@ Prueba · {} min	Проба · {} мин
 Probar {} min gratis	Попробовать {} мин бесплатно
 Quedan {} min de prueba · Comprar	Осталось {} мин пробы · Купить
 Prueba: el código no coincide	Тест: код не совпадает
+Ver el anuncio en esta pantalla	Смотреть рекламу на этом экране
+No se pudo abrir el navegador de esta pantalla.	Не удалось открыть браузер этого экрана.

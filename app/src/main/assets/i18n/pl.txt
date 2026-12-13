@@ -2352,3 +2352,5 @@ Prueba · {} min	Próba · {} min
 Probar {} min gratis	Wypróbuj za darmo przez {} min
 Quedan {} min de prueba · Comprar	Zostało {} min próby · Kup
 Prueba: el código no coincide	Test: kod się nie zgadza
+Ver el anuncio en esta pantalla	Obejrzyj reklamę na tym ekranie
+No se pudo abrir el navegador de esta pantalla.	Nie udało się otworzyć przeglądarki tego ekranu.

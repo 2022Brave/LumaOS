@@ -2373,3 +2373,5 @@ Prueba · {} min	Percubaan · {} min
 Probar {} min gratis	Cuba percuma {} min
 Quedan {} min de prueba · Comprar	Tinggal {} min percubaan · Beli
 Prueba: el código no coincide	Ujian: kod tidak sepadan
+Ver el anuncio en esta pantalla	Tonton iklan pada skrin ini
+No se pudo abrir el navegador de esta pantalla.	Tidak dapat membuka pelayar skrin ini.

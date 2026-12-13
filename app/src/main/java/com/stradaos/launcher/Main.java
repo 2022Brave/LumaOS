@@ -516,6 +516,7 @@ public class Main extends Activity {
     protected void onResume() {
         super.onResume();
         if (Trial.theme(this) != null) { h.removeCallbacks(trialTick); h.post(trialTick); }   // 2.51
+        trialPollNow();   // 2.51: volvió del navegador o del celular con la prueba pedida
         resumed = true;
         front = true;
         if (videoCard != null) videoCard.onResume();
@@ -742,6 +743,8 @@ public class Main extends Activity {
         super.onNewIntent(i);
         closeDrawer();
         // 2.49 (#125): el botón Inicio de la pantalla (con StradaOS ya delante) vuelve al tablero: cierra Ajustes y paneles
+        // 2.51: «Volver a StradaOS» de la página de la prueba (stradaos://probar): no cierra nada, solo pregunta el código
+        if (i != null && Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null && "stradaos".equals(i.getData().getScheme())) { trialPollNow(); return; }
         if (i != null && Intent.ACTION_MAIN.equals(i.getAction()) && i.hasCategory(Intent.CATEGORY_HOME)
                 && !i.getBooleanExtra("vehiculo", false) && !i.getBooleanExtra("celular", false) && i.getStringExtra("prueba") == null) goDashboard();
         if (i != null && i.getBooleanExtra("vehiculo", false)) h.post(new Runnable() { public void run() { openVehiclePanel(); } });
@@ -9780,6 +9783,8 @@ public class Main extends Activity {
                 public void onClick(DialogInterface di, int w) { trialPollGen++; trialCodeDialog(id); } })
             .setNegativeButton(I18n.t("Cancelar"), new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface di, int w) { trialPollGen++; } })
+            .setNeutralButton(Trial.canHere(this) ? I18n.t("Ver el anuncio en esta pantalla") : null, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface di, int w) { trialHere(id); } })
             .show();
         // pregunta al servicio cada 4 s mientras el QR esté a la vista (máximo 30 minutos)
         new Thread(new Runnable() { public void run() {
@@ -9802,6 +9807,45 @@ public class Main extends Activity {
                     st.setText(I18n.t(offline ? "Esta pantalla no tiene internet: cuando el celular te dé el código, toca «Escribir el código»."
                         : "Esperando el anuncio…"));
                 }});
+            }
+        }}).start();
+    }
+
+    /** 3.ª forma (2.51): abre la página del anuncio en el navegador de esta pantalla y espera el código (al volver a
+     *  StradaOS, con «Volver a StradaOS» de la página o con Inicio, pregunta enseguida). */
+    private void trialHere(final String id) {
+        String n = Trial.pendingNonce(this, id);
+        if (n == null) n = Trial.newRequest(this, id);
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Trial.urlHere(this, id, n))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable e) {
+            toast("No se pudo abrir el navegador de esta pantalla.");
+            trialQr(id);
+            return;
+        }
+        final int gen = ++trialPollGen;
+        new Thread(new Runnable() { public void run() {
+            long end = SystemClock.uptimeMillis() + 30 * 60000L;
+            while (gen == trialPollGen && SystemClock.uptimeMillis() < end && !isFinishing()) {
+                try { Thread.sleep(4000); } catch (InterruptedException e) { return; }
+                if (gen != trialPollGen || Trial.active(Main.this, id)) return;
+                if (Trial.poll(Main.this, id) == Trial.OK) {
+                    trialPollGen++;
+                    h.post(new Runnable() { public void run() { if (!Trial.active(Main.this, id)) trialStart(id); } });
+                    return;
+                }
+            }
+        }}).start();
+    }
+
+    /** Al volver a StradaOS con una prueba pedida: pregunta una vez enseguida (la app pudo estar congelada afuera). */
+    private void trialPollNow() {
+        final String id = Trial.pendingTheme(this);
+        if (id == null || Trial.active(this, id)) return;
+        new Thread(new Runnable() { public void run() {
+            if (Trial.poll(Main.this, id) == Trial.OK) {
+                trialPollGen++;
+                h.post(new Runnable() { public void run() { if (!Trial.active(Main.this, id)) trialStart(id); } });
             }
         }}).start();
     }

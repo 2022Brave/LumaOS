@@ -2373,3 +2373,5 @@ Prueba · {} min	تجربة · {} د
 Probar {} min gratis	جرّب {} د مجانًا
 Quedan {} min de prueba · Comprar	بقي {} د من التجربة · شراء
 Prueba: el código no coincide	اختبار: الرمز غير مطابق
+Ver el anuncio en esta pantalla	شاهد الإعلان على هذه الشاشة
+No se pudo abrir el navegador de esta pantalla.	تعذّر فتح متصفح هذه الشاشة.
