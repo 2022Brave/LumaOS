@@ -213,8 +213,8 @@ final class Trial {
         sp.edit().putString("try_theme", theme).putLong("try_left", ms).putString("try_prev", prev == null ? "" : prev)
             .putBoolean("try_warned", false).putBoolean("try_over", false)
             .putLong("try_day_" + theme, System.currentTimeMillis())
+            .putLong("try_tick", SystemClock.uptimeMillis())
             .remove("try_req_n").remove("try_req_t").remove("try_req_at").commit();
-        lastTick = SystemClock.uptimeMillis();
     }
 
     /** Tema en prueba (aunque ya se haya acabado el tiempo y espere a que el carro pare), o null. */
@@ -236,30 +236,31 @@ final class Trial {
         return t > 0 && now >= t && now - t < 20 * 3600000L;
     }
 
-    private static long lastTick;
-
     static final int TICK_NONE = 0, TICK_WARN = 1, TICK_OVER = 2;
 
-    /** Descuenta el tiempo desde la última vez (solo con la pantalla encendida). Devuelve si toca avisar o terminar. */
+    /** Descuenta el tiempo desde la última vez (solo con la pantalla encendida). Devuelve si toca avisar o terminar.
+     *  La última marca (uptimeMillis) se guarda en las preferencias: en el celular, Android cierra la app en segundo plano
+     *  y al volver la marca de memoria se perdía (S23, 13 dic.: 11 min afuera contaron 4). uptimeMillis vuelve a 0 al
+     *  reiniciar el equipo: si la marca guardada es mayor que la hora actual, no se descuenta nada. */
     static int tick(Context c, boolean screenOn) {
         long now = SystemClock.uptimeMillis();
-        long dt = lastTick == 0 ? 0 : now - lastTick;
-        lastTick = now;
+        SharedPreferences sp = p(c);
+        long last = sp.getLong("try_tick", 0);
+        long dt = last <= 0 || now < last ? 0 : now - last;
         String t = theme(c);
         if (t == null) return TICK_NONE;
-        SharedPreferences sp = p(c);
         if (sp.getBoolean("try_over", false)) return TICK_OVER;
-        // dt grande = la app estuvo congelada en segundo plano (Android 12+ congela las apps que no están al frente,
-        // p. ej. en el celular): con la pantalla encendida ese rato también cuenta, hasta 30 min por vez. uptimeMillis
-        // no corre con el equipo dormido, así que el tiempo con la pantalla apagada no se descuenta.
-        if (screenOn && dt > 0) {
-            long left = sp.getLong("try_left", 0) - Math.min(dt, 30 * 60000L);
-            sp.edit().putLong("try_left", Math.max(0, left)).apply();
-        }
-        long left = left(c);
-        if (left <= 0) { sp.edit().putBoolean("try_over", true).apply(); return TICK_OVER; }
-        if (left <= WARN_MS && !sp.getBoolean("try_warned", false)) { sp.edit().putBoolean("try_warned", true).apply(); return TICK_WARN; }
-        return TICK_NONE;
+        SharedPreferences.Editor e = sp.edit().putLong("try_tick", now);
+        // dt grande = la app estuvo congelada o cerrada en segundo plano: con la pantalla encendida ese rato también
+        // cuenta, hasta 30 min por vez. uptimeMillis no corre con el equipo dormido (pantalla apagada).
+        long left = sp.getLong("try_left", 0);
+        if (screenOn && dt > 0) left = Math.max(0, left - Math.min(dt, 30 * 60000L));
+        e.putLong("try_left", left);
+        int r = TICK_NONE;
+        if (left <= 0) { e.putBoolean("try_over", true); r = TICK_OVER; }
+        else if (left <= WARN_MS && !sp.getBoolean("try_warned", false)) { e.putBoolean("try_warned", true); r = TICK_WARN; }
+        e.apply();
+        return r;
     }
 
     /** Termina la prueba. Devuelve el tema al que hay que volver ("" = el tema sin premium) o null si el tema en uso no
@@ -267,14 +268,14 @@ final class Trial {
     static String end(Context c, String current) {
         SharedPreferences sp = p(c);
         String t = theme(c), prev = sp.getString("try_prev", "");
-        sp.edit().remove("try_theme").remove("try_left").remove("try_prev").remove("try_warned").remove("try_over").commit();
+        sp.edit().remove("try_theme").remove("try_left").remove("try_prev").remove("try_warned").remove("try_over").remove("try_tick").commit();
         if (t == null || current == null || !current.equals(t)) return null;
         return prev == null ? "" : prev;
     }
 
     /** Solo para las pruebas en el emulador: deja la prueba en estos milisegundos. */
     static void setLeft(Context c, long ms) {
-        p(c).edit().putLong("try_left", ms).putBoolean("try_over", false).putBoolean("try_warned", false).apply();
-        lastTick = SystemClock.uptimeMillis();
+        p(c).edit().putLong("try_left", ms).putBoolean("try_over", false).putBoolean("try_warned", false)
+            .putLong("try_tick", SystemClock.uptimeMillis()).apply();
     }
 }
