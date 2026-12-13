@@ -998,7 +998,7 @@ public class Main extends Activity {
                 }
                 else if (v.startsWith("probar-hoy:")) { prefs.edit().putLong("try_day_" + v.substring(11), System.currentTimeMillis()).apply(); trialAsk(v.substring(11)); }
                 else if ("probar-aviso".equals(v)) { Trial.setLeft(Main.this, Trial.WARN_MS - 1000); h.removeCallbacks(trialTick); h.post(trialTick); }
-                else if ("probar-fin".equals(v)) { Trial.setLeft(Main.this, 0); h.removeCallbacks(trialTick); h.post(trialTick); }
+                else if ("probar-fin".equals(v)) { Trial.setLeft(Main.this, 0); trialOverAt = 1; h.removeCallbacks(trialTick); h.post(trialTick); }
                 else if ("play-restaurar".equals(v)) playRestore();
                 else if (v.startsWith("play-comprado:")) playBought(v.substring(14));
                 else if (v.startsWith("play-error:")) playError(Integer.parseInt(v.substring(11)));
@@ -9898,6 +9898,8 @@ public class Main extends Activity {
     }
 
     private boolean trialWaitShown;
+    /** uptimeMillis en que se acabó el tiempo de la prueba (para esperar un dato de velocidad), 0 = no se ha acabado. */
+    private long trialOverAt;
     /** Etiqueta «Prueba · N min» y línea «Quedan N min» de la tarjeta en prueba (Personalización), para refrescarlas. */
     private TextView trialBadge, trialLine;
 
@@ -9921,12 +9923,19 @@ public class Main extends Activity {
         if (r == Trial.TICK_WARN) toast(I18n.t("Quedan 2 minutos de la prueba de {}.").replace("{}", Prem.name(t)));
         if (r == Trial.TICK_OVER) {
             float v = currentKmh();
-            if (!Float.isNaN(v) && v > 3) {
+            long now = SystemClock.uptimeMillis();
+            if (trialOverAt == 0) trialOverAt = now;
+            boolean moving = !Float.isNaN(v) && v > 3;
+            // sin velocidad reciente (p. ej. recién vuelve a StradaOS y el GPS aún no da dato: 13 dic., terminó a 18 km/h)
+            // espera hasta 2 min a tener un dato antes de dar por hecho que el carro está detenido
+            boolean unknown = Float.isNaN(v) && now - trialOverAt < 120000;
+            if (moving || unknown) {
                 // con el carro andando no se cambia nada: el tema vuelve cuando la velocidad llegue a 0
-                if (!trialWaitShown) { trialWaitShown = true; toast(I18n.t("La prueba de {} terminó. El tema cambia cuando el carro se detenga.").replace("{}", Prem.name(t))); }
+                if (moving && !trialWaitShown) { trialWaitShown = true; toast(I18n.t("La prueba de {} terminó. El tema cambia cuando el carro se detenga.").replace("{}", Prem.name(t))); }
                 h.postDelayed(this, 3000);
                 return;
             }
+            trialOverAt = 0;
             trialFinish(t);
             return;
         }
