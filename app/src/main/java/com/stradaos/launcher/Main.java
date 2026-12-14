@@ -13243,7 +13243,7 @@ public class Main extends Activity {
     interface IntCb { void on(int i); }
 
     // 2.20: Ajustes reordenados (Andrés): cada opción en el apartado donde uno la busca
-    static final String[] CAT_NAMES = {"Volver al inicio", "Tu vehículo", "Mantenimientos", "Pantalla de inicio", "Barra de apps", "Apariencia",
+    static final String[] CAT_NAMES = {"Volver al inicio", "Driving & sensors", "Driving & sensors", "Pantalla de inicio", "Barra de apps", "Apariencia",
         "Conexión", "Mapa y clima", "Música", "Sistema", "Acerca de", "Personalización"};
     static final String[] CAT_ICONS = {"arrow_back", "directions_car", "car_repair", "dehaze", "apps", "palette", "usb", "map", "music_note", "tune", "info", "star"};
     static final int C_VEHICLE = 1, C_MAINT = 2, C_HOME = 3, C_DOCK = 4, C_LOOK = 5, C_CONN = 6, C_MAP = 7, C_MUSIC = 8, C_SYS = 9, C_ABOUT = 10,
@@ -13387,7 +13387,7 @@ public class Main extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding((int) (8 * s), (int) (6 * s), (int) (8 * s), (int) (24 * s));
         sc.addView(body, new FrameLayout.LayoutParams(-1, -2));
-        if (cat == C_VEHICLE && settingsSub != null) obdHeader(body);
+        if (false) obdHeader(body);
         else {
         TextView title = tv(CAT_NAMES[cat], 24, TEXT, true);
         title.setPadding((int) (4 * s), 0, 0, (int) (14 * s));
@@ -15298,7 +15298,7 @@ public class Main extends Activity {
     /** Muestra la bienvenida encima de todo (también de los Ajustes). freeze ≥ 0: quieta en ese instante (pruebas). */
     private void showWelcome(long freeze) {
         removeWelcome();
-        String g = "LumaOS";
+        String g = "Ready to drive";
         final Welcome w = new Welcome(this, g);
         w.freezeAt = freeze;
         w.onEnd = new Runnable() { public void run() { if (welcome == w) removeWelcome(); } };
