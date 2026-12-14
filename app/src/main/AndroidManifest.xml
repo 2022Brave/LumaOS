@@ -13,8 +13,6 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
     <!-- 2.44: recibir el aviso de StradaOS Link por difusión en la red local -->
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES"/>
     <uses-permission android:name="android.permission.GET_TASKS"/>
     <uses-permission android:name="android.permission.REORDER_TASKS"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -63,10 +61,6 @@
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
-        <activity android:name="com.stradaos.launcher.ObdActivity" android:label="@string/obd_label"
-            android:excludeFromRecents="true" android:screenOrientation="unspecified"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize"/>
-        <service android:name="com.stradaos.launcher.ObdService" android:exported="false"/>
         <!-- 2.49 (#127, #128): la música USB de las pantallas FYT (com.syu.music) avisa al launcher por este servicio -->
         <service android:name="com.stradaos.launcher.FytMusicService" android:exported="true">
             <intent-filter>

@@ -51,7 +51,7 @@ final class Welcome extends View {
     /** Solo pruebas: la animación queda quieta en ese instante (ms). */
     long freezeAt = -1;
 
-    private final String word = "StradaOS", greet;
+    private final String word = "LumaOS", greet;
     private Bitmap src, logo;
     private long t0 = -1, outA = HOLD;
     private boolean impacted, ended;
@@ -72,9 +72,9 @@ final class Welcome extends View {
         super(c);
         this.greet = greet == null ? "" : greet;
         try {
-            InputStream in = c.getAssets().open("logo.png");
-            src = BitmapFactory.decodeStream(in);
-            in.close();
+            src = Bitmap.createBitmap(192,192,Bitmap.Config.ARGB_8888);
+            android.graphics.drawable.Drawable d = c.getDrawable(R.drawable.ic_lumaos);
+            if(d != null){d.setBounds(0,0,192,192);d.draw(new Canvas(src));}
         } catch (Throwable ignored) { }
         setClickable(true);
         Typeface bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
