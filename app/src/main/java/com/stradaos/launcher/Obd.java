@@ -328,6 +328,7 @@ public class Obd {
     }
 
     static void log(String m) {
+        try { android.util.Log.i("StradaOBD", m); } catch (Throwable ignored) { }
         synchronized (LOG) {
             LOG.add(new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date()) + " " + m);
             while (LOG.size() > 40) LOG.remove(0);
