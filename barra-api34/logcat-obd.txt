@@ -1,0 +1,60 @@
+--------- beginning of main
+12-14 03:47:52.123 I/StradaOBD( 2328): conectado: ELM327v1.5(demo) · ISO15765-4(CAN11/500)
+12-14 03:47:52.124 I/StradaOBD( 2328): aviso: Escáner conectado. Vigilando el motor.
+12-14 03:48:53.370 I/StradaOBD( 2328): aviso: Código pendiente P0711. El sensor de temperatura del aceite de la caja automática marca fuera de lo esperado.
+12-14 03:48:53.374 I/StradaOBD( 2328): pendiente P0711
+12-14 03:49:22.046 I/StradaOBD( 2328): aviso: Mezcla pobre (Mezcla larga): +12 %. El motor recibe menos combustible del que necesita: puede ser una fuga de vacío, el filtro de combustible o el sensor MAF.
+12-14 03:49:23.542 I/StradaOBD( 2328): código P0711
+12-14 03:49:24.020 I/StradaOBD( 2328): freeze frame de P0711: 6 datos
+12-14 03:49:26.607 I/StradaOBD( 2328): aviso: El refrigerante sube rápido: 99 °C. Baja la exigencia: usa una marcha más baja, apaga el aire acondicionado y vigila que el electroventilador encienda.
+12-14 03:49:33.911 I/StradaOBD( 2328): aviso: Refrigerante alto: 100 °C. Baja la exigencia: usa una marcha más baja, apaga el aire acondicionado y, si sigue subiendo, pon la calefacción al máximo y busca dónde parar.
+12-14 03:49:54.639 I/StradaOBD( 2328): aviso: Motor sobrecalentado: 106 °C. Detente en un lugar seguro y apaga el motor.
+12-14 03:50:14.684 I/StradaOBD( 2328): aviso: Motor sobrecalentado: 109 °C. Detente en un lugar seguro y apaga el motor.
+12-14 03:50:27.805 I/StradaOBD( 2328): aviso: Voltaje bajo: 12,0 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:50:47.900 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:51:08.410 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:51:22.390 I/StradaOBD( 2328): aviso: Mezcla pobre (Mezcla larga): +12 %. El motor recibe menos combustible del que necesita: puede ser una fuga de vacío, el filtro de combustible o el sensor MAF.
+12-14 03:51:28.836 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:51:49.086 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:52:09.353 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:52:29.435 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:52:49.710 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:53:09.947 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:53:22.438 I/StradaOBD( 2328): aviso: Mezcla pobre (Mezcla larga): +12 %. El motor recibe menos combustible del que necesita: puede ser una fuga de vacío, el filtro de combustible o el sensor MAF.
+12-14 03:53:29.952 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:53:50.099 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:54:10.488 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:54:30.983 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:54:51.246 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:55:11.575 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:55:22.695 I/StradaOBD( 2328): aviso: Mezcla pobre (Mezcla larga): +12 %. El motor recibe menos combustible del que necesita: puede ser una fuga de vacío, el filtro de combustible o el sensor MAF.
+12-14 03:55:31.714 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:55:51.971 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:56:12.439 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:56:32.747 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:56:40.427 I/StradaOBD( 2328): aviso: Poco combustible: 14 %. Carga combustible en la próxima estación.
+12-14 03:56:52.752 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:57:12.973 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:57:22.801 I/StradaOBD( 2328): aviso: Mezcla pobre (Mezcla larga): +12 %. El motor recibe menos combustible del que necesita: puede ser una fuga de vacío, el filtro de combustible o el sensor MAF.
+12-14 03:57:33.221 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:57:53.416 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:58:13.819 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:58:32.187 I/StradaOBD( 2328): aviso: Poco combustible: 8 %. Carga combustible en la próxima estación.
+12-14 03:58:34.148 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:58:52.381 I/StradaOBD( 2328): aviso: Poco combustible: 7 %. Carga combustible en la próxima estación.
+12-14 03:58:54.345 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:59:12.615 I/StradaOBD( 2328): aviso: Poco combustible: 6 %. Carga combustible en la próxima estación.
+12-14 03:59:14.578 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:59:23.125 I/StradaOBD( 2328): aviso: Mezcla pobre (Mezcla larga): +12 %. El motor recibe menos combustible del que necesita: puede ser una fuga de vacío, el filtro de combustible o el sensor MAF.
+12-14 03:59:33.050 I/StradaOBD( 2328): aviso: Poco combustible: 5 %. Carga combustible en la próxima estación.
+12-14 03:59:35.034 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 03:59:53.251 I/StradaOBD( 2328): aviso: Poco combustible: 5 %. Carga combustible en la próxima estación.
+12-14 03:59:55.216 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 04:00:13.554 I/StradaOBD( 2328): aviso: Poco combustible: 5 %. Carga combustible en la próxima estación.
+12-14 04:00:15.515 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 04:00:33.944 I/StradaOBD( 2328): aviso: Poco combustible: 5 %. Carga combustible en la próxima estación.
+12-14 04:00:35.907 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 04:00:54.393 I/StradaOBD( 2328): aviso: Poco combustible: 5 %. Carga combustible en la próxima estación.
+12-14 04:00:56.400 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.
+12-14 04:01:14.656 I/StradaOBD( 2328): aviso: Poco combustible: 5 %. Carga combustible en la próxima estación.
+12-14 04:01:16.622 I/StradaOBD( 2328): aviso: Voltaje bajo: 11,6 V. El alternador no está cargando bien: apaga lo que no necesites (aire, luces extra) y ve a un taller antes de que se descargue la batería.

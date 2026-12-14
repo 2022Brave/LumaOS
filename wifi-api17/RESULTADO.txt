@@ -1,0 +1,5 @@
+OK    · #137: recordó que este escáner se corta con varios datos
+OK    · #137: lectura estable de a un dato (2 conexiones, 40 consultas)
+OK    · #137: recordó no reiniciar este escáner (ATZ)
+OK    · #137: conectado sin ATZ (3 conexiones, 40 consultas)
+OK    · escáner normal: una conexión y lectura agrupada

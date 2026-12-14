@@ -1,0 +1,16 @@
+--------- beginning of main
+12-14 03:47:53.536 I/StradaOBD( 2297): conectado: ELM327V1.5 · AUTO,ISO15765-4(CAN11/500)
+12-14 03:47:53.537 I/StradaOBD( 2297): aviso: Escáner conectado. Vigilando el motor.
+12-14 03:47:53.578 I/StradaOBD( 2297): error: El escáner cerró la conexión (paso: lectura)
+12-14 03:47:53.579 I/StradaOBD( 2297): el escáner se corta con varios datos por consulta: se leerán de a uno (queda recordado)
+12-14 03:47:53.580 I/StradaOBD( 2297): aviso: Se perdió la conexión con el escáner.
+12-14 03:47:59.037 I/StradaOBD( 2297): conectado: ELM327V1.5 · AUTO,ISO15765-4(CAN11/500)
+12-14 03:47:59.039 I/StradaOBD( 2297): lectura de a un dato: este escáner no entiende varios datos por consulta
+12-14 03:47:59.040 I/StradaOBD( 2297): aviso: Escáner conectado. Vigilando el motor.
+12-14 03:49:17.850 I/StradaOBD( 2297): error: El escáner cerró la conexión (paso: ATZ)
+12-14 03:49:23.359 I/StradaOBD( 2297): error: El escáner cerró la conexión (paso: ATZ)
+12-14 03:49:23.360 I/StradaOBD( 2297): el escáner se corta al reiniciarlo (ATZ): se conectará sin reiniciarlo (queda recordado)
+12-14 03:49:29.116 I/StradaOBD( 2297): conectado: ELM327V1.5 · AUTO,ISO15765-4(CAN11/500)
+12-14 03:49:29.117 I/StradaOBD( 2297): aviso: Escáner conectado. Vigilando el motor.
+12-14 03:51:03.803 I/StradaOBD( 2297): conectado: ELM327V1.5 · AUTO,ISO15765-4(CAN11/500)
+12-14 03:51:03.804 I/StradaOBD( 2297): aviso: Escáner conectado. Vigilando el motor.

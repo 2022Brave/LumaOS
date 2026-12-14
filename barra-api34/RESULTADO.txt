@@ -1,0 +1,2 @@
+OK    · obd_bar encendido
+OK    · el botón apaga los datos
