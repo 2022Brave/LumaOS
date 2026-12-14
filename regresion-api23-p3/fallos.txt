@@ -1,0 +1,39 @@
+2026-12-14 04:16:34 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: conectado Celular de prueba (prueba) con control táctil
+
+2026-12-14 04:16:34 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: control táctil listo
+
+2026-12-14 04:16:34 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: giro normal
+
+2026-12-14 04:17:12 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: la pantalla no alcanza (prueba), se piden 24 cuadros por segundo
+
+2026-12-14 04:17:35 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: giro horizontal
+
+2026-12-14 04:17:43 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: giro normal
+
+2026-12-14 04:17:45 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: giro sin permiso en el celular
+
+2026-12-14 04:17:46 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: la pantalla va al día, se suben a 30 cuadros por segundo
+
+2026-12-14 04:17:51 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: giro normal
+
+2026-12-14 04:18:10 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: control táctil sin activar en el celular
+
+2026-12-14 04:18:19 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: control táctil no disponible en este celular
+
+2026-12-14 04:18:25 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: control táctil listo
+
+2026-12-14 04:23:30 · v2.51.0-prueba · Android 6.0 (API 23) · unknown Android SDK built for x86
+Link: fin de sesión java.io.EOFException
+
