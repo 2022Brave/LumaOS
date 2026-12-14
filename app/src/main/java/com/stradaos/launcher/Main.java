@@ -97,6 +97,9 @@ public class Main extends Activity {
     private SharedPreferences prefs;
     private LumaPerformance lumaPerformance;
     private TextView[] lumaJourney;
+    private TextView lumaExternalBanner;
+    private boolean settingsTextSizing;
+    private Bitmap lumaLogoCache;
     private float lumaJourneyY, lumaJourneyH;
     private boolean lumaDashboard;
     private final Handler h = new Handler();
@@ -1562,6 +1565,7 @@ public class Main extends Activity {
                 if (mediaWatcher != null) mediaWatcher.start();
             }
             updatePlayIcon();
+            updateExternalGuidance();
             updateStatusIcons();
             if (++themeTick % 30 == 0) {
                 int was = themeKey();
@@ -1594,6 +1598,7 @@ public class Main extends Activity {
 
     private void build0(int W, int H) {
         root.removeAllViews();
+        lumaExternalBanner = null;
         idleView = null; idleClock = idleDate = idleSpeedTv = null; idleGauge = null;
         // versión de prueba: simular otra pantalla (p. ej. una ancha de 1920x720 en una tablet)
         int sim = getPackageName().endsWith(".debug") ? prefs.getInt("sim_screen", 0) : 0;
@@ -1618,7 +1623,7 @@ public class Main extends Activity {
         noDock = "none".equals(dm);   // 2.19 (MIGSGx #12): sin barra; el botón Apps va arriba junto al engranaje
         dockCount = Math.max(4, Math.min(10, prefs.getInt("dock_count", 7)));
         int fs = prefs.getInt("font_size", 1);
-        FONT = fs == 0 ? 0.9f : fs == 2 ? 1.12f : fs == 3 ? 1.25f : 1f;
+        FONT = fs == 0 ? 1f : fs == 2 ? 1.22f : fs == 3 ? 1.35f : 1.12f;
         playerLeft = "left".equals(prefs.getString("player_side", "right"));
         showCar = false; // LumaOS original dashboard: functional journey information, never a car photograph.
         showMap = true;   // «ocultar el mapa» del PR #35 queda para más adelante
@@ -1635,7 +1640,8 @@ public class Main extends Activity {
         railLeft = "left".equals(rs) || (!"right".equals(rs) && playerLeft);
         dockLabels = prefs.getBoolean("dock_labels", true);
         // 2.24: tema premium «Aurora»: su propia distribución (la barra lateral y la compacta no aplican)
-        premium = premiumActive();
+        // Independent LumaOS layouts; never activate upstream licensed themes.
+        premium = false;
         Prem.style = premium ? prefs.getString("premium_theme", Aurora.ID) : Aurora.ID;
         mapOnly = premium && Prem.mapOnlyOk() && prefs.getBoolean("prem_map_only", false);   // Cobalto y Faro son fijos: sin «Solo mapa»
         // Faro (2.25): qué tan visible es el mapa sobre el fondo. Auto (por defecto): suave en pantallas de alta
@@ -3298,7 +3304,7 @@ public class Main extends Activity {
         // 2.35 «Mapa y video»: la tarjeta es un carrusel. La página del mapa lleva todo lo de siempre (botones, clima,
         // navegación); la del video, solo el video (sin el mapa de adorno: alrededor se ve el fondo del tema).
         // Mirage Glass: la ventana muestra el mapa o el celular (sin el carrusel de video)
-        final boolean carousel = !(premium && Prem.mirage()) && "both".equals(prefs.getString("center_card", "map"));
+        final boolean carousel = false; // Navigation-first dashboard; no video carousel.
         // Sport Cockpit: siempre con el carrusel (aunque sea de una página) para deslizar entre Cabina y Mapa
         final boolean ckPager = premium && Prem.cockpit();
         if (carousel || ckPager) {
@@ -3482,7 +3488,20 @@ public class Main extends Activity {
             public void onClick(View v) { openNavMenu(); }
         });
         navHud = hud;
-        place(card, hud, 12, 12, mapW - 24, 72);
+        place(card, hud, 12, 12, mapW - 24, 80);
+        lumaExternalBanner = tv("", 17, TEXT, true);
+        lumaExternalBanner.setSingleLine(false);
+        lumaExternalBanner.setMaxLines(3);
+        lumaExternalBanner.setGravity(Gravity.CENTER_VERTICAL);
+        lumaExternalBanner.setPadding((int)(12*s),0,(int)(12*s),0);
+        lumaExternalBanner.setBackground(round(CARD,16));
+        lumaExternalBanner.setVisibility(View.GONE);
+        lumaExternalBanner.setOnClickListener(v -> {
+            ExternalGuidance.Info g = ExternalGuidance.current();
+            if(g != null) launchPkg(g.pkg);
+        });
+        place(card,lumaExternalBanner,12,12,mapW-24,96);
+        updateExternalGuidance();
 
         // 2.18: qué botones de conexión se ven (Reinaldo, MIGSGx #12). Con uno o ninguno, el clima usa el espacio libre.
         String cm = prefs.getString("conn_buttons", "both");
@@ -4129,6 +4148,7 @@ public class Main extends Activity {
 
     private void updateNavHud() {
         updateLumaJourney();
+        updateExternalGuidance();
         Nav.Route r = Nav.active;
         boolean mph = useMph();
         Nav.Step st = Nav.currentStep();
@@ -4200,6 +4220,21 @@ public class Main extends Activity {
         }
     }
 
+    private void updateExternalGuidance() {
+        if (lumaExternalBanner == null) return;
+        ExternalGuidance.Info g = ExternalGuidance.current();
+        boolean show = g != null && Nav.active == null;
+        lumaExternalBanner.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            String line = g.source + "  ·  " + g.title;
+            if (!g.detail.isEmpty()) line += "\n" + g.detail;
+            if (!line.contentEquals(lumaExternalBanner.getText())) lumaExternalBanner.setText(line);
+            lumaExternalBanner.bringToFront();
+        }
+        if (mapTagBox != null && Nav.active == null)
+            mapTagBox.setVisibility(show ? View.GONE : View.VISIBLE);
+    }
+
     private void buildLumaJourney() {
         if (lumaJourneyH <= 0) return;
         FrameLayout j = card(audX, lumaJourneyY, audW, lumaJourneyH, CARD);
@@ -4210,8 +4245,8 @@ public class Main extends Activity {
             float y = vertical ? 0 : i * lumaJourneyH / 3;
             float w = vertical ? audW / 3 : audW;
             float hh = vertical ? lumaJourneyH : lumaJourneyH / 3;
-            TextView label = tv(labels[i], 12, SOFT, false);
-            TextView value = tv("—", 20, RED, true);
+            TextView label = tv(labels[i], 14, SOFT, false);
+            TextView value = tv("—", 21, RED, true);
             value.setSingleLine(true);
             if (vertical) {
                 label.setGravity(Gravity.CENTER); value.setGravity(Gravity.CENTER);
@@ -4256,7 +4291,17 @@ public class Main extends Activity {
         // Tarjeta alta (barra lateral): diseño vertical que llena el alto en vez de dejar espacio vacío (Andrés, Picanto)
         tallPlayer = (lumaDashboard && !vertical) || cardH - 380 >= 60 || shortVertical;   // vertical bajo: el mismo diseño, calculado con el alto real
         final View prev, play, next;
-        if (vertical && cardH < 240) {
+        if (!vertical && cardH < 275) {
+            // Short landscape card: avoid negative artwork bounds and preserve large controls.
+            float a = Math.min(64, cardH * .27f), y = 38, x = 14 + a + 12, w = audW - x - 12;
+            place(card, playerArt, 14, y, a, a);
+            trackTv = tv("Nada sonando", 17, TEXT, true); place(card,trackTv,x,y,w,28);
+            artistTv = tv("Radio, Bluetooth o USB",13,MUTED,false); place(card,artistTv,x,y+30,w,24);
+            timePosTv = tv("",12,MUTED,false); place(card,timePosTv,14,y+a+5,audW-28,20);
+            float bs=48, ps=62, gap=10, bx=(audW-bs*2-ps-gap*2)/2, by=cardH-ps-10;
+            prev=circleIcon("skip_previous",bs,bs/2,BTN); play=circleIcon("play_arrow",ps,ps*.47f,RED); next=circleIcon("skip_next",bs,bs/2,BTN);
+            place(card,prev,bx,by+(ps-bs)/2,bs,bs); place(card,play,bx+bs+gap,by,ps,ps); place(card,next,bx+bs+gap+ps+gap,by+(ps-bs)/2,bs,bs);
+        } else if (vertical && cardH < 240) {
             // Franja ancha (vertical sin la tarjeta del vehículo): carátula a la izquierda, canción al centro y
             // botones grandes a la derecha
             tallPlayer = false;
@@ -5916,7 +5961,7 @@ public class Main extends Activity {
             LinearLayout logo = new LinearLayout(this);
             logo.setGravity(Gravity.CENTER);
             ImageView li = new ImageView(this);
-            li.setImageBitmap(asset("logo.png"));
+            li.setImageBitmap(lumaLogo());
             li.setScaleType(ImageView.ScaleType.FIT_CENTER);
             logo.addView(li, new LinearLayout.LayoutParams((int) (22 * s), (int) (22 * s)));
             TextView lt = tv("", 15, TEXT, true);
@@ -7827,7 +7872,7 @@ public class Main extends Activity {
         place(stage, ckHoleMask, 0, 0, mapW, mapH);
         ckRing = new Cockpit.Ring(this, s, LIGHT, RED);
         place(stage, ckRing, 0, 0, mapW, mapH);
-        ckLogo = new Cockpit.Logo(this, asset("logo.png"), LIGHT, RED);
+        ckLogo = new Cockpit.Logo(this, lumaLogo(), LIGHT, RED);
         place(stage, ckLogo, mapW / 2 - ckLogoL / 2, ckLogoY - ckLogoL / 2, ckLogoL, ckLogoL);
         ckGauge = new Cockpit.Gauge(this, s);
         ckGauge.setTheme(LIGHT, RED, TEXT, MUTED);
@@ -10224,7 +10269,7 @@ public class Main extends Activity {
     private void askNotifAccess() {
         new TB(this, dlg())
             .setTitle("Ver la canción de tus apps")
-            .setMessage("Para mostrar la canción, el artista y la carátula de Spotify, YouTube Music y otras apps, StradaOS necesita «Acceso a notificaciones». Solo lo usa para leer lo que suena: no guarda ni envía nada.")
+            .setMessage("Para mostrar la canción, el artista y la carátula de Spotify, YouTube Music y otras apps, StradaOS necesita «Acceso a notificaciones». Lee música y la navegación activa de apps compatibles: no guarda ni envía nada.")
             .setPositiveButton("Activar", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 try { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
                 catch (Throwable e) { notifAccessAdb(); }
@@ -10960,7 +11005,9 @@ public class Main extends Activity {
         TextView v = new TextView(this);
         v.setText(I18n.t(t));
         v.setTextColor(color);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_PX, size * s * FONT);
+        float px = size * s * FONT;
+        if (settingsTextSizing) px = Math.max(px, (size >= 15 ? 16 : 13) * getResources().getDisplayMetrics().scaledDensity);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
         v.setIncludeFontPadding(false);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
@@ -11018,6 +11065,15 @@ public class Main extends Activity {
         if (color == RED) iv.clearColorFilter();
         f.addView(iv, lp);
         return f;
+    }
+
+    private Bitmap lumaLogo() {
+        if(lumaLogoCache == null) {
+            lumaLogoCache=Bitmap.createBitmap(192,192,Bitmap.Config.ARGB_8888);
+            Drawable d=getDrawable(R.drawable.ic_lumaos);
+            if(d!=null){d.setBounds(0,0,192,192);d.draw(new android.graphics.Canvas(lumaLogoCache));}
+        }
+        return lumaLogoCache;
     }
 
     private Bitmap asset(String path) {
@@ -12152,7 +12208,7 @@ public class Main extends Activity {
 
     // ───────────────────────── configuración ─────────────────────────
 
-    private void openSettings() { showSettings(C_VEHICLE); }
+    private void openSettings() { showSettings(C_LOOK); }
 
     private void usbHelp() {
         new TB(this, dlg())
@@ -13226,9 +13282,9 @@ public class Main extends Activity {
         C_STYLE = 11;
     /** Orden en pantalla (los números de categoría no cambian: los usan los ganchos de prueba «ajustes:N»). */
     // 2.42 (Bloque 28): en tres grupos: Pantalla · Tu carro · StradaOS
-    static final int[] CAT_ORDER = {0, C_STYLE, C_LOOK, C_HOME, C_DOCK, C_VEHICLE, C_MAINT, C_MAP, C_MUSIC, C_CONN, C_SYS, C_ABOUT};
+    static final int[] CAT_ORDER = {0, C_STYLE, C_LOOK, C_HOME, C_DOCK, C_MAP, C_MUSIC, C_CONN, C_SYS, C_ABOUT};
     /** Título del grupo que empieza en esta categoría (barra lateral de Ajustes), o null. */
-    static String catGroup(int c) { return c == C_STYLE ? "Pantalla" : c == C_VEHICLE ? "Tu carro" : c == C_SYS ? "StradaOS" : null; }
+    static String catGroup(int c) { return c == C_STYLE ? "Display" : c == C_MAP ? "Driving" : c == C_SYS ? "LumaOS" : null; }
 
     private android.widget.ScrollView settingsScroll;
     private int settingsScrollCat = -1;
@@ -13249,7 +13305,8 @@ public class Main extends Activity {
     private void showSettings(int cat) {
         float keep = s;
         s = uiS;
-        try { showSettings0(cat); } finally { s = keep; }
+        settingsTextSizing = true;
+        try { showSettings0(cat); } finally { s = keep; settingsTextSizing = false; }
     }
 
     private void showSettings0(int cat) {
@@ -13294,9 +13351,9 @@ public class Main extends Activity {
         brand.setGravity(Gravity.CENTER_VERTICAL);
         brand.setPadding((int) (8 * s), 0, 0, (int) (8 * s));
         ImageView logo = new ImageView(this);
-        logo.setImageBitmap(asset("logo.png"));
+        logo.setImageBitmap(lumaLogo());
         brand.addView(logo, new LinearLayout.LayoutParams((int) (30 * s), (int) (30 * s)));
-        TextView bt = tv("StradaOS", 18, TEXT, true);
+        TextView bt = tv("LumaOS", 18, TEXT, true);
         bt.setPadding((int) (10 * s), 0, 0, 0);
         brand.addView(bt);
         side.addView(brand);
@@ -13307,7 +13364,7 @@ public class Main extends Activity {
             String grp = catGroup(i);
             if (grp != null) {
                 TextView gt = tv("", 10.5f, MUTED, true);
-                gt.setText("StradaOS".equals(grp) ? "STRADAOS" : I18n.t(grp).toUpperCase(I18n.loc));
+                gt.setText(I18n.t(grp).toUpperCase(I18n.loc));
                 gt.setPadding((int) (12 * s), (int) (6 * s), 0, (int) (3 * s));
                 side.addView(gt);
             }
@@ -13323,7 +13380,7 @@ public class Main extends Activity {
             lt.setPadding((int) (12 * s), 0, 0, 0);
             it.addView(lt);
             // un poco más bajas desde la 2.42 para que quepan los títulos de los grupos
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, (int) (35 * s));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, (int) (46 * s));
             ilp.bottomMargin = (int) (2 * s);
             side.addView(it, ilp);
             if (i == 0) {
@@ -13523,96 +13580,26 @@ public class Main extends Activity {
     }
 
     private void catStyle(LinearLayout body) {
-        secThemeOwn(body);   // 2.42: lo propio del tema premium puesto (antes en Pantalla de inicio)
-        TextView intro = tv("Cambia el aspecto de la pantalla de inicio con un toque. Puedes seguir ajustando cada detalle en las demás secciones.", 13, MUTED, false);
-        multiLine(intro);
-        intro.setPadding((int) (6 * s), 0, (int) (6 * s), (int) (10 * s));
-        body.addView(intro);
-
-        // 2.42: pestañas Temas gratis | Temas premium (se abre en la del tema en uso) y, a la derecha, Horizontal | Vertical
-        if (stylePreview >= 0 && stylePreviewFor != vertical) stylePreview = -1;
-        final boolean portrait = stylePreview < 0 ? vertical : stylePreview == 1;
-        final int tab = styleTab >= 0 ? styleTab : premiumActive() ? 1 : 0;
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setGravity(Gravity.CENTER_VERTICAL);
-        tabs.addView(segGroup(new String[]{"Temas gratis", "Temas premium"}, tab, new IntCb() { public void on(int i) {
-            styleTab = i;
-            settingsScroll = null;   // la otra pestaña empieza arriba
-            showSettings(C_STYLE);
-        }}));
-        tabs.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        tabs.addView(segGroup(new String[]{"Horizontal", "Vertical"}, portrait ? 1 : 0, new IntCb() { public void on(int i) {
-            stylePreview = i;
-            stylePreviewFor = vertical;
-            showSettings(C_STYLE);
-        }}));
-        tabs.setPadding((int) (2 * s), 0, (int) (2 * s), (int) (12 * s));
-        body.addView(tabs);
-        if (tab == 1) { premiumGallery(body, portrait); return; }
-
-        // mismas reglas que la pantalla de inicio, para que la miniatura muestre lo que de verdad aparece
-        boolean navShown = prefs.getInt("nav_btn_size", 0) != 3;
-        String cm = prefs.getString("conn_buttons", "both");
-        boolean hasPanel = !"none".equals(cm) || prefs.getBoolean("weather_on", true);
-        boolean labels = prefs.getBoolean("dock_labels", true);
-        boolean forceCompact = portrait && vertical && shortVertical;
-        // horizontal: 2 por fila; vertical: las 4 en una fila (son altas)
-        int perRow = portrait ? 4 : 2;
-        float cellGap = portrait ? 10 : 12;
-        LinearLayout rowL = null;
-        for (int i = 0; i < FREE_THEMES.length; i++) {
-            final FreeTheme t = FREE_THEMES[i];
-            if (i % perRow == 0) {
-                rowL = new LinearLayout(this);
-                rowL.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-                rlp.bottomMargin = (int) (cellGap * s);
-                body.addView(rowL, rlp);
+        LinearLayout c=section(body,"LumaOS themes");
+        row(c,"All LumaOS palettes are free","Original LumaOS colours. No subscription, adverts or activation code.",null,null);
+        choice(c,"Manufacturer","Unofficial manufacturer-inspired colours",LumaTheme.MAKES,Math.max(0,Math.min(LumaTheme.MAKES.length-1,prefs.getInt("luma_make",0))),new IntCb(){public void on(int i){
+            prefs.edit().putInt("luma_make",i).putInt("luma_palette",0).remove("accent").remove("premium_theme").apply();
+            applyThemeNow();applyAccent();rebuild();
+        }});
+        int chosen=prefs.getInt("luma_palette",0);
+        for(int i=0;i<LumaTheme.NAMES.length;i++){
+            final int index=i;
+            int[] colors=LumaTheme.colors(prefs.getInt("luma_make",0),i);
+            LinearLayout tile=rowBase(c,LumaTheme.NAMES[i],chosen==i?"Selected":"Tap to apply");
+            LinearLayout sw=new LinearLayout(this);
+            for(int color:colors){
+                View dot=new View(this);dot.setBackground(round(color,6));
+                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams((int)(18*s),(int)(26*s));p.leftMargin=(int)(3*s);sw.addView(dot,p);
             }
-            boolean inUse = themeInUse(t);
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setBackground(round(inUse ? RED_DARK : CARD, 16));
-            int cp = (int) ((portrait ? 8 : 10) * s);
-            cell.setPadding(cp, cp, cp, (int) (12 * s));
-            ThemeThumb th = new ThemeThumb(this, s, portrait, t.car, t.left, t.gauge, "bl".equals(t.corner),
-                t.compact || forceCompact, t.left, navShown, labels, t.panel && hasPanel);
-            th.selected = inUse;
-            cell.addView(th, new LinearLayout.LayoutParams(-1, -2));
-            LinearLayout nameRow = new LinearLayout(this);
-            nameRow.setGravity(Gravity.CENTER_VERTICAL);
-            nameRow.setPadding((int) (4 * s), (int) (10 * s), (int) (4 * s), 0);
-            TextView nm = tv(t.name, portrait ? 14 : 15, TEXT, true);
-            multiLine(nm);
-            nameRow.addView(nm, new LinearLayout.LayoutParams(0, -2, 1));
-            if (inUse && !portrait) {
-                TextView badge = tv("En uso", 11, 0xFFFFFFFF, true);
-                badge.setBackground(round(RED, 10));
-                badge.setPadding((int) (8 * s), (int) (2 * s), (int) (8 * s), (int) (2 * s));
-                nameRow.addView(badge);
-            }
-            cell.addView(nameRow);
-            if (inUse && portrait) {
-                // celda angosta: la etiqueta va debajo del nombre para que no lo corte
-                TextView badge = tv("En uso", 11, 0xFFFFFFFF, true);
-                badge.setBackground(round(RED, 10));
-                badge.setPadding((int) (8 * s), (int) (2 * s), (int) (8 * s), (int) (2 * s));
-                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
-                blp.leftMargin = (int) (4 * s);
-                blp.topMargin = (int) (4 * s);
-                cell.addView(badge, blp);
-            }
-            // la descripción completa, sin cortar: dice exactamente lo que cambia al aplicar el tema
-            TextView ds = tv(portrait ? t.descV : t.descH, 12, MUTED, false);
-            multiLine(ds);
-            ds.setLineSpacing(2 * s, 1f);
-            ds.setPadding((int) (4 * s), (int) (3 * s), (int) (4 * s), 0);
-            cell.addView(ds);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -1, 1f);
-            if (i % perRow != perRow - 1) clp.rightMargin = (int) (cellGap * s);
-            rowL.addView(cell, clp);
-            cell.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { applyFreeTheme(t); }
+            tile.addView(sw);
+            tile.setOnClickListener(v->{
+                prefs.edit().putInt("luma_palette",index).remove("accent").remove("premium_theme").putString("theme","dark").apply();
+                applyThemeNow();applyAccent();rebuild();
             });
         }
     }
@@ -13645,16 +13632,17 @@ public class Main extends Activity {
         }
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, (int) (12 * s), 0, (int) (12 * s));
+        r.setPadding(0, (int) (14 * s), 0, (int) (14 * s));
+        r.setMinimumHeight((int)(48*getResources().getDisplayMetrics().density));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         // separación con el control de la derecha: con letra XL el texto quedaba pegado a los botones (2.19)
         col.setPadding(0, 0, (int) (16 * s), 0);
-        TextView t = tv(title, 15, TEXT, true);
+        TextView t = tv(title, 17, TEXT, true);
         t.setSingleLine(false);
         col.addView(t);
         if (sub != null && sub.length() > 0) {
-            TextView st = tv(sub, 12, MUTED, false);
+            TextView st = tv(sub, 14, MUTED, false);
             st.setSingleLine(false);
             st.setPadding(0, (int) (3 * s), 0, 0);
             col.addView(st);
@@ -14007,128 +13995,19 @@ public class Main extends Activity {
     }
 
     private void catLook(LinearLayout body) {
-        LinearLayout luma = section(body, "LumaOS identity");
-        choice(luma,"Manufacturer","Automatically selects an unofficial manufacturer-inspired palette",LumaTheme.MAKES, Math.max(0,Math.min(LumaTheme.MAKES.length-1,prefs.getInt("luma_make",0))),new IntCb(){public void on(int i){
-            prefs.edit().putInt("luma_make",i).putInt("luma_palette",0).remove("accent").apply();
-            applyThemeNow(); applyAccent(); rebuild();
+        LinearLayout c=section(body,"Display");
+        row(c,"Themes","Manufacturer and free colour palettes",null,()->showSettings(C_STYLE));
+        choice(c,"Text size","Larger dashboard text and readable settings",new String[]{"Compact","Standard","Large","Extra large"},Math.max(0,Math.min(3,prefs.getInt("font_size",1))),new IntCb(){public void on(int i){
+            prefs.edit().putInt("font_size",i).apply();rebuild();
         }});
-        choice(luma,"Colour palette","Independent of manufacturer",LumaTheme.NAMES,Math.max(0,Math.min(LumaTheme.NAMES.length-1,prefs.getInt("luma_palette",0))),new IntCb(){public void on(int i){
-            prefs.edit().putInt("luma_palette",i).remove("accent").apply();
-            applyThemeNow(); applyAccent(); rebuild();
+        final String[] modes={"dark","light","auto","system"};
+        choice(c,"Appearance","Dark, light or automatic",new String[]{"Dark","Light","Automatic","System"},Math.max(0,java.util.Arrays.asList(modes).indexOf(prefs.getString("theme","dark"))),new IntCb(){public void on(int i){
+            prefs.edit().putString("theme",modes[i]).apply();applyThemeNow();applyAccent();rebuild();
         }});
-        choice(luma,"Performance","Adaptive refresh request; Android and thermal limits take precedence",LumaPerformance.NAMES,Math.max(0,Math.min(4,prefs.getInt("luma_perf",0))),new IntCb(){public void on(int i){
-            prefs.edit().putInt("luma_perf",i).apply();
-            if(lumaPerformance!=null)lumaPerformance.apply();
-            showSettings(settingsCat);
+        choice(c,"Performance","Adaptive refresh; Android and thermal limits take precedence",LumaPerformance.NAMES,Math.max(0,Math.min(4,prefs.getInt("luma_perf",0))),new IntCb(){public void on(int i){
+            prefs.edit().putInt("luma_perf",i).apply();if(lumaPerformance!=null)lumaPerformance.apply();showSettings(settingsCat);
         }});
-        row(luma,"Check for LumaOS updates","Signed GitHub releases",Updates.currentVersion(this),new Runnable(){public void run(){checkUpdates(true);}});
-        LinearLayout c = section(body, "Tema");
-        String t = prefs.getString("theme", "dark");
-        final String[] themes = {"dark", "light", "auto", "system"};
-        final boolean fy = fytOn();
-        segmented(c, "Modo", fy ? "Auto: por horario. Sistema: sigue las luces del carro (pantalla FYT)"
-                : "Auto: por horario. Sistema: sigue el modo oscuro de la pantalla (algunas lo cambian al encender las luces)",
-            new String[]{"Oscuro", "Claro", "Auto", "Sistema"},
-            Math.max(0, java.util.Arrays.asList(themes).indexOf(t)), new IntCb() { public void on(int i) {
-                prefs.edit().putString("theme", themes[i]).apply();
-                applyThemeNow(); applyAccent(); rebuild(); showSettings(settingsCat);
-            }});
-        if ("auto".equals(t)) {
-            final boolean sunOn = prefs.getBoolean("auto_sun", false);
-            final boolean brOn = prefs.getBoolean("auto_bright", false);
-            choice(c, "Horario", "Amanecer y atardecer: se calcula con el GPS, sin internet. Brillo: para pantallas que bajan el brillo al encender las luces",
-                new String[]{"Horas fijas", "Amanecer y atardecer", "Brillo de la pantalla"},
-                brOn ? 2 : sunOn ? 1 : 0, new IntCb() { public void on(int i) {
-                    prefs.edit().putBoolean("auto_sun", i == 1).putBoolean("auto_bright", i == 2).apply();
-                    brightDark = null;
-                    applyThemeNow(); applyAccent(); rebuild(); showSettings(settingsCat);
-                }});
-            int[] sun = sunToday();
-            final int bright = brOn ? brightnessPct() : -1;
-            if (brOn && bright >= 0) {
-                row(c, "Brillo actual", "Prende y apaga las luces del carro para ver cuánto cambia", bright + " %", null);
-                final int[] lv = {10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90};
-                String[] lo = new String[lv.length];
-                int cur = prefs.getInt("bright_dark", 40), sel = 6;
-                for (int i = 0; i < lv.length; i++) { lo[i] = lv[i] + " %"; if (lv[i] == cur) sel = i; }
-                choice(c, "Oscuro con brillo menor a", "Elige un nivel entre el brillo de día y el de noche", lo, sel, new IntCb() { public void on(int i) {
-                    prefs.edit().putInt("bright_dark", lv[i]).apply();
-                    brightDark = null;
-                    applyThemeNow(); applyAccent(); rebuild(); showSettings(settingsCat);
-                }});
-            } else if (!brOn && sunOn && sun != null) {
-                row(c, "Hoy", I18n.t("Amanecer") + " " + fmtMinutes(sun[0]) + " · " + I18n.t("Atardecer") + " " + fmtMinutes(sun[1])
-                    + " · " + I18n.t("oscuro desde el atardecer hasta el amanecer"), null, null);
-            } else {
-                if (brOn) row(c, "Esta pantalla no informa su brillo", "Mientras tanto usa las horas fijas", "", null);
-                else if (sunOn) row(c, "Esperando la ubicación del GPS", "Mientras tanto usa las horas fijas", "", null);
-                row(c, "Oscuro desde", null, fmtMinutes(prefs.getInt("dark_start", 18 * 60)), new Runnable() { public void run() {
-                    askDarkTime("dark_start", 18 * 60, "Oscuro desde");
-                }});
-                row(c, "Claro desde", null, fmtMinutes(prefs.getInt("dark_end", 6 * 60)), new Runnable() { public void run() {
-                    askDarkTime("dark_end", 6 * 60, "Claro desde");
-                }});
-            }
-        }
-        // Espera antes de cambiar de tema, en cada sentido (por defecto sin espera, como siempre)
-        // primero solo el interruptor; las dos esperas aparecen al activarlo (menos cosas para quien no lo usa)
-        if ("auto".equals(t) || "system".equals(t)) {
-            final boolean dOn = themeDelayOn();
-            toggle(c, "Espera para cambiar de tema", "Evita cambios de golpe, p. ej. al apagar el carro de noche",
-                dOn, new IntCb() { public void on(int i) {
-                    SharedPreferences.Editor e = prefs.edit().putBoolean("theme_delay_on", i == 1);
-                    // al activarla por primera vez: 5 s para volver a claro, el caso típico
-                    if (i == 1 && prefs.getInt("theme_delay_dark", 0) <= 0 && prefs.getInt("theme_delay_light", 0) <= 0)
-                        e.putInt("theme_delay_light", 5);
-                    e.apply();
-                    applyThemeNow(); applyAccent(); rebuild(); showSettings(settingsCat);
-                }});
-        }
-        if (("auto".equals(t) || "system".equals(t)) && themeDelayOn()) {
-            final int dd = prefs.getInt("theme_delay_dark", 0), dl = prefs.getInt("theme_delay_light", 0);
-            int sd = 0, sl = 0;
-            for (int i = 0; i < THEME_DELAYS.length; i++) { if (THEME_DELAYS[i] == dd) sd = i; if (THEME_DELAYS[i] == dl) sl = i; }
-            choice(c, "Espera para pasar a oscuro", "Cuánto debe durar el cambio (luces encendidas, poco brillo…) antes de oscurecer",
-                THEME_DELAY_LBL, sd, new IntCb() { public void on(int i) {
-                    prefs.edit().putInt("theme_delay_dark", THEME_DELAYS[i]).apply();
-                    showSettings(settingsCat);
-                }});
-            choice(c, "Espera para pasar a claro", "Útil si al apagar el carro de noche se apagan las luces y la pantalla pasa a claro de golpe",
-                THEME_DELAY_LBL, sl, new IntCb() { public void on(int i) {
-                    prefs.edit().putInt("theme_delay_light", THEME_DELAYS[i]).apply();
-                    showSettings(settingsCat);
-                }});
-        }
-        LinearLayout a = section(body, "Color de acento");
-        LinearLayout r = rowBase(a, "Color", "Botones, anillo del reproductor, ruta y etiquetas");
-        LinearLayout dots = new LinearLayout(this);
-        int cur = prefs.getInt("accent", 0xFFFE3211);
-        for (int i = 0; i < ACCENT_COLORS.length; i++) {
-            final int col = ACCENT_COLORS[i];
-            View d = new View(this);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(col);
-            if (col == cur) g.setStroke((int) (3 * s), TEXT);
-            d.setBackground(g);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (28 * s), (int) (28 * s));
-            lp.leftMargin = (int) (8 * s);
-            dots.addView(d, lp);
-            d.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-                prefs.edit().putInt("accent", col).apply(); applyAccent(); rebuild();
-            }});
-        }
-        r.addView(dots);
-        // 2.50 (#130): Cobalto también puede tomar el color de acento (apagado = el azul cobalto de siempre)
-        if (Prem.cob())
-            toggle(a, "Cobalto con tu color de acento", "El brillo, el vidrio de las tarjetas y la barra toman este color en vez del azul",
-                prefs.getBoolean("cobalto_accent", false), new IntCb() { public void on(int i) {
-                    prefs.edit().putBoolean("cobalto_accent", i == 1).apply(); applyAccent(); rebuild(); showSettings(settingsCat);
-                }});
-        LinearLayout tx = section(body, "Texto");
-        segmented(tx, "Tamaño de la letra", "Para leer mejor de lejos o que quepa más", new String[]{"S", "M", "L", "XL"}, prefs.getInt("font_size", 1), new IntCb() { public void on(int i) {
-            prefs.edit().putInt("font_size", i).apply(); rebuild(); showSettings(settingsCat);
-        }});
+        row(c,"Check for updates","Signed GitHub releases",Updates.currentVersion(this),()->checkUpdates(true));
     }
 
     /** Íconos de la barra y pack de íconos. Desde la 2.42 están en Barra de apps (antes en Apariencia). */
@@ -14507,6 +14386,11 @@ public class Main extends Activity {
     }
 
     private void catMapWeather(LinearLayout body) {
+        LinearLayout external=section(body,"External navigation");
+        row(external,"Google Maps / Waze guidance", "Shows live navigation notification text when available; tap guidance to open the original app.",MediaListener.connected?"Connected":"Enable access",()->{
+            try {startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));} catch(Throwable e){toast("Open Android notification access settings");}
+        });
+        row(external,"Privacy","Guidance stays in memory and clears when navigation stops. No route geometry is imported.",null,null);
         secMapButtons(body);   // 2.42: antes en Pantalla de inicio
         LinearLayout w = section(body, "Clima");
         toggle(w, "Mostrar el clima", "Arriba, junto al saludo (necesita internet)", prefs.getBoolean("weather_on", true), new IntCb() { public void on(int i) {
@@ -15278,6 +15162,9 @@ public class Main extends Activity {
     }
 
     private void catSystem(LinearLayout body) {
+        LinearLayout advanced=section(body,"Advanced vehicle settings");
+        row(advanced,"Vehicle and OBD","Optional hardware-specific controls",null,()->showSettings(C_VEHICLE));
+        row(advanced,"Maintenance","Optional service records",null,()->showSettings(C_MAINT));
         LinearLayout lg = section(body, "Idioma");
         String lpref = I18n.pref(prefs);
         int li = java.util.Arrays.asList(I18n.CODES).indexOf(lpref);
@@ -15838,68 +15725,20 @@ public class Main extends Activity {
     }
 
     private void catAbout(LinearLayout body) {
-        LinearLayout c = section(body, "StradaOS");
-        LinearLayout r = rowBase(c, "StradaOS · Auto Head Unit UI", "Gratis y de código abierto. Una nueva vida para las pantallas Android del carro.");
-        ImageView logo = new ImageView(this);
-        logo.setImageBitmap(asset("logo.png"));
-        r.addView(logo, 0, new LinearLayout.LayoutParams((int) (56 * s), (int) (56 * s)));
-        ((LinearLayout.LayoutParams) r.getChildAt(1).getLayoutParams()).leftMargin = (int) (14 * s);
-        // 2.41: descarga oficial (por la página falsa stradaos.com)
-        if (Canal.PLAY) row(c, "Descarga oficial", "StradaOS es gratis. Descárgalo solo desde Google Play, GitHub o nuestra página", null,
-            new Runnable() { public void run() { linkDialog("Descarga oficial", "Las únicas fuentes oficiales de StradaOS son Google Play, GitHub (github.com/lordnordic-debug/StradaOS) y nuestra página. Esta es StradaOS en Google Play:", Updates.PLAY_URL); } });
-        else row(c, "Descarga oficial", "StradaOS es gratis. Descárgalo solo desde GitHub o desde nuestra página", null,
-            new Runnable() { public void run() { linkDialog("Descarga oficial", "StradaOS es gratis y no se vende. Las únicas fuentes oficiales son GitHub (github.com/lordnordic-debug/StradaOS) y nuestra página:", Updates.SITE_URL); } });
-        row(c, "Versión", null, Updates.currentVersion(this), null);
-        row(c, "Android de la pantalla", "Real: " + androidName(SDK) + " · ver qué funciona aquí", android.os.Build.VERSION.RELEASE + " (API " + SDK + ")", new Runnable() { public void run() { showCompat(); } });
-        row(c, "Registro de fallos", "Cierres inesperados o bloqueos de StradaOS en esta pantalla", Guard.read(this) == null ? "Sin fallos" : "Ver",
-            new Runnable() { public void run() { showGuardLog(); } });
-
-        LinearLayout u = section(body, "Actualizaciones");
-        if (Canal.PLAY) {   // las actualizaciones las entrega Google Play
-            row(u, "Instalado desde Google Play", "Las actualizaciones llegan por esa app", null, null);
-            row(u, "Canal de actualizaciones", null, "Google Play", null);
-        } else {
-        final boolean fd = Updates.fromFdroid(this);
-        if (fd) row(u, "Instalado desde " + Updates.storeName(this), "Las actualizaciones llegan por esa app", null, null);
-        toggle(u, fd ? "Avisar también de versiones en GitHub" : "Comprobar actualizaciones automáticamente",
-            fd ? "Opcional: las descargas de GitHub no pasan por la revisión de la tienda" : "Al abrir StradaOS con internet, una vez al día",
-            prefs.getBoolean("auto_update", !fd), new IntCb() { public void on(final int i) {
-                if (i == 1 && fd) {
-                    new TB(Main.this, dlg()).setTitle("Actualizaciones desde GitHub")
-                        .setMessage("Instalaste StradaOS desde " + Updates.storeName(Main.this) + ". Si activas esto, StradaOS revisará una vez al día las versiones publicadas en github.com/" + Updates.OWNER + "/" + Updates.REPO + " y te ofrecerá descargarlas desde ahí.\n\nEsas descargas no pasan por la revisión de la tienda. Puede que GitHub tenga una versión un poco antes que la tienda.")
-                        .setPositiveButton("Activar", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
-                            prefs.edit().putBoolean("auto_update", true).apply(); showSettings(settingsCat); } })
-                        .setNegativeButton("Cancelar", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { showSettings(settingsCat); } })
-                        .show();
-                    return;
-                }
-                prefs.edit().putBoolean("auto_update", i == 1).apply(); showSettings(settingsCat);
-            }});
-        row(u, "Canal de actualizaciones", null, fd ? Updates.storeName(this) : "GitHub Releases", null);
-        long last = prefs.getLong("upd_last", 0);
-        row(u, "Buscar actualizaciones", last == 0 ? "Aún no se ha comprobado"
-                : "Última comprobación: " + new SimpleDateFormat("yyyy-MM-dd HH:mm", ES).format(new Date(last)), null,
-            new Runnable() { public void run() { checkUpdates(true); } });
-        }
-
-        LinearLayout k = section(body, "Comunidad");
-        row(k, "Dar una estrella en GitHub", "Ayuda a que más personas encuentren StradaOS", "★",
-            new Runnable() { public void run() { linkDialog("Dar una estrella ⭐", "Abre el repositorio y toca «Star». ¡Gracias!", Updates.REPO_URL); } });
-        if (!Canal.PLAY) row(k, "Donar", "Si StradaOS revivió tu pantalla, invítame un café", "☕",
-            new Runnable() { public void run() { linkDialog("Apoya el proyecto ☕", "StradaOS es gratis. Las donaciones ayudan a mantenerlo y a probarlo en más pantallas.", Updates.donateUrl(Main.this)); } });
-        row(k, "Reportar un problema o sugerir algo", "Crea un «issue» en GitHub (adjunta el diagnóstico)", null,
-            new Runnable() { public void run() { linkDialog("Reportar un problema", "Cuenta tu modelo de pantalla y su versión de Android. Puedes adjuntar la carpeta StradaDiag (Sistema → Exportar diagnóstico).", Updates.ISSUES_URL); } });
-        row(k, "Código fuente", Updates.REPO_URL.replace("https://", ""), null,
-            new Runnable() { public void run() { linkDialog("Código fuente", "Licencia GPL-3.0", Updates.REPO_URL); } });
-
-        LinearLayout l = section(body, "Créditos y licencias");
-        row(l, "Licencia", "GNU General Public License v3.0", null, null);
-        row(l, "Mapas", "© colaboradores de OpenStreetMap, OpenTopoMap, Esri", null, null);
-        row(l, "Clima", "Open-Meteo.com (CC BY 4.0)", null, null);
-        row(l, "Android Auto", "Open Headunit (GPL-3.0) · Android Auto es marca de Google", null, null);
-        row(l, "Códigos QR", "QR Code generator library · Project Nayuki (MIT)", null, null);
-        row(l, "Íconos", "Material Symbols (Apache 2.0)", null, null);
-        row(l, "Certificados raíz", "Mozilla CA (certifi, MPL-2.0)", null, null);
+        LinearLayout c=section(body,"LumaOS");
+        LinearLayout r=rowBase(c,"LumaOS · Automotive launcher","Open-source, independently maintained");
+        ImageView logo=new ImageView(this); logo.setImageBitmap(lumaLogo());
+        r.addView(logo,0,new LinearLayout.LayoutParams((int)(56*s),(int)(56*s)));
+        row(c,"Version",null,Updates.currentVersion(this),null);
+        row(c,"Android",androidName(SDK),null,()->showCompat());
+        LinearLayout u=section(body,"Updates");
+        toggle(u,"Automatic update checks","Checks signed releases on GitHub",prefs.getBoolean("auto_update",true),new IntCb(){public void on(int i){prefs.edit().putBoolean("auto_update",i==1).apply();showSettings(C_ABOUT);}});
+        row(u,"Check for updates",null,null,()->checkUpdates(true));
+        LinearLayout credits=section(body,"Credits & licenses");
+        row(credits,"Based on StradaOS","Original upstream project · GNU GPL-3.0",null,()->linkDialog("Upstream project","Original source and attribution","https://github.com/lordnordic-debug/StradaOS"));
+        row(credits,"LumaOS source","GNU GPL-3.0",null,()->linkDialog("LumaOS","Source code and releases",Updates.REPO_URL));
+        row(credits,"Maps","© OpenStreetMap contributors, OpenTopoMap, Esri",null,null);
+        row(credits,"Other components","Open-Meteo · Open Headunit · Project Nayuki · Material Symbols · Mozilla CA",null,null);
     }
 
     // ───────────────────────── actualizaciones, estrella y donaciones ─────────────────────────
@@ -15911,13 +15750,14 @@ public class Main extends Activity {
         if (welcome != null) { h.postDelayed(new Runnable() { public void run() { autoChecks(); } }, welcome.remaining() + 800); return; }
         if (!hasWindowFocus() || settingsView != null || drawer != null) return;
         if (!homeAsked && prefs.getBoolean("setup_done", false) && !prefs.getBoolean("home_never", false) && askDefaultHome(null)) return;
-        if (oilAlert()) return;
-        if (maintAlert()) return;
+        // Vehicle maintenance prompts are not part of the default launcher experience.
         long now = System.currentTimeMillis();
         boolean auto = prefs.getBoolean("auto_update", !Updates.fromFdroid(this));
         if (getPackageName().endsWith(".debug")) auto = false;   // la versión de prueba no ofrece actualizar a la normal
         if (Canal.PLAY) auto = false;                            // en Play actualiza la tienda
         if (auto && now - prefs.getLong("upd_last", 0) > 20L * 3600 * 1000) { checkUpdates(false); return; }
+        // LumaOS does not display inherited promotional prompts.
+        if (true) return;
         // recuadro tipo SimpMusic: tras 5 días de uso y 15 aperturas, y luego cada 45 días si eligió «Más tarde»
         int opens = prefs.getInt("opens", 0) + 1;
         long first = prefs.getLong("first_use", 0);
@@ -16079,7 +15919,7 @@ public class Main extends Activity {
         int pad = (int) (22 * s);
         box.setPadding(pad, pad, pad, (int) (6 * s));
         ImageView logo = new ImageView(this);
-        logo.setImageBitmap(asset("logo.png"));
+        logo.setImageBitmap(lumaLogo());
         box.addView(logo, new LinearLayout.LayoutParams((int) (64 * s), (int) (64 * s)));
         TextView t = tv("¿Disfrutando StradaOS?", 20, TEXT, true);
         t.setGravity(Gravity.CENTER);
