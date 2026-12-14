@@ -119,11 +119,17 @@ public class I18n {
         pats.add(p);
     }
 
+    private static String brand(String s) {
+        // Keep explicit upstream attribution intact, but replace legacy product labels.
+        if (s.startsWith("Based on StradaOS") || s.contains("github.com/lordnordic-debug/StradaOS")) return s;
+        return s.replace("StradaOS","LumaOS").replace("STRADAOS","LUMAOS");
+    }
+
     static String t(CharSequence cs) {
         if (cs == null) return null;
         String s = cs.toString();
-        if ("es".equals(lang) || s.length() == 0) return s;
-        return tr(s, 0);
+        if ("es".equals(lang) || s.length() == 0) return brand(s);
+        return brand(tr(s, 0));
     }
 
     /** ¿Hay traducción exacta de este texto en el idioma de ahora? (en español, siempre) */

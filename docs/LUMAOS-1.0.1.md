@@ -1,0 +1,2 @@
+# LumaOS 1.0.1
+Original launcher icon, larger fonts and readable settings, ten free LumaOS palettes, no upstream paid activation gallery, no video carousel, optional vehicle/maintenance settings moved to System, simplified About with GPL attribution, and local notification guidance for supported navigation apps. External guidance is not a map route import. Android notification access is required. Verify on physical Android devices; legacy target SDK and full navigation metrics remain future work.
