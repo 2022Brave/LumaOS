@@ -2402,7 +2402,7 @@ Lugar {}	Posição {}
 Ya hay {}: quita uno para elegir este	Já há {}: tire um para escolher este
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	Aparecem na ordem em que você os escolhe. Se não couberem todos juntos na sua tela, eles se alternam a cada poucos segundos
 Reiniciar el consumo promedio	Zerar o consumo médio
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	Também recomeça do zero sozinho ao ligar o carro se ele ficou desligado mais de 30 minutos
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	Também recomeça do zero sozinho ao ligar o carro se ele ficou desligado mais de 30 minutos
 Consumo promedio en cero	Consumo médio zerado
 Reiniciar el escáner al conectar	Reiniciar o scanner ao conectar
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	Seu scanner desconectava ao ser reiniciado: o StradaOS conecta sem reiniciá-lo. Ative para tentar de novo

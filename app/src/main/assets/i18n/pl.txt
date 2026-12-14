@@ -2378,7 +2378,7 @@ Lugar {}	Pozycja {}
 Ya hay {}: quita uno para elegir este	Wybrano już {}: usuń jeden, aby wybrać ten
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	Wyświetlają się w kolejności wyboru. Jeśli nie mieszczą się wszystkie naraz na ekranie, zmieniają się co kilka sekund
 Reiniciar el consumo promedio	Wyzeruj spalanie średnie
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	Zaczyna też sam od zera po uruchomieniu, jeśli auto było wyłączone dłużej niż 30 minut
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	Zaczyna też sam od zera po uruchomieniu, jeśli auto było wyłączone dłużej niż 30 minut
 Consumo promedio en cero	Spalanie średnie wyzerowane
 Reiniciar el escáner al conectar	Resetuj skaner przy łączeniu
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	Twój skaner rozłączał się przy resecie: StradaOS łączy się bez resetu. Włącz, aby spróbować ponownie

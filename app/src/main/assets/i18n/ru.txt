@@ -2400,7 +2400,7 @@ Lugar {}	Место {}
 Ya hay {}: quita uno para elegir este	Уже выбрано {}: уберите один, чтобы выбрать этот
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	Показываются в порядке выбора. Если на вашем экране не помещаются все сразу, они сменяют друг друга каждые несколько секунд
 Reiniciar el consumo promedio	Сбросить средний расход
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	Также сам начинается с нуля при запуске, если машина была выключена больше 30 минут
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	Также сам начинается с нуля при запуске, если машина была выключена больше 30 минут
 Consumo promedio en cero	Средний расход сброшен
 Reiniciar el escáner al conectar	Перезапускать сканер при подключении
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	Ваш сканер отключался при перезапуске: StradaOS подключается без перезапуска. Включите, чтобы попробовать снова

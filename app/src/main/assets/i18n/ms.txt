@@ -2399,7 +2399,7 @@ Lugar {}	Kedudukan {}
 Ya hay {}: quita uno para elegir este	Sudah ada {}: buang satu untuk memilih ini
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	Ia dipaparkan mengikut susunan yang anda pilih. Jika tidak muat semua sekali gus pada skrin anda, ia bergilir setiap beberapa saat
 Reiniciar el consumo promedio	Set semula purata penggunaan
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	Ia juga bermula semula dari sifar apabila kereta dihidupkan selepas dimatikan lebih 30 minit
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	Ia juga bermula semula dari sifar apabila kereta dihidupkan selepas dimatikan lebih 30 minit
 Consumo promedio en cero	Purata penggunaan diset semula
 Reiniciar el escáner al conectar	Set semula pengimbas semasa menyambung
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	Pengimbas anda terputus apabila diset semula: StradaOS menyambung tanpa set semula. Hidupkan untuk cuba lagi

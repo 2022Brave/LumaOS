@@ -2399,7 +2399,7 @@ Lugar {}	第 {} 位
 Ya hay {}: quita uno para elegir este	已选 {} 项：请先移除一项再选择此项
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	按你选择的顺序显示。如果屏幕放不下全部，会每隔几秒轮流显示
 Reiniciar el consumo promedio	重置平均油耗
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	如果车辆熄火超过 30 分钟，再次启动时也会自动从零开始
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	如果车辆熄火超过 30 分钟，再次启动时也会自动从零开始
 Consumo promedio en cero	平均油耗已重置
 Reiniciar el escáner al conectar	连接时重置扫描仪
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	你的扫描仪在重置时会断开：StradaOS 现在不重置直接连接。开启可再次尝试

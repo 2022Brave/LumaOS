@@ -2403,7 +2403,7 @@ Lugar {}	Position {}
 Ya hay {}: quita uno para elegir este	There are already {}: remove one to pick this
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	They appear in the order you pick them. If they don't all fit on your screen at once, they take turns every few seconds
 Reiniciar el consumo promedio	Reset average consumption
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	It also starts from zero on its own when you start the car after it was off for more than 30 minutes
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	It also starts from zero on its own when you start the car after it was off for more than 30 minutes
 Consumo promedio en cero	Average consumption reset
 Reiniciar el escáner al conectar	Reset the scanner when connecting
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	Your scanner disconnected when reset: StradaOS connects without resetting it. Turn it on to try again

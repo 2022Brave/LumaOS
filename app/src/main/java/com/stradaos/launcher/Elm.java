@@ -379,10 +379,16 @@ public class Elm {
     private synchronized String soft(String c, int timeoutMs) throws IOException {
         if (demo != null) return demo.answer(c);
         if (out == null) throw new IOException("Sin conexión");
-        while (in.available() > 0) in.read();
-        out.write((c + "\r").getBytes("US-ASCII"));
-        out.flush();
-        String r = readPrompt(timeoutMs);
+        String r;
+        try {
+            while (in.available() > 0) in.read();
+            out.write((c + "\r").getBytes("US-ASCII"));
+            out.flush();
+            r = readPrompt(timeoutMs);
+        } catch (IOException e) {
+            groupDied = true;                      // 2.52 (#137): el escáner cortó la conexión con la consulta agrupada
+            throw e;
+        }
         if (r == null) {
             if (!resync()) { groupDied = true; throw new IOException("El escáner no responde"); }
             return null;

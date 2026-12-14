@@ -2399,7 +2399,7 @@ Lugar {}	Position {}
 Ya hay {}: quita uno para elegir este	Es sind schon {}: entferne einen, um diesen zu wählen
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	Sie erscheinen in der Reihenfolge, in der du sie wählst. Passen nicht alle zusammen auf deinen Bildschirm, wechseln sie sich alle paar Sekunden ab
 Reiniciar el consumo promedio	Durchschnittsverbrauch zurücksetzen
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	Beginnt auch von selbst bei null, wenn das Auto mehr als 30 Minuten aus war
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	Beginnt auch von selbst bei null, wenn das Auto mehr als 30 Minuten aus war
 Consumo promedio en cero	Durchschnittsverbrauch zurückgesetzt
 Reiniciar el escáner al conectar	Scanner beim Verbinden zurücksetzen
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	Dein Scanner trennte sich beim Zurücksetzen: StradaOS verbindet sich ohne Zurücksetzen. Einschalten, um es erneut zu versuchen

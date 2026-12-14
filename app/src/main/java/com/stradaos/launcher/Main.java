@@ -845,7 +845,7 @@ public class Main extends Activity {
                 else if (v.startsWith("explorar-zoom:")) { if (liveMap != null) { int d = Integer.parseInt(v.substring(14)); for (int k = 0; k < Math.abs(d); k++) liveMap.zoomBy(d > 0 ? 1 : -1); } }
                 else if ("obd-panel".equals(v)) openVehiclePanel();
                 // 2.52 (#105): datos del motor en la barra de arriba («obd-barra:1» / «obd-barra:0»), el botón y el promedio
-                else if (v.startsWith("obd-barra:")) { prefs.edit().putBoolean("obd_bar", v.endsWith("1")).apply(); showObdBar(); }
+                else if (v.startsWith("obd-barra:")) { prefs.edit().putBoolean("obd_bar", v.endsWith("1")).apply(); obdBarChanged(); }
                 else if ("obd-barra-boton".equals(v)) toggleObdBar();
                 else if ("obd-viaje-cero".equals(v)) Obd.tripReset(Main.this);
                 // 2.44: pantalla del celular (StradaOS Link)
@@ -1707,7 +1707,7 @@ public class Main extends Activity {
         }
 
         carbMaintBox = null; carbRpm = null;
-        obdBar = null; obdBtnIc = null; obdHide = null; obdParent = null; obdLeftViews = null; obdRightView = null;
+        obdBar = null; obdBtnIc = null; obdHide.clear(); obdShortDate = false; obdParent = null; obdLeftViews = null; obdRightView = null;
         builtObdOn = obdOn();
         Units.load(prefs);
         cardsClock = false; cdMaintBox = null; cdPlayerOuter = null; cdPlayerTab = null; cdPosTv = null; cdDurTv = null;
@@ -1963,6 +1963,9 @@ public class Main extends Activity {
         right.addView(greetTv);
         // sin la tarjeta del vehículo, la velocidad y el aceite ocupan la barra de arriba: el saludo se oculta
         if (!showCar || vertical) greetTv.setVisibility(View.GONE);
+        // 2.52: con los datos del motor arriba, el saludo (y su separador) les deja el espacio
+        if (greetTv.getVisibility() == View.VISIBLE) obdHide.add(greetTv);
+        if (sep.getVisibility() == View.VISIBLE) obdHide.add(sep);
         place(board, right, ox + 400 + ex - (noDock ? 50 : 0), 14, 552, 32);
         obdBarAttach(board, new View[]{row}, right, Float.NaN, 14, 32, false);
         // #81 (shaharyarz): la fecha y la velocidad van alineadas por la base del texto de la hora; el clima y el saludo
@@ -5260,6 +5263,7 @@ public class Main extends Activity {
         right.addView(gear, glp);
         gear.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openSettings(); } });
         place(board, right, x + w * 0.4f, 9, w * 0.6f, 32);
+        obdShortDate = true;
         obdBarAttach(board, new View[]{row}, right, Float.NaN, 9, 32, false);
     }
 
@@ -5868,7 +5872,7 @@ public class Main extends Activity {
             lt.setPadding((int) (8 * s), 0, 0, 0);
             logo.addView(lt);
             place(board, logo, x + w / 2 - 80, y, 160, cdTopH);
-            obdHide = logo;   // 2.52: con los datos del motor arriba, el logo deja el centro libre
+            obdHide.add(logo);   // 2.52: con los datos del motor arriba, el logo deja el centro libre
         }
         LinearLayout proj = new LinearLayout(this);
         proj.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
@@ -6940,6 +6944,8 @@ public class Main extends Activity {
         float dateH = 18, wxH = withWx ? 22 : 0;
         float em = Math.min((w - 2 * p) / (vertical ? 3.4f : 3.9f), (hh - 2 * p + 6 - dateH - 8 - (wxH > 0 ? wxH + 8 : 0)) / 1.0f);
         em = Math.max(30, Math.min(withWx ? 54 : 64, em));
+        // 2.52 (#105): con los datos del motor a la derecha de la hora, la hora un poco más chica para que quepan grandes
+        if (obdBarOn() && !vertical) em = Math.min(em, 50);
         timeTv = mgTv("", 1, false, false);
         timeTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, em * s);
         timeTv.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
@@ -8450,6 +8456,7 @@ public class Main extends Activity {
         right.addView(gear, glp);
         gear.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openSettings(); } });
         place(board, right, x + w * 0.36f, y, w * 0.64f, cbTopH);
+        obdShortDate = true;
         obdBarAttach(board, new View[]{left, proj}, right, Float.NaN, y, cbTopH, false);
     }
 
@@ -11015,7 +11022,7 @@ public class Main extends Activity {
                 timeTv.setText(ss);
             }
         }
-        String d = I18n.sdf(ckClock || mgClock || (vertical && !(premium && !mapOnly)) ? "EEE d MMM" : I18n.datePattern()).format(now);
+        String d = I18n.sdf(ckClock || mgClock || (vertical && !(premium && !mapOnly)) || (obdShortDate && obdBarOn()) ? "EEE d MMM" : I18n.datePattern()).format(now);
         dateTv.setText(d.substring(0, 1).toUpperCase(I18n.loc) + d.substring(1));
         greetTv.setText(greetingText());
     }
@@ -12928,8 +12935,13 @@ public class Main extends Activity {
     // ── 2.52 (#105): datos del escáner OBD-II en la barra de arriba ──
     private ObdBar obdBar;
     private ImageView obdBtnIc;
-    /** Lo que se esconde mientras se ven los datos (el logo de Premium Cards, que va justo en el centro). */
-    private View obdHide;
+    /**
+     * Lo que se esconde mientras se ven los datos, para dejarles espacio: el logo de Premium Cards (va justo en el
+     * centro) y el saludo del inicio clásico.
+     */
+    private final List<View> obdHide = new ArrayList<View>();
+    /** Faro y Carbono: con los datos arriba, la fecha corta («Lun 14 dic») para que quepan sin achicarse. */
+    private boolean obdShortDate;
     private View[] obdLeftViews;
     private View obdRightView;
     private ViewGroup obdParent;
@@ -12959,8 +12971,14 @@ public class Main extends Activity {
         boolean on = !prefs.getBoolean("obd_bar", false);
         prefs.edit().putBoolean("obd_bar", on).apply();
         if (on && !Obd.running() && prefs.contains("obd_addr")) obdDialogs().reconnect();
-        showObdBar();
+        obdBarChanged();
         toast(on ? "Datos del motor arriba" : "Datos del motor ocultos");
+    }
+
+    /** Se encendieron o apagaron los datos: Mirage vuelve a armar la tarjeta de la hora (cambia su tamaño); los demás, solo se muestran u ocultan. */
+    private void obdBarChanged() {
+        if (premium && Prem.mirage()) rebuild();
+        else showObdBar();
     }
 
     private void openObdBarSettings() { settingsSub = "obd_bar"; showSettings(C_VEHICLE); }
@@ -13005,7 +13023,8 @@ public class Main extends Activity {
             obdBar.reload();
             obdBar.setVisibility(on && obdBar.count() > 0 ? View.VISIBLE : View.GONE);
         }
-        if (obdHide != null) obdHide.setVisibility(on && obdBar != null ? View.GONE : View.VISIBLE);
+        for (View v : obdHide) v.setVisibility(on && obdBar != null ? View.GONE : View.VISIBLE);
+        if (obdShortDate && dateTv != null) updateClock();
         updateObdBtn();
         if (obdParent != null) obdParent.post(obdFit);
     }
@@ -17979,7 +17998,7 @@ public class Main extends Activity {
         LinearLayout bs = section(body, "Barra de arriba");
         toggle(bs, "Datos del motor arriba", "En la barra de arriba de cualquier tema. Tócalos para abrir el panel del vehículo",
             prefs.getBoolean("obd_bar", false), new IntCb() { public void on(int i) {
-                prefs.edit().putBoolean("obd_bar", i == 1).apply(); showObdBar(); showSettings(C_VEHICLE); }});
+                prefs.edit().putBoolean("obd_bar", i == 1).apply(); obdBarChanged(); showSettings(C_VEHICLE); }});
         toggle(bs, "Botón en la barra", "Al lado del Wi-Fi: tócalo para mostrar u ocultar los datos; sostenlo para venir aquí",
             prefs.getBoolean("obd_bar_btn", true), new IntCb() { public void on(int i) {
                 prefs.edit().putBoolean("obd_bar_btn", i == 1).apply(); rebuild(); }});
@@ -17990,7 +18009,8 @@ public class Main extends Activity {
             String now = ObdBar.value(key);
             String sub = (at >= 0 ? I18n.t("Lugar {}").replace("{}", String.valueOf(at + 1)) : "")
                 + (!"—".equals(now) ? (at >= 0 ? " · " : "") + now + " " + ObdBar.unitOf(key) : "");
-            rowIcToggle(ds, ObdBar.icon(key), ObdBar.label(key), sub, at >= 0, new IntCb() { public void on(int i) {
+            String full = at < 0 && ch.size() >= ObdBar.MAX ? I18n.t("Ya hay {}: quita uno para elegir este").replace("{}", String.valueOf(ObdBar.MAX)) : null;
+            rowIcToggle(ds, ObdBar.icon(key), ObdBar.label(key), sub, at >= 0, full, new IntCb() { public void on(int i) {
                 List<String> cur = ObdBar.chosen(prefs);
                 if (i == 1 && !cur.contains(key)) cur.add(key);
                 if (i == 0) cur.remove(key);
@@ -17998,13 +18018,12 @@ public class Main extends Activity {
                 showObdBar();
                 showSettings(C_VEHICLE);
             }});
-            if (at < 0 && ch.size() >= ObdBar.MAX) dimLast(ds, I18n.t("Ya hay {}: quita uno para elegir este").replace("{}", String.valueOf(ObdBar.MAX)));
         }
         noteLine(ds, "Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos");
         LinearLayout av = section(body, "Consumo promedio");
         double km = Obd.tripKm();
         String dist = Units.miles ? String.format(I18n.num, "%.1f mi", km / Units.MI) : String.format(I18n.num, "%.1f km", km);
-        row(av, "Reiniciar el consumo promedio", "Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos",
+        row(av, "Reiniciar el consumo promedio", "También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos",
             Obd.AVG.full() + " · " + dist, new Runnable() { public void run() {
                 Obd.tripReset(Main.this); toast("Consumo promedio en cero"); showSettings(C_VEHICLE); }});
         LinearLayout un = section(body, "Unidades");
@@ -18020,10 +18039,11 @@ public class Main extends Activity {
     }
 
     /** Fila con ícono a la izquierda e interruptor (los datos de la barra). */
-    private void rowIcToggle(LinearLayout card, String ic, String title, String sub, boolean on, IntCb cb) {
+    private void rowIcToggle(LinearLayout card, String ic, String title, String sub, boolean on, String dimWhy, IntCb cb) {
         int before = 0;
         for (int i = 0; i < card.getChildCount(); i++) if (card.getChildAt(i) instanceof LinearLayout) before++;
         toggle(card, title, sub, on, cb);
+        dimLast(card, dimWhy);          // antes del ícono: dimLast pone el motivo debajo del título (el primer hijo de la fila)
         addIcon(card, before, ic);
     }
 

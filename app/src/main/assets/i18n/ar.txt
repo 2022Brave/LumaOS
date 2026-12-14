@@ -2399,7 +2399,7 @@ Lugar {}	الموضع {}
 Ya hay {}: quita uno para elegir este	يوجد {} بالفعل: أزل واحدًا لاختيار هذا
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	تظهر بالترتيب الذي تختارها به. إذا لم تتسع كلها معًا على شاشتك، فإنها تتناوب كل بضع ثوانٍ
 Reiniciar el consumo promedio	إعادة ضبط متوسط الاستهلاك
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	يبدأ من الصفر تلقائيًا أيضًا عند تشغيل السيارة إذا كانت مطفأة أكثر من 30 دقيقة
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	يبدأ من الصفر تلقائيًا أيضًا عند تشغيل السيارة إذا كانت مطفأة أكثر من 30 دقيقة
 Consumo promedio en cero	تمت إعادة ضبط متوسط الاستهلاك
 Reiniciar el escáner al conectar	إعادة تشغيل الماسح عند الاتصال
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	كان الماسح ينقطع عند إعادة تشغيله: يتصل StradaOS دون إعادة تشغيله. فعّله للمحاولة مرة أخرى

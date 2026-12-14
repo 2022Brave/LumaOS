@@ -477,11 +477,12 @@ public class Obd {
                 fails++;
                 // 2.52 (#137): escáneres que se cortan siempre en el mismo punto. Se recuerda para este escáner y la
                 // próxima conexión lo evita (antes se conectaba y se desconectaba sin parar):
-                // 1) se cortó en una consulta de varios datos → de ahí en adelante, de a un dato
+                // 1) se cortó en una consulta de varios datos antes de 90 s de conectado → de ahí en adelante, de a un dato
                 // 2) se cortó dos veces en menos de 90 s de lectura agrupada → lo mismo
                 // 3) se cortó dos veces seguidas en el reinicio ATZ → se conecta sin reiniciarlo (ATD)
+                // (un corte después de un buen rato, como al desenchufar el escáner, no cuenta)
                 boolean quick = liveAt > 0 && android.os.SystemClock.elapsedRealtime() - liveAt < 90000;
-                if (elm.multi && !"demo".equals(addr) && (elm.groupDied || (quick && ++quickDrops >= 2))) {
+                if (elm.multi && quick && !"demo".equals(addr) && (elm.groupDied || ++quickDrops >= 2)) {
                     prefs(app).edit().putString("obd_multi_bad", addr).apply();
                     log("el escáner se corta con varios datos por consulta: se leerán de a uno (queda recordado)");
                     quickDrops = 0;

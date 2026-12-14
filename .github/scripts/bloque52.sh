@@ -67,6 +67,7 @@ todos() {  # captura todos los temas con el sufijo $1
 
 if part barra; then
   go obd-demo 25
+  go pref:obd_panel_auto=false 4   # que una alerta grave del auto simulado no abra el panel encima de las capturas
   # 1. sin los datos: el botón atenuado al lado del Wi-Fi y la barra igual que siempre
   go inicio 4; shot a00-clasico-boton-apagado
   # 2. con los 4 de fábrica (#105): batería, refrigerante, consumo instantáneo y promedio

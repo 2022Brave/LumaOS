@@ -2384,7 +2384,7 @@ Lugar {}	Hely: {}
 Ya hay {}: quita uno para elegir este	Már {} van kiválasztva: vegyél ki egyet, hogy ezt választhasd
 Se muestran en el orden en que los eliges. Si en tu pantalla no caben todos juntos, se turnan cada pocos segundos	A kiválasztás sorrendjében jelennek meg. Ha nem férnek el egyszerre a képernyőn, néhány másodpercenként váltakoznak
 Reiniciar el consumo promedio	Átlagfogyasztás nullázása
-Empieza de cero solo al encender el auto si estuvo apagado más de 30 minutos	Magától is nulláról indul, ha az autó több mint 30 percig állt
+También vuelve a cero solo al encender el auto si estuvo apagado más de 30 minutos	Magától is nulláról indul, ha az autó több mint 30 percig állt
 Consumo promedio en cero	Átlagfogyasztás nullázva
 Reiniciar el escáner al conectar	Szkenner újraindítása csatlakozáskor
 Tu escáner se desconectaba al reiniciarlo: StradaOS se conecta sin reiniciarlo. Actívalo para volver a probar	A szkenner újraindításkor bontotta a kapcsolatot: a StradaOS újraindítás nélkül csatlakozik. Kapcsold be az újrapróbáláshoz
