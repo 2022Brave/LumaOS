@@ -1,0 +1,3 @@
+# Automatic signed OTA releases
+
+A successful push to trusted main evaluates the Gradle version against GitHub Releases. New monotonically increasing versions are signed with the existing key, verified against the pinned certificate and published only after CI passes. Already published versions with complete assets are skipped. Feature branches and PRs never sign or publish. Manual dispatch remains available for verification-only or recovery. Drafts, existing tags, missing metadata, rollback, signature mismatch and API errors fail closed. The first merge of this policy will publish the existing unreleased 1.0.1 if it passes all checks. Do not change the persistent signing secrets.
