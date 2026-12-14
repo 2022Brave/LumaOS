@@ -27,6 +27,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test certificate verifier compatibility
+        run: bash scripts/test-verify-signer.sh
       - name: Compile Android test APK
         run: bash gradlew --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
@@ -85,7 +87,7 @@ jobs:
           TOOLS=$(dirname "$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)")
           CERT=$("$TOOLS/apksigner" verify --verbose --print-certs "$APK")
           printf '%s\n' "$CERT"
-          ACTUAL=$(printf '%s\n' "$CERT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
+          ACTUAL=$(printf '%s\n' "$CERT" | bash scripts/verify-signer.sh "$PIN")
           [[ "$ACTUAL" == "$PIN" ]] || { echo "::error::APK signer does not match pinned LumaOS certificate"; exit 1; }
           BADGING=$("$TOOLS/aapt" dump badging "$APK")
           HEADER=$(printf '%s\n' "$BADGING" | sed -n '1p')
