@@ -847,7 +847,7 @@ public class Main extends Activity {
                 // 2.52 (#105): datos del motor en la barra de arriba («obd-barra:1» / «obd-barra:0»), el botón y el promedio
                 else if (v.startsWith("obd-barra:")) { prefs.edit().putBoolean("obd_bar", v.endsWith("1")).apply(); showObdBar(); }
                 else if ("obd-barra-boton".equals(v)) toggleObdBar();
-                else if ("obd-viaje-cero".equals(v)) Obd.tripReset(this);
+                else if ("obd-viaje-cero".equals(v)) Obd.tripReset(Main.this);
                 // 2.44: pantalla del celular (StradaOS Link)
                 else if ("celular-panel".equals(v)) openPhonePanel();
                 else if ("celular-cerrar".equals(v)) { if (ppanel != null) ppanel.closeNow(); }
