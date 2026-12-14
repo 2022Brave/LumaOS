@@ -12323,8 +12323,7 @@ public class Main extends Activity {
     private android.app.Dialog wizardDlg;
 
     private void wizardWelcome() {
-        new AlertDialog.Builder(this).setTitle("Welcome to LumaOS")
-            .setMessage("Choose your car manufacturer for the default visual identity. You can change the palette and performance profile in Appearance. Set LumaOS as HOME only after testing while parked.")
+        new AlertDialog.Builder(this).setTitle("LumaOS · Choose your manufacturer")
             .setSingleChoiceItems(LumaTheme.MAKES, Math.max(0,Math.min(LumaTheme.MAKES.length-1,prefs.getInt("luma_make",0))), new DialogInterface.OnClickListener(){
                 public void onClick(DialogInterface d,int which){
                     prefs.edit().putInt("luma_make",which).putInt("luma_palette",0).remove("accent").apply();
@@ -12333,7 +12332,7 @@ public class Main extends Activity {
                     chooseFontSize(new Runnable(){public void run(){
                         prefs.edit().putBoolean("setup_done",true).apply();
                         rebuild();
-                        reviewShortcuts(new Runnable(){public void run(){ askDefaultHome(null); }});
+                        reviewShortcuts(new Runnable(){public void run(){ toast("Test while parked before selecting LumaOS as HOME."); }});
                     }});
                 }
             })
@@ -16491,7 +16490,7 @@ public class Main extends Activity {
         if (isDefaultHome()) return false;
         homeAsked = true;
         new TB(this, dlg())
-            .setTitle("StradaOS aún no es tu pantalla de inicio")
+            .setTitle("LumaOS aún no es tu pantalla de inicio")
             .setMessage("Por eso al encender el carro o al tocar Inicio aparece el menú de fábrica.\n\nToca «Fijar ahora», elige StradaOS y luego «Siempre».")
             .setPositiveButton("Fijar ahora", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { makeDefaultHome(); if (after != null) after.run(); } })
             .setNegativeButton("Ahora no", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { if (after != null) after.run(); } })
@@ -16507,7 +16506,7 @@ public class Main extends Activity {
         if (SDK >= 29) {
             try { if (Modern.requestHomeRole(this, REQ_HOME)) return; } catch (Throwable ignored) { }
         }
-        toast("Elige StradaOS y toca «Siempre»");
+        toast("Elige LumaOS y toca «Siempre»");
         PackageManager pm = getPackageManager();
         ComponentName fake = new ComponentName(this, FakeHome.class);
         try {
@@ -16525,13 +16524,13 @@ public class Main extends Activity {
     private void homeResult() {
         if (!homeFixing) return;
         homeFixing = false;
-        if (isDefaultHome()) toast("Listo: StradaOS es tu pantalla de inicio");
+        if (isDefaultHome()) toast("Listo: LumaOS es tu pantalla de inicio");
         else homeHelp();
     }
 
     private void homeHelp() {
         new TB(this, dlg())
-            .setTitle("Fijar StradaOS a mano")
+            .setTitle("Fijar LumaOS a mano")
             .setMessage("Algunas pantallas no muestran la lista para elegir. Prueba así:\n\n1. Toca el botón Inicio (la casita) de la pantalla. Si pregunta qué app usar, elige StradaOS → Siempre.\n2. Si no pregunta: en los ajustes de la pantalla busca Aplicaciones → Aplicaciones predeterminadas → Pantalla de inicio (o «App de inicio») y elige StradaOS.\n3. Con Android 10 o más nuevo, no lo elijas desde el modo fábrica de la pantalla («Launcher», «Interfaz» o «UI»): en algunas marcas eso deja las demás apps sin poder abrirse. En Android 4 a 9 sí puedes usar esa opción.\n\nSi tu pantalla siempre vuelve a su menú de fábrica al encender, activa «Abrir StradaOS al encender» en Ajustes → Sistema.")
             .setPositiveButton("Entendido", null)
             .show();

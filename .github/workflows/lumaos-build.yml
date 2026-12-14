@@ -1,0 +1,84 @@
+name: LumaOS Android build and signed OTA
+
+on:
+  push:
+    branches: [feature/lumaos-foundation, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a signed OTA release (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == '2022Brave/LumaOS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile Android test APK
+        run: bash gradlew --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LumaOS-test-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.repository == '2022Brave/LumaOS' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    concurrency:
+      group: lumaos-signed-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and verify independently signed release
+        env:
+          LUMAOS_KEYSTORE_BASE64: ${{ secrets.LUMAOS_KEYSTORE_BASE64 }}
+          LUMAOS_KEYSTORE_PASSWORD: ${{ secrets.LUMAOS_KEYSTORE_PASSWORD }}
+          LUMAOS_KEY_ALIAS: ${{ secrets.LUMAOS_KEY_ALIAS }}
+          LUMAOS_KEY_PASSWORD: ${{ secrets.LUMAOS_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${LUMAOS_KEYSTORE_BASE64:?Missing persistent LumaOS keystore secret}"
+          : "${LUMAOS_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${LUMAOS_KEY_ALIAS:?Missing key alias}"
+          : "${LUMAOS_KEY_PASSWORD:?Missing key password}"
+          umask 077
+          export LUMAOS_KEYSTORE="$RUNNER_TEMP/lumaos-release.jks"
+          trap 'rm -f "$LUMAOS_KEYSTORE"' EXIT
+          printf '%s' "$LUMAOS_KEYSTORE_BASE64" | base64 -d > "$LUMAOS_KEYSTORE"
+          bash gradlew --no-daemon :app:assembleRelease
+          VERSION=$(sed -n "s/^[[:space:]]*versionName '\\([0-9.]*\\)'[[:space:]]*$/\\1/p" app/build.gradle)
+          [[ "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]
+          APK="app/build/outputs/apk/release/LumaOS-$VERSION.apk"
+          test -s "$APK"
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+      - name: Publish verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "LumaOS $VERSION" --generate-notes
