@@ -15,12 +15,12 @@ import org.json.JSONObject;
  */
 public class Updates {
 
-    public static final String OWNER = "lordnordic-debug";
-    public static final String REPO = "StradaOS";
+    public static final String OWNER = "2022Brave";
+    public static final String REPO = "LumaOS";
     public static final String REPO_URL = "https://github.com/" + OWNER + "/" + REPO;
     public static final String RELEASES_URL = REPO_URL + "/releases/latest";
     /** Página oficial (GitHub Pages). Con el repositorio, las únicas fuentes oficiales de StradaOS. */
-    public static final String SITE_URL = "https://stradaos.org/";   // dominio propio desde la 2.51 (antes OWNER.github.io/REPO, que redirige)
+    public static final String SITE_URL = REPO_URL;   // dominio propio desde la 2.51 (antes OWNER.github.io/REPO, que redirige)
     /** Ficha de StradaOS en Google Play (mismo paquete que la de GitHub). */
     public static final String PLAY_URL = "https://play.google.com/store/apps/details?id=com.stradaos.launcher";
     /** Ficha de StradaOS Link en Google Play (P5): la versión de Play manda ahí el código QR del panel del celular. */
@@ -34,18 +34,14 @@ public class Updates {
      * código. (Las versiones anteriores convierten esa línea en una línea en blanco.)
      */
     public static boolean scamNotice(String notes) {
-        return notes == null || !notes.contains("[](#sin-aviso)");
+        return false; // Upstream-specific notice is not applicable to LumaOS.
     }
     public static final String ISSUES_URL = REPO_URL + "/issues";
     public static final String DONATE_DEFAULT = REPO_URL + "#-apoya-el-proyecto";
     /** Único lugar del que se descarga el APK (los Releases del repositorio). */
     static final String APK_PREFIX = REPO_URL + "/releases/download/v";
 
-    static final String[] JSON_URLS = {
-        "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/main/update.json",
-        "https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@main/update.json",
-        "http://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@main/update.json",
-    };
+    static final String[] JSON_URLS = {}; // Only the current HTTPS release API; no inherited update.json or HTTP fallback.
 
     public static class Release {
         public String source;
@@ -143,6 +139,13 @@ public class Updates {
         r.version = safeVersion(o.getString("tag_name"));
         r.notes = o.optString("body", "");
         links(r);
+        JSONArray assets = o.optJSONArray("assets");
+        boolean found = false;
+        if (assets != null) for(int i=0;i<assets.length();i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if(asset != null && ("LumaOS-"+r.version+".apk").equals(asset.optString("name")) && r.apkUrl.equals(asset.optString("browser_download_url"))) found=true;
+        }
+        if(!found) throw new Exception("LumaOS release APK not present");
         return r;
     }
 
@@ -169,7 +172,7 @@ public class Updates {
     /** Página y APK de la versión, siempre en github.com/lordnordic-debug/StradaOS. */
     static void links(Release r) {
         r.pageUrl = REPO_URL + "/releases/tag/v" + r.version;
-        r.apkUrl = APK_PREFIX + r.version + "/StradaOS-" + r.version + ".apk";
+        r.apkUrl = APK_PREFIX + r.version + "/LumaOS-" + r.version + ".apk";
     }
 
     static boolean trustedDonate(String u) {

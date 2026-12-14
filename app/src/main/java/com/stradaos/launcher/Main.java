@@ -95,6 +95,10 @@ public class Main extends Activity {
     static final String[] SLOT_ICONS = {"radio", "bluetooth", "photo_camera", "folder", "settings"};
 
     private SharedPreferences prefs;
+    private LumaPerformance lumaPerformance;
+    private TextView[] lumaJourney;
+    private float lumaJourneyY, lumaJourneyH;
+    private boolean lumaDashboard;
     private final Handler h = new Handler();
     private final List<ResolveInfo> apps = new ArrayList<ResolveInfo>();
     private final HashMap<String, Bitmap> iconCache = new HashMap<String, Bitmap>();
@@ -206,9 +210,13 @@ public class Main extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().setBackgroundDrawable(new ColorDrawable(BG));
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+        if (!prefs.getBoolean("luma_initialized", false)) {
+            prefs.edit().putBoolean("luma_initialized", true).putString("dock_mode", "side").putString("rail_side", "left").putString("player_side", "right").putBoolean("show_car", false).putBoolean("oil_home", false).putBoolean("map_gauge", true).putString("map_gauge_corner", "br").putString("center_card", "map").apply();
+        }
+        lumaPerformance = new LumaPerformance(this);
         I18n.init(this, prefs);
         Mirage.init(this, prefs);
-        Trial.refresh(this, false);              // 2.51: interruptor de la prueba de temas (prueba.json)
+        // LumaOS does not contact the upstream advertising trial endpoint.
         if (Trial.theme(this) != null) h.postDelayed(trialTick, 15000);
         LiveMapView.headingUp = prefs.getBoolean("map_heading", false);
         LiveMapView.carLow = prefs.getInt("map_car_pos", 0) == 1;
@@ -515,8 +523,9 @@ public class Main extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (lumaPerformance != null) lumaPerformance.start();
         if (Trial.theme(this) != null) { h.removeCallbacks(trialTick); h.post(trialTick); }   // 2.51
-        trialPollNow();   // 2.51: volvió del navegador o del celular con la prueba pedida
+        // No upstream trial polling.
         resumed = true;
         front = true;
         if (videoCard != null) videoCard.onResume();
@@ -708,6 +717,7 @@ public class Main extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (lumaPerformance != null) lumaPerformance.stop();
         resumed = false;
         front = false;
         if (videoCard != null) videoCard.onPause();
@@ -1610,7 +1620,7 @@ public class Main extends Activity {
         int fs = prefs.getInt("font_size", 1);
         FONT = fs == 0 ? 0.9f : fs == 2 ? 1.12f : fs == 3 ? 1.25f : 1f;
         playerLeft = "left".equals(prefs.getString("player_side", "right"));
-        showCar = prefs.getBoolean("show_car", true);
+        showCar = false; // LumaOS original dashboard: functional journey information, never a car photograph.
         showMap = true;   // «ocultar el mapa» del PR #35 queda para más adelante
         if (Nav.active != null && !"internal".equals(prefs.getString("nav_app", null))) {
             Nav.stop(this);
@@ -1679,6 +1689,20 @@ public class Main extends Activity {
         }
         if (vertical) dh = boardH;
         if (premium) premiumMetrics(); else layoutColumns();
+        lumaDashboard = !premium && showMap && showPlayer;
+        lumaJourney = null;
+        if (lumaDashboard && !vertical) {
+            float full = mapH;
+            cardH = Math.max(220, full * 0.56f);
+            if (full - cardH < 96) cardH = full - 96;
+            lumaJourneyY = rowY + cardH + 10;
+            lumaJourneyH = Math.max(0, mapY + full - lumaJourneyY);
+        } else if (lumaDashboard && vertical && mapH > 180) {
+            mapH -= 64;
+            rowY -= 64;
+            lumaJourneyY = rowY + cardH + 8;
+            lumaJourneyH = 56;
+        } else if (vertical) lumaDashboard = false;
         getWindow().setBackgroundDrawable(new ColorDrawable(sim > 0 ? Color.BLACK : premium ? Prem.base(LIGHT) : BG));
         if (premium) {
             // fondo con el arco difuminado y el grano (pintado una vez, a media resolución)
@@ -1716,9 +1740,10 @@ public class Main extends Activity {
         if (premium) buildPremium();
         else {
             buildTop();
-            buildCarCard();
+            if (showCar) buildCarCard(); else { carCard = null; carGauge = null; }
             buildAaCard();
             buildAudioCard();
+            if (lumaDashboard) buildLumaJourney();
             if (!noDock) buildDock();
         }
         if (!showMap) updateNavHud();
@@ -4103,6 +4128,7 @@ public class Main extends Activity {
     }
 
     private void updateNavHud() {
+        updateLumaJourney();
         Nav.Route r = Nav.active;
         boolean mph = useMph();
         Nav.Step st = Nav.currentStep();
@@ -4174,6 +4200,47 @@ public class Main extends Activity {
         }
     }
 
+    private void buildLumaJourney() {
+        if (lumaJourneyH <= 0) return;
+        FrameLayout j = card(audX, lumaJourneyY, audW, lumaJourneyH, CARD);
+        lumaJourney = new TextView[3];
+        String[] labels = {"Remaining", "Distance", "Arrival"};
+        for (int i=0;i<3;i++) {
+            float x = vertical ? i * audW / 3 : 0;
+            float y = vertical ? 0 : i * lumaJourneyH / 3;
+            float w = vertical ? audW / 3 : audW;
+            float hh = vertical ? lumaJourneyH : lumaJourneyH / 3;
+            TextView label = tv(labels[i], 12, SOFT, false);
+            TextView value = tv("—", 20, RED, true);
+            value.setSingleLine(true);
+            if (vertical) {
+                label.setGravity(Gravity.CENTER); value.setGravity(Gravity.CENTER);
+                place(j,label,x,y+3,w,20); place(j,value,x,y+23,w,30);
+            } else {
+                label.setGravity(Gravity.CENTER_VERTICAL);
+                value.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                place(j,label,12,y,w*0.43f,hh);
+                place(j,value,w*0.43f,y,w*0.57f-12,hh);
+            }
+            lumaJourney[i]=value;
+        }
+        updateLumaJourney();
+    }
+
+    private void updateLumaJourney() {
+        if (lumaJourney == null) return;
+        boolean valid = Nav.active != null && !Nav.rerouting && !Nav.offlineOffRoute
+                && !Double.isNaN(Nav.remDurS) && !Double.isInfinite(Nav.remDurS)
+                && !Double.isNaN(Nav.remDistM) && !Double.isInfinite(Nav.remDistM)
+                && Nav.remDurS >= 0 && Nav.remDistM >= 0;
+        long minutes = valid ? (long)Math.ceil(Nav.remDurS / 60.0) : 0;
+        String remaining = minutes >= 60 ? (minutes / 60) + " h " + (minutes % 60) + " min" : minutes + " min";
+        String arrival = valid ? android.text.format.DateFormat.getTimeFormat(this).format(new Date(System.currentTimeMillis()+(long)(Nav.remDurS*1000))) : "—";
+        lumaJourney[0].setText(valid ? remaining : "—");
+        lumaJourney[1].setText(valid ? Nav.fmtStepDist(Nav.remDistM, useMph()) : "—");
+        lumaJourney[2].setText(arrival);
+    }
+
     private void buildAudioCard() {
         final FrameLayout card = card(audX, rowY, audW, cardH, CARD);
         // contenido centrado: la tarjeta es más ancha sin la del vehículo y más alta con la barra compacta
@@ -4187,7 +4254,7 @@ public class Main extends Activity {
         place(card, sourceTv, 70, 14, audW - 88, 18);   // ancho de sobra: en Android 11 «BLUETOOTH» salía cortado
         playerArt = new PlayerArt(this, s, asset("ic/music_note.png"));
         // Tarjeta alta (barra lateral): diseño vertical que llena el alto en vez de dejar espacio vacío (Andrés, Picanto)
-        tallPlayer = cardH - 380 >= 60 || shortVertical;   // vertical bajo: el mismo diseño, calculado con el alto real
+        tallPlayer = (lumaDashboard && !vertical) || cardH - 380 >= 60 || shortVertical;   // vertical bajo: el mismo diseño, calculado con el alto real
         final View prev, play, next;
         if (vertical && cardH < 240) {
             // Franja ancha (vertical sin la tarjeta del vehículo): carátula a la izquierda, canción al centro y
@@ -4220,7 +4287,7 @@ public class Main extends Activity {
             float ya = yt - 6 - 20;                     // artista
             float yti = ya - 28;                        // canción
             float area = yti - 10 - 38;
-            float A = Math.min(audW - 56, area);
+            float A = Math.max(1, Math.min(audW - 56, area));
             place(card, playerArt, (audW - A) / 2, 38 + (area - A) / 2, A, A);
             trackTv = tv("Nada sonando", 19, TEXT, true);
             trackTv.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -12209,7 +12276,7 @@ public class Main extends Activity {
     }
 
     private void applyAccent() {
-        RED = prefs.getInt("accent", 0xFFFE3211);
+        RED = prefs.getInt("accent", LumaTheme.colors(prefs.getInt("luma_make",0), prefs.getInt("luma_palette",0))[4]);
         Cobalto.acc = prefs.getBoolean("cobalto_accent", false) ? RED : 0;   // 2.50 (#130)
         int r = (RED >> 16) & 255, g = (RED >> 8) & 255, b = RED & 255;
         int br = (BG >> 16) & 255, bgc = (BG >> 8) & 255, bb = BG & 255, pct = LIGHT ? 16 : 18;
@@ -12256,31 +12323,21 @@ public class Main extends Activity {
     private android.app.Dialog wizardDlg;
 
     private void wizardWelcome() {
-        new TB(this, dlg())
-            .setTitle("Bienvenido a StradaOS")
-            .setMessage("Vamos a dejar el launcher a tu gusto: tu nombre, tu vehículo, el color y la foto. Toma menos de un minuto y lo puedes cambiar después en el engranaje ⚙.")
-            .setPositiveButton("Empezar", new DialogInterface.OnClickListener() {
-                public void onClick(DialogInterface d, int w) {
-                    ask("user_name", "¿Cómo te llamas?", "", new Runnable() { public void run() {
-                    ask("car_name", "Nombre del vehículo (ej.: Mazda 2, Spark GT)", "Mi vehículo", new Runnable() { public void run() {
-                    ask("car_tag", "Etiqueta corta (versión o placa). Déjalo vacío si no quieres", "", new Runnable() { public void run() {
-                    chooseAccent(new Runnable() { public void run() {
-                    chooseFontSize(new Runnable() { public void run() {
-                        prefs.edit().putBoolean("setup_done", true).apply();
+        new AlertDialog.Builder(this).setTitle("Welcome to LumaOS")
+            .setMessage("Choose your car manufacturer for the default visual identity. You can change the palette and performance profile in Appearance. Set LumaOS as HOME only after testing while parked.")
+            .setSingleChoiceItems(LumaTheme.MAKES, Math.max(0,Math.min(LumaTheme.MAKES.length-1,prefs.getInt("luma_make",0))), new DialogInterface.OnClickListener(){
+                public void onClick(DialogInterface d,int which){
+                    prefs.edit().putInt("luma_make",which).putInt("luma_palette",0).remove("accent").apply();
+                    applyThemeNow(); applyAccent(); rebuild();
+                    d.dismiss();
+                    chooseFontSize(new Runnable(){public void run(){
+                        prefs.edit().putBoolean("setup_done",true).apply();
                         rebuild();
-                        reviewShortcuts(new Runnable() { public void run() {
-                            if (!askDefaultHome(new Runnable() { public void run() { pickPhoto(); } })) pickPhoto();
-                        } });
-                    }});
-                    }});
-                    }});
-                    }});
+                        reviewShortcuts(new Runnable(){public void run(){ askDefaultHome(null); }});
                     }});
                 }
             })
-            .setNegativeButton("Después", new DialogInterface.OnClickListener() {
-                public void onClick(DialogInterface d, int w) { prefs.edit().putBoolean("setup_done", true).apply(); }
-            })
+            .setNegativeButton("Later",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){prefs.edit().putBoolean("setup_done",true).apply();}})
             .show();
     }
 
@@ -12730,8 +12787,9 @@ public class Main extends Activity {
             BG = 0xFFE9ECF1; CARD = 0xFFFFFFFF; INNER = 0xFFF1F3F7; BTN = 0xFFE2E6EC; DOCK = 0xFFDDE1E8;
             TEXT = 0xFF14161B; MUTED = 0xFF6B7280; SOFT = 0xFF3A404C; CIRCLE = 0xFFFFFFFF; ICON = 0xFF2B303A;
         } else {
-            BG = 0xFF15171C; CARD = 0xFF1E2128; INNER = 0xFF262A33; BTN = 0xFF2A2E37; DOCK = 0xFF0D0E11;
-            TEXT = 0xFFF2F3F5; MUTED = 0xFF8B9099; SOFT = 0xFFC5C8CE; CIRCLE = 0xFF23262E; ICON = 0xFFFFFFFF;
+            int[] c = LumaTheme.colors(prefs.getInt("luma_make",0), prefs.getInt("luma_palette",0));
+            BG = c[0]; CARD = c[1]; INNER = c[2]; BTN = c[2]; DOCK = c[1];
+            TEXT = c[5]; MUTED = 0xFFADB7BF; SOFT = 0xFFC1CAD2; CIRCLE = c[2]; ICON = c[5];
         }
     }
 
@@ -13950,6 +14008,21 @@ public class Main extends Activity {
     }
 
     private void catLook(LinearLayout body) {
+        LinearLayout luma = section(body, "LumaOS identity");
+        choice(luma,"Manufacturer","Automatically selects an unofficial manufacturer-inspired palette",LumaTheme.MAKES, Math.max(0,Math.min(LumaTheme.MAKES.length-1,prefs.getInt("luma_make",0))),new IntCb(){public void on(int i){
+            prefs.edit().putInt("luma_make",i).putInt("luma_palette",0).remove("accent").apply();
+            applyThemeNow(); applyAccent(); rebuild();
+        }});
+        choice(luma,"Colour palette","Independent of manufacturer",LumaTheme.NAMES,Math.max(0,Math.min(LumaTheme.NAMES.length-1,prefs.getInt("luma_palette",0))),new IntCb(){public void on(int i){
+            prefs.edit().putInt("luma_palette",i).remove("accent").apply();
+            applyThemeNow(); applyAccent(); rebuild();
+        }});
+        choice(luma,"Performance","Adaptive refresh request; Android and thermal limits take precedence",LumaPerformance.NAMES,Math.max(0,Math.min(4,prefs.getInt("luma_perf",0))),new IntCb(){public void on(int i){
+            prefs.edit().putInt("luma_perf",i).apply();
+            if(lumaPerformance!=null)lumaPerformance.apply();
+            showSettings(settingsCat);
+        }});
+        row(luma,"Check for LumaOS updates","Signed GitHub releases",Updates.currentVersion(this),new Runnable(){public void run(){checkUpdates(true);}});
         LinearLayout c = section(body, "Tema");
         String t = prefs.getString("theme", "dark");
         final String[] themes = {"dark", "light", "auto", "system"};
@@ -15907,7 +15980,7 @@ public class Main extends Activity {
         // con el aviso contra estafas las notas quedan un poco más bajas, para que la ventana quepa en 600 px
         box.addView(sc, new LinearLayout.LayoutParams(-1, (int) ((Updates.scamNotice(r.notes) ? 150 : 200) * s)));
         AlertDialog.Builder b = new TB(this, dlg())
-            .setTitle("Nueva versión de StradaOS")
+            .setTitle("Nueva versión de LumaOS")
             .setView(box);
         if (Updates.fromFdroid(this) && !prefs.getBoolean("auto_update", false)) {
             // instalada desde una tienda: se actualiza por ahí; GitHub queda como opción explícita
@@ -15969,7 +16042,7 @@ public class Main extends Activity {
     /** Descarga el APK y abre el instalador; si esta pantalla no puede conectarse, muestra el código QR. */
     private void downloadUpdate(final Updates.Release r) {
         if (Canal.PLAY || !unknownSourcesOk()) return;   // en Play actualiza la tienda
-        final ProgressDialogLite pd = new ProgressDialogLite("Descargando StradaOS " + r.version + "…");
+        final ProgressDialogLite pd = new ProgressDialogLite("Descargando LumaOS " + r.version + "…");
         new Thread(new Runnable() { public void run() {
             File out = null;
             try {
@@ -15978,12 +16051,14 @@ public class Main extends Activity {
                 File dir = getExternalFilesDir(null);
                 if (dir == null) dir = getFilesDir();
                 dir.mkdirs();
-                out = new File(dir, "StradaOS-" + r.version + ".apk");
+                out = new File(dir, "LumaOS-" + r.version + ".apk");
                 java.io.FileOutputStream os = new java.io.FileOutputStream(out);
                 os.write(data);
                 os.close();
                 out.setReadable(true, false);
-                if (!verifyApk(out)) {
+                android.content.pm.PackageInfo candidate = getPackageManager().getPackageArchiveInfo(out.getAbsolutePath(), 0);
+                android.content.pm.PackageInfo installed = getPackageManager().getPackageInfo(getPackageName(), 0);
+                if (candidate == null || candidate.getLongVersionCode() <= installed.getLongVersionCode() || !verifyApk(out)) {
                     Guard.log("Actualización rechazada: el APK descargado no es StradaOS firmado con la misma llave.");
                     out.delete();
                     out = null;
@@ -15992,7 +16067,7 @@ public class Main extends Activity {
             final File f = out;
             runOnUiThread(new Runnable() { public void run() {
                 pd.dismiss();
-                if (f != null) installFile(f, "StradaOS " + r.version);
+                if (f != null) installFile(f, "LumaOS " + r.version);
                 else linkDialog("Descárgala desde tu celular", "Esta pantalla no pudo descargar el archivo. Escanea el código, descarga el APK y pásalo por USB.", r.pageUrl);
             }});
         }}).start();
@@ -16696,9 +16771,9 @@ public class Main extends Activity {
             PackageManager pm = getPackageManager();
             android.content.pm.PackageInfo a = pm.getPackageArchiveInfo(f.getAbsolutePath(), PackageManager.GET_SIGNATURES);
             if (a == null || !getPackageName().equals(a.packageName)) return false;
-            if (a.signatures == null || a.signatures.length == 0) return true;
+            if (a.signatures == null || a.signatures.length == 0) return false;
             android.content.pm.PackageInfo me = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
-            if (me.signatures == null || me.signatures.length == 0) return true;
+            if (me.signatures == null || me.signatures.length == 0) return false;
             java.util.HashSet<String> mine = new java.util.HashSet<String>();
             for (android.content.pm.Signature sg : me.signatures) mine.add(sg.toCharsString());
             java.util.HashSet<String> theirs = new java.util.HashSet<String>();

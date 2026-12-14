@@ -34,7 +34,7 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false"/>
     <application android:label="${appLabel}" android:icon="@drawable/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
-        android:hardwareAccelerated="true" android:largeHeap="true"
+        android:hardwareAccelerated="true" android:largeHeap="false"
         android:usesCleartextTraffic="true">
         <activity android:name="com.stradaos.launcher.Main" android:label="${appLabel}"
             android:launchMode="singleTask" android:stateNotNeeded="true" android:clearTaskOnLaunch="true"
@@ -52,7 +52,7 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="stradaos" android:host="probar"/>
+                <data android:scheme="lumaos" android:host="probar"/>
             </intent-filter>
         </activity>
         <activity android:name="com.stradaos.launcher.FakeHome" android:enabled="false" android:exported="true"
@@ -88,7 +88,7 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service"/>
         </service>
-        <service android:name="com.stradaos.launcher.MediaListener" android:label="StradaOS · música"
+        <service android:name="com.stradaos.launcher.MediaListener" android:label="LumaOS · Music"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService"/>

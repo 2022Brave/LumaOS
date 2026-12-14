@@ -4,10 +4,10 @@ plugins {
 
 // Firma de release: se toma de variables de entorno (GitHub Actions). Sin ellas, el APK de release
 // queda sin firmar (así lo necesita F-Droid, que firma con su propia clave).
-def ksPath = System.getenv('STRADAOS_KEYSTORE')
+def ksPath = System.getenv('LUMAOS_KEYSTORE')
 
 // Versión de Google Play: se compila SOLO con -Pplay (play.yml: bundleRelease -Pplay para Play, assembleDebug -Pplay para la
-// «StradaOS Play Prueba»). Sin -Pplay todo queda exactamente como antes: GitHub, F-Droid y todos los workflows no cambian.
+// «LumaOS Play Test»). Sin -Pplay todo queda exactamente como antes: GitHub, F-Droid y todos los workflows no cambian.
 // Play pide targetSdk 36 y la librería de cobro de Google (minSdk 23); las pantallas Android 4.x siguen con la versión de GitHub.
 def play = project.hasProperty('play')
 
@@ -15,7 +15,7 @@ def play = project.hasProperty('play')
 // cuenta que hace worker.yml para el servicio de Cloudflare), así no se escribe en ningún archivo del repositorio.
 // Sin la contraseña (F-Droid, una compilación local o la regresión) queda vacía y la app no ofrece la prueba.
 def trialKey = ''
-def trialPw = System.getenv('STRADAOS_KEY_PASSWORD')
+def trialPw = null // Never derive upstream trial credentials from LumaOS signing
 if (trialPw) {
     def mac = javax.crypto.Mac.getInstance('HmacSHA256')
     mac.init(new javax.crypto.spec.SecretKeySpec(trialPw.getBytes('UTF-8'), 'HmacSHA256'))
@@ -32,23 +32,23 @@ android {
     compileSdk play ? 36 : 35
 
     defaultConfig {
-        applicationId 'com.stradaos.launcher'
+        applicationId 'com.lumaos.launcher'
         // Android 4.1+: el objetivo del proyecto es revivir pantallas de carro antiguas.
-        minSdk play ? 23 : 16
+        minSdk 30
         // 28 a propósito: mantiene el comportamiento probado en pantallas viejas y nuevas (Play exige 36).
         targetSdk play ? 36 : 28
-        versionCode 89
-        versionName '2.51.0'
-        manifestPlaceholders = [appLabel: 'StradaOS']
+        versionCode 1
+        versionName '1.0.0'
+        manifestPlaceholders = [appLabel: 'LumaOS']
     }
 
     signingConfigs {
         if (ksPath) {
             release {
                 storeFile file(ksPath)
-                storePassword System.getenv('STRADAOS_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('STRADAOS_KEY_ALIAS')
-                keyPassword System.getenv('STRADAOS_KEY_PASSWORD')
+                storePassword System.getenv('LUMAOS_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('LUMAOS_KEY_ALIAS')
+                keyPassword System.getenv('LUMAOS_KEY_PASSWORD')
                 enableV1Signing true   // Android 4.x solo entiende la firma v1
                 enableV2Signing true
             }
@@ -65,7 +65,7 @@ android {
         debug {
             applicationIdSuffix '.debug'
             versionNameSuffix '-prueba'
-            manifestPlaceholders = [appLabel: play ? 'StradaOS Play Prueba' : 'StradaOS Prueba']
+            manifestPlaceholders = [appLabel: play ? 'LumaOS Play Test' : 'LumaOS Test']
             if (ksPath) signingConfig signingConfigs.release
         }
     }
@@ -99,7 +99,7 @@ android {
 
     applicationVariants.configureEach { variant ->
         variant.outputs.configureEach {
-            outputFileName = play ? "StradaOS-Play-${variant.versionName}.apk" : "StradaOS-${variant.versionName}.apk"
+            outputFileName = play ? "LumaOS-Play-${variant.versionName}.apk" : "LumaOS-${variant.versionName}.apk"
         }
     }
 }
