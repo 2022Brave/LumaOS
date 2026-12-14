@@ -1,14 +1,13 @@
 name: LumaOS Android build and signed OTA
-
 on:
   push:
-    branches: [feature/lumaos-foundation, main]
+    branches: [main, 'feature/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish a signed OTA release (main only)
+        description: Publish verified APK to GitHub Releases (unchecked = signing verification only)
         type: boolean
         default: false
 
@@ -22,6 +21,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -33,9 +34,9 @@ jobs:
           name: LumaOS-test-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-  publish:
+  signed-release:
     needs: verify
-    if: github.repository == '2022Brave/LumaOS' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    if: github.repository == '2022Brave/LumaOS' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -45,16 +46,19 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build and verify independently signed release
+      - name: Build signed release and verify package, version and pinned certificate
         env:
           LUMAOS_KEYSTORE_BASE64: ${{ secrets.LUMAOS_KEYSTORE_BASE64 }}
           LUMAOS_KEYSTORE_PASSWORD: ${{ secrets.LUMAOS_KEYSTORE_PASSWORD }}
           LUMAOS_KEY_ALIAS: ${{ secrets.LUMAOS_KEY_ALIAS }}
           LUMAOS_KEY_PASSWORD: ${{ secrets.LUMAOS_KEY_PASSWORD }}
+          LUMAOS_SIGNER_SHA256: ${{ vars.LUMAOS_SIGNER_SHA256 }}
         shell: bash
         run: |
           set -euo pipefail
@@ -62,23 +66,63 @@ jobs:
           : "${LUMAOS_KEYSTORE_PASSWORD:?Missing keystore password}"
           : "${LUMAOS_KEY_ALIAS:?Missing key alias}"
           : "${LUMAOS_KEY_PASSWORD:?Missing key password}"
+          : "${LUMAOS_SIGNER_SHA256:?Missing pinned public certificate SHA-256 variable}"
+          PIN=$(printf '%s' "$LUMAOS_SIGNER_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          [[ "$PIN" =~ ^[a-f0-9]{64}$ ]]
           umask 077
           export LUMAOS_KEYSTORE="$RUNNER_TEMP/lumaos-release.jks"
           trap 'rm -f "$LUMAOS_KEYSTORE"' EXIT
           printf '%s' "$LUMAOS_KEYSTORE_BASE64" | base64 -d > "$LUMAOS_KEYSTORE"
+          unset LUMAOS_KEYSTORE_BASE64
           bash gradlew --no-daemon :app:assembleRelease
           VERSION=$(sed -n "s/^[[:space:]]*versionName '\\([0-9.]*\\)'[[:space:]]*$/\\1/p" app/build.gradle)
-          [[ "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]
+          CODE=$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\)[[:space:]]*$/\1/p' app/build.gradle)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$CODE" =~ ^[1-9][0-9]*$ ]]
           APK="app/build/outputs/apk/release/LumaOS-$VERSION.apk"
           test -s "$APK"
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "APK=$APK" >> "$GITHUB_ENV"
-      - name: Publish verified APK
+          TOOLS=$(dirname "$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)")
+          CERT=$("$TOOLS/apksigner" verify --verbose --print-certs "$APK")
+          printf '%s\n' "$CERT"
+          ACTUAL=$(printf '%s\n' "$CERT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
+          [[ "$ACTUAL" == "$PIN" ]] || { echo "::error::APK signer does not match pinned LumaOS certificate"; exit 1; }
+          BADGING=$("$TOOLS/aapt" dump badging "$APK")
+          HEADER=$(printf '%s\n' "$BADGING" | sed -n '1p')
+          [[ "$HEADER" == *"name='com.lumaos.launcher'"* && "$HEADER" == *"versionCode='$CODE'"* && "$HEADER" == *"versionName='$VERSION'"* ]]
+          printf 'VERSION=%s\nCODE=%s\nAPK=%s\n' "$VERSION" "$CODE" "$APK" >> "$GITHUB_ENV"
+          sha256sum "$APK" > "$APK.sha256"
+          echo "Verified LumaOS $VERSION (versionCode $CODE), signer $ACTUAL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve signed verification artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LumaOS-signed-verification
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish verified APK only when explicitly requested
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "LumaOS $VERSION" --generate-notes
+          # Never replace an existing tag/release or overwrite an OTA artifact.
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::Version already exists; increment versionName and versionCode"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "::error::Tag already exists; do not reuse release versions"
+            exit 1
+          fi
+          # Prevent versionCode rollback or repeated release codes. All LumaOS releases carry this marker.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .body // ""' > "$RUNNER_TEMP/lumaos-release-bodies"
+          MAX=$(sed -n 's/^LumaOS versionCode: \([0-9]*\)$/\1/p' "$RUNNER_TEMP/lumaos-release-bodies" | sort -n | tail -1)
+          if [[ -n "$MAX" && "$CODE" -le "$MAX" ]]; then
+            echo "::error::versionCode must increase"; exit 1
+          fi
+          printf 'LumaOS versionCode: %s\n\nIndependent signed OTA release.\n\nCommit: %s\n' "$CODE" "$GITHUB_SHA" > "$RUNNER_TEMP/lumaos-release-notes"
+          gh release create "v$VERSION" "$APK" "$APK.sha256" --target "$GITHUB_SHA" --title "LumaOS $VERSION" --notes-file "$RUNNER_TEMP/lumaos-release-notes" --draft
+          gh release edit "v$VERSION" --draft=false --latest
