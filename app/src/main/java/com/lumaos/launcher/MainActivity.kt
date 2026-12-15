@@ -73,9 +73,12 @@ class MainActivity:ComponentActivity(){
     val legacy=remember{context.getSharedPreferences("launcher",0)}
     val cockpitStore=remember{CockpitPreferences(context)}
     val launcherCatalog=remember{LauncherCatalog(context)}
+    val automotive=remember{AutomotiveMonitor(context)}
+    val automotiveStatus by automotive.state.collectAsStateWithLifecycle()
     var performanceMode by remember{mutableStateOf(PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:PerformanceMode.ADAPTIVE)}
     var device by remember{mutableStateOf(performance.snapshot())}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){automotive.start();try{while(true){automotive.refresh();delay(10000)}}finally{automotive.stop()}}}
     LaunchedEffect(lifecycle){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             try{while(true){device=performance.snapshot();delay(3000)}}finally{performance.restore()}
@@ -135,6 +138,10 @@ class MainActivity:ComponentActivity(){
     CompositionLocalProvider(LocalMotionBudget provides motionBudget){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
+    SideEffect{
+        val controller=androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)
+        controller.isAppearanceLightStatusBars=!dark;controller.isAppearanceLightNavigationBars=!dark
+    }
     LumaTheme(palette,dark){
         Scaffold(snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(12.dp)){
@@ -162,7 +169,7 @@ class MainActivity:ComponentActivity(){
                                 )
                             }
                             "Apps"->AppDrawer(launcherCatalog,canEdit)
-                            "Control"->ControlCentre(activity,valid,canEdit)
+                            "Control"->ControlCentre(activity,valid,canEdit,automotiveStatus,launcherCatalog)
                             "Music"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit)
                                 MusicPanel(media,cockpit.music,motionBudget.continuous,false,allowNotifications,Modifier.weight(1f).fillMaxWidth())
@@ -213,6 +220,7 @@ class MainActivity:ComponentActivity(){
                                 item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}
                                 item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
                                 item{BenchmarkPanel(activity,canEdit)}
+                                item{EnergyPanel(canEdit)}
                                 item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
                                 item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
                                 item{OutlinedButton(onClick={confirmParked=true},enabled=canEdit){Text("Customize cockpit and music")}}

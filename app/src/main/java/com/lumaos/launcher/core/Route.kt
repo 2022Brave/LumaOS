@@ -43,6 +43,9 @@ class RouteTracker(private val route:DrivingRoute){
     private var arrivalCount=0
     private var done=false
     private var progress=Progress()
+    private val stepStarts=route.steps.map{route.cumulative[it.pointIndex]}
+    private val suffixSeconds=DoubleArray(route.steps.size+1).also{a->for(i in route.steps.lastIndex downTo 0){val end=stepStarts.getOrNull(i+1)?:route.lengthM;a[i]=a[i+1]+if(end>stepStarts[i])route.steps[i].seconds else 0.0}}
+    private fun upperBound(value:Double):Int{var lo=0;var hi=stepStarts.size;while(lo<hi){val mid=(lo+hi)/2;if(stepStarts[mid]<=value)lo=mid+1 else hi=mid};return lo}
     private fun nearest(fix:Fix, maxForward:Double):Match?{
         var best:Match?=null
         var score=Double.MAX_VALUE
@@ -98,13 +101,13 @@ class RouteTracker(private val route:DrivingRoute){
         val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
         if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}
         done=arrivalCount>=3&&arrivalSince!=null&&t-arrivalSince!!>=3000
-        val nextIndex=route.steps.indexOfFirst{route.cumulative[it.pointIndex]>along+8}.takeIf{it>=0}
+        val nextIndex=upperBound(along+8).takeIf{it<route.steps.size}
         val next=nextIndex?.let{route.steps[it]}
-        val remainingSeconds=route.steps.mapIndexed{i,step->
-            val start=route.cumulative[step.pointIndex]
-            val end=route.steps.getOrNull(i+1)?.let{route.cumulative[it.pointIndex]}?:route.lengthM
-            if(end<=start||along>=end)0.0 else step.seconds*((end-max(along,start))/(end-start)).coerceIn(0.0,1.0)
-        }.sum()
+        val active=(upperBound(along)-1).coerceAtLeast(0)
+        val start=stepStarts[active]
+        val end=stepStarts.getOrNull(active+1)?:route.lengthM
+        val partial=if(end>start)route.steps[active].seconds*((end-max(along,start))/(end-start)).coerceIn(0.0,1.0)else 0.0
+        val remainingSeconds=partial+suffixSeconds[active+1]
         progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
             if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
             if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,

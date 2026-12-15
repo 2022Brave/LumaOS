@@ -50,6 +50,7 @@ private fun pointJson(point:Coordinates?):String{
 @Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val latestPin by rememberUpdatedState(onPin)
+    val motion=LocalMotionBudget.current
     val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
@@ -100,7 +101,8 @@ private fun pointJson(point:Coordinates?):String{
                 val target=LatLng(fix.point.lat,fix.point.lon)
                 val zoom=map?.cameraPosition?.zoom?:0.0
                 val bearing=if(headingUp)fix.bearing?.takeIf{(fix.speedKmh?:0f)>=15f}?.toDouble()?:map?.cameraPosition?.bearing?:0.0 else 0.0
-                map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(target).zoom(if(zoom<8)15.5 else zoom).bearing(bearing).build()),500)
+                val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(target).zoom(if(zoom<8)15.5 else zoom).bearing(bearing).build())
+                if(motion.level==0)map?.moveCamera(update)else map?.animateCamera(update,if(motion.level==1)250 else 500)
             }
         }
     }

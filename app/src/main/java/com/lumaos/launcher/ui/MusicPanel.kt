@@ -37,8 +37,11 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
     val paletteColor by animateColorAsState(artColor?:baseScheme.primary,animationSpec=motionSpec(),label="Artwork accent")
     val scheme=baseScheme.copy(primary=paletteColor,onPrimary=Color.Black,primaryContainer=paletteColor.copy(alpha=1f).let{androidx.compose.ui.graphics.lerp(Color.Black,it,0.24f)},onPrimaryContainer=Color.White)
+    val motion=LocalMotionBudget.current
     MaterialTheme(colorScheme=scheme){
     var message by remember{mutableStateOf<String?>(null)}
+    var showControls by remember(style,compact){mutableStateOf(true)}
+    LaunchedEffect(style,compact,media.playing,media.title,motion.level){showControls=true;if(style==MusicStyle.IMMERSIVE&&!compact&&media.playing&&motion.level>=2){delay(5000);showControls=false}}
     LaunchedEffect(message){if(message!=null){delay(2500);message=null}}
     val active=media.packageName!=null
     val immersive=style==MusicStyle.IMMERSIVE
@@ -68,7 +71,9 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                     message?.let{Text(it,style=MaterialTheme.typography.labelSmall)}
                 }
                 val showArt=style!=MusicStyle.MINIMAL&&!immersive
-                if(!compact&&maxWidth>=440.dp&&showArt){
+                if(immersive&&!compact&&!showControls){
+                    TextButton(onClick={showControls=true},modifier=Modifier.align(Alignment.BottomCenter).padding(16.dp)){Text("Show controls",color=Color.White)}
+                }else if(!compact&&maxWidth>=440.dp&&showArt){
                     Row(Modifier.fillMaxSize().padding(18.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically){
                         AlbumArtwork(media,style,richMotion,Modifier.weight(0.46f).aspectRatio(1f))
                         Column(Modifier.weight(0.54f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.Center){controls()}

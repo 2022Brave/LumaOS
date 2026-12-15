@@ -107,7 +107,7 @@ class OtaUpdater(context:Context){
         require(code>ownCode&&size in 1L..UpdatePolicy.MAX_APK_BYTES&&expected.matches(Regex("[0-9a-f]{64}")))
         require(pollInternal().phase=="downloaded")
         directory.mkdirs();verified.delete()
-        val temp=File(directory,"checking.tmp");temp.delete()
+        val temp=File(directory,"checking.apk");temp.delete()
         try{
             val md=MessageDigest.getInstance("SHA-256");var count=0L
             val uri=requireNotNull(dm?.getUriForDownloadedFile(id))
@@ -138,6 +138,6 @@ class OtaUpdater(context:Context){
     suspend fun cancel()=withContext(Dispatchers.IO){clearInternal()}
     private fun clearInternal(){
         val id=prefs.getLong("id",-1);if(id>=0)dm?.remove(id)
-        verified.delete();File(directory,"checking.tmp").delete();prefs.edit().clear().commit();available=null
+        verified.delete();File(directory,"checking.apk").delete();prefs.edit().clear().commit();available=null
     }
 }

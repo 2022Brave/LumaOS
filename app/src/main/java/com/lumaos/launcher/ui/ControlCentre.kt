@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun ControlCentre(activity:Activity,fix:Fix?,canEdit:Boolean,modifier:Modifier=Modifier){
+@Composable fun ControlCentre(activity:Activity,fix:Fix?,canEdit:Boolean,automotive:AutomotiveStatus,catalog:com.lumaos.launcher.data.LauncherCatalog,modifier:Modifier=Modifier){
     val controls=remember(activity){VehicleCapabilities(activity)}
     var state by remember{mutableStateOf(controls.snapshot())}
     var volume by remember{mutableFloatStateOf(controls.volume().toFloat())}
@@ -55,7 +55,7 @@ import java.util.Locale
                     OutlinedButton(onClick={if(!controls.open(Settings.ACTION_BLUETOOTH_SETTINGS))message="Bluetooth settings unavailable."},enabled=canEdit){Text("Bluetooth settings")}
                     OutlinedButton(onClick={if(!controls.open(Settings.ACTION_WIFI_SETTINGS))message="Wi-Fi settings unavailable."},enabled=canEdit){Text("Wi-Fi settings")}
                 }
-                Text("Android manages pairing, reconnection and USB permissions. Available outputs do not identify the active audio route.",style=MaterialTheme.typography.bodySmall)
+                Text("System manages pairing and reconnect. LumaOS refreshes media sessions on Bluetooth/USB changes while visible. Available outputs do not identify active audio route.",style=MaterialTheme.typography.bodySmall)
             }
         }
         Card(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.extraLarge){
@@ -66,9 +66,12 @@ import java.util.Locale
                 Text("Device battery: "+(state.batteryPercent?.let{"$it%"}?:"Unavailable"))
                 Text("Device battery voltage: "+(state.batteryVolts?.let{String.format(Locale.getDefault(),"%.2f V",it)}?:"Unavailable"))
                 Text("Device battery temperature: "+(state.batteryTempC?.let{String.format(Locale.getDefault(),"%.1f °C",it)}?:"Unavailable"))
-                Text("Vehicle 12 V battery, outside temperature and CANbus: no verified adapter.",style=MaterialTheme.typography.bodySmall)
+                Text("Device ambient sensor: "+(automotive.ambientC?.let{String.format(Locale.getDefault(),"%.1f °C",it)}?:if(automotive.ambientSensor)"Waiting for sensor" else "Not exposed"))
+                Text("Platform: "+if(automotive.automotiveOs)"Android Automotive OS reported" else "Standard Android")
+                Text("Vehicle 12 V battery, exterior temperature and CANbus: no verified adapter.",style=MaterialTheme.typography.bodySmall)
             }
         }
+        FactoryPanel(catalog,canEdit)
         message?.let{Text(it,color=MaterialTheme.colorScheme.error)}
     }
 }
