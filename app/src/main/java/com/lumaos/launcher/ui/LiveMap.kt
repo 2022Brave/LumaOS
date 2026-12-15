@@ -84,6 +84,10 @@ private fun pointJson(point:Coordinates?):String{
     val cameraTracking=remember{MapTracking()}
     var firstCamera by remember{mutableStateOf(true)}
     val line=remember(route){routeJson(route)}
+    val density=context.resources.displayMetrics.density
+    val richMarker=motion.level>=2||perspective
+    val marker=remember(density,routeColor,perspective,richMarker){if(richMarker)vehicleMeshSprite(density,routeColor,perspective) else vehicleSprite(density,routeColor)}
+    val latestMarker by rememberUpdatedState(marker)
     DisposableEffect(view,owner){
         var started=false;var resumed=false
         fun start(){if(!started){view.onStart();started=true}}
@@ -126,8 +130,8 @@ private fun pointJson(point:Coordinates?):String{
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
                         style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor(routeColor),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
                         style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
-                        style.addImage("luma-vehicle",vehicleSprite(context.resources.displayMetrics.density,routeColor))
-                        style.addLayer(SymbolLayer("luma-heading-arrow","luma-heading").withProperties(iconImage("luma-vehicle"),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconAllowOverlap(true),iconIgnorePlacement(true)))
+                        style.addImage("luma-vehicle",latestMarker)
+                        style.addLayer(SymbolLayer("luma-heading-arrow","luma-heading").withProperties(iconImage("luma-vehicle"),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
                         ready=true
                     }
                 }
@@ -135,7 +139,7 @@ private fun pointJson(point:Coordinates?):String{
         }
         onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
     }
-    LaunchedEffect(ready,routeColor){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.addImage("luma-vehicle",vehicleSprite(context.resources.displayMetrics.density,routeColor))}}
+    LaunchedEffect(ready,routeColor,marker){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.addImage("luma-vehicle",marker)}}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
     LaunchedEffect(ready,fix){
         if(ready){

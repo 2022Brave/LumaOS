@@ -134,7 +134,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val shape=if(vinyl)CircleShape else RoundedCornerShape(if(style==MusicStyle.BENTO)16.dp else 28.dp)
     Box(modifier.clip(shape).background(surface),contentAlignment=Alignment.Center){
         val image=media.artwork
-        ArtworkTransition(image,Modifier.fillMaxSize().rotate(if(vinyl)spin.value else 0f).clip(shape),"Album artwork")
+        ArtworkTransition(image,Modifier.fillMaxSize().rotate(if(vinyl)spin.value else 0f).clip(shape).then(if(vinyl)Modifier else Modifier.artworkRefraction()),"Album artwork")
         if(vinyl){
             Canvas(Modifier.fillMaxSize()){
                 repeat(6){i->drawCircle(primary.copy(alpha=0.28f),radius=size.minDimension*(0.48f-i*0.055f),style=Stroke(width=1.dp.toPx()))}
