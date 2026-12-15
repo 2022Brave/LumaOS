@@ -73,18 +73,35 @@ jobs:
           sudo chmod a+rw /dev/kvm
           IMAGE="system-images;android-$TEST_API;google_apis;x86_64"
           sdkmanager --install "$IMAGE"
-          printf 'no\n' | avdmanager create avd --force --name luma-ci --package "$IMAGE" --device pixel_2
+          # Use the same explicit Android configuration root for avdmanager and emulator.
+          # Avoid runner-specific HOME/ANDROID_SDK_HOME differences.
+          unset ANDROID_SDK_HOME
+          export ANDROID_USER_HOME="$RUNNER_TEMP/luma-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_NAME=luma-ci
+          AVD_PATH="$ANDROID_AVD_HOME/$AVD_NAME.avd"
+          AVD_MANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
+          printf 'no\n' | "$AVD_MANAGER" create avd --force --name "$AVD_NAME" --package "$IMAGE" --abi x86_64 --path "$AVD_PATH" 2>&1 | tee "$RUNNER_TEMP/luma-avd-create.log"
+          # Verify actual files rather than trusting avdmanager's exit status.
+          ls -la "$ANDROID_AVD_HOME"
+          "$AVD_MANAGER" list avd | tee -a "$RUNNER_TEMP/luma-avd-create.log"
+          test -s "$AVD_PATH/config.ini" || { echo "::error::AVD hardware configuration not created"; exit 1; }
+          test -s "$ANDROID_AVD_HOME/$AVD_NAME.ini" || { echo "::error::AVD discovery metadata not created"; exit 1; }
+          grep -Fx "path=$AVD_PATH" "$ANDROID_AVD_HOME/$AVD_NAME.ini"
           EMULATOR="$SDK/emulator/emulator"
           # QEMU depends on private libraries shipped in emulator/lib64 and Qt.
           # Raw ldd without the launcher environment is not a valid readiness gate.
           # Use the official launcher itself for the mandatory executable checks.
           "$EMULATOR" -version 2>&1 | tee "$RUNNER_TEMP/luma-emulator-preflight.log"
           "$EMULATOR" -list-avds | tee -a "$RUNNER_TEMP/luma-emulator-preflight.log"
+          grep -Fx "$AVD_NAME" "$RUNNER_TEMP/luma-emulator-preflight.log" || { echo "::error::Emulator cannot discover verified AVD"; exit 1; }
           "$EMULATOR" -accel-check 2>&1 | tee -a "$RUNNER_TEMP/luma-emulator-preflight.log"
           adb start-server
           export ANDROID_SERIAL=emulator-5554
           LOG="$RUNNER_TEMP/luma-emulator.log"
-          "$EMULATOR" -avd luma-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -camera-front none -camera-back none -memory 2048 -cores 2 > "$LOG" 2>&1 &
+          "$EMULATOR" -avd "$AVD_NAME" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -camera-front none -camera-back none -memory 2048 -cores 2 > "$LOG" 2>&1 &
           EMU_PID=$!
           cleanup(){
             rc=$?
@@ -130,6 +147,7 @@ jobs:
             ${{ runner.temp }}/luma-emulator.log
             ${{ runner.temp }}/luma-logcat.txt
             ${{ runner.temp }}/luma-emulator-preflight.log
+            ${{ runner.temp }}/luma-avd-create.log
           if-no-files-found: warn
   signed-release:
     needs: [verify, android-runtime]
