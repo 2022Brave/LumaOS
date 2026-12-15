@@ -20,7 +20,14 @@ val palettes=listOf(
     Palette("Neon Requiem",0xff21091d,0xff50113e,0xff8d1e68,0xfff18bcb,0xfffbe0f1),
     Palette("Chrome Storm",0xff101316,0xff282d32,0xff505961,0xffc1cad2,0xfff1f4f6),
     Palette("Crimson Eclipse",0xff1c080d,0xff400d18,0xff70152b,0xffd9687d,0xfff2c5cd),
-    Palette("Abyssal Teal",0xff061b20,0xff0a3540,0xff116071,0xff65c6ce,0xffd5f4f2)
+    Palette("Abyssal Teal",0xff061b20,0xff0a3540,0xff116071,0xff65c6ce,0xffd5f4f2),
+    Palette("Glacier Blue",0xff0a1f44,0xff0d3e7c,0xff1579e6,0xffb9deff,0xffeaf6ff),
+    Palette("Indigo Night",0xff0b0f2b,0xff1a1f5a,0xff3a43d6,0xff8b8eff,0xfff2f4ff),
+    Palette("Mint Chocolate",0xff3b1f14,0xff6b3a24,0xffa67b5b,0xffb3e6c7,0xfff4fff8),
+    Palette("Tropical Aqua",0xff004d4d,0xff007e7a,0xff00b3a6,0xffa6f4ea,0xffe8fffb),
+    Palette("Cherry Cola",0xff2b010b,0xff540012,0xff8f001a,0xffff6b7a,0xffffe7ea),
+    Palette("Teal Ocean",0xff062c30,0xff0b6b6e,0xff0fa3a8,0xff82ece4,0xffd9faf6),
+    Palette("Champagne Gold",0xff2e1a05,0xff5c3311,0xffa66b2e,0xfff2d7a4,0xfffff5e1)
 )
 val makes=listOf("Generic","Škoda","Volkswagen","Audi","BMW","Mercedes-Benz","Porsche","Lamborghini","Tata","Mahindra","Hyundai","Kia","Toyota","Honda","Maruti Suzuki")
 val defaultPalettes=listOf(7,0,3,8,3,9,8,4,3,8,3,9,8,8,3)
@@ -31,6 +38,29 @@ object LumaMotion {
 @Composable
 fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
     val p=palettes[index.coerceIn(palettes.indices)]
-    val colors=if(dark)darkColorScheme(primary=Color(p.accent),onPrimary=Color(0xff07100c),primaryContainer=Color(p.container),onPrimaryContainer=Color(p.text),secondary=Color(p.text),background=Color(p.background),onBackground=Color(p.text),surface=Color(p.surface),onSurface=Color(p.text),surfaceVariant=Color(p.container),onSurfaceVariant=Color(p.text)) else lightColorScheme(primary=androidx.compose.ui.graphics.lerp(Color.Black,Color(p.container),0.80f),onPrimary=Color.White,primaryContainer=androidx.compose.ui.graphics.lerp(Color.White,Color(p.accent),0.28f),onPrimaryContainer=Color(0xff101b15),background=Color(0xfff7f8f6),onBackground=Color(0xff17211b),surface=Color(0xfff0f3ef),onSurface=Color(0xff17211b),surfaceVariant=Color(0xffe2e8e2),onSurfaceVariant=Color(0xff39453e))
+    val accent=Color(p.accent);val bg=Color(p.background);val fg=Color(p.text);val surface=Color(p.surface)
+    val container=androidx.compose.ui.graphics.lerp(surface,Color(p.container),.48f)
+    val low=androidx.compose.ui.graphics.lerp(bg,surface,.55f)
+    val high=androidx.compose.ui.graphics.lerp(surface,accent,.10f)
+    val outline=androidx.compose.ui.graphics.lerp(surface,fg,.40f)
+    val lightAccent=androidx.compose.ui.graphics.lerp(Color.Black,Color(p.container),.62f)
+    val pale=androidx.compose.ui.graphics.lerp(Color.White,accent,.17f)
+    val colors=if(dark)darkColorScheme(
+        primary=accent,onPrimary=Color(0xff07100c),primaryContainer=container,onPrimaryContainer=fg,
+        secondary=fg,onSecondary=bg,secondaryContainer=high,onSecondaryContainer=fg,
+        tertiary=accent,onTertiary=bg,tertiaryContainer=container,onTertiaryContainer=fg,
+        background=bg,onBackground=fg,surface=surface,onSurface=fg,surfaceVariant=container,onSurfaceVariant=fg,
+        surfaceTint=accent,inverseSurface=fg,inverseOnSurface=bg,inversePrimary=lightAccent,
+        outline=outline,outlineVariant=androidx.compose.ui.graphics.lerp(surface,fg,.20f),
+        surfaceBright=high,surfaceDim=low,surfaceContainerLowest=bg,surfaceContainerLow=low,surfaceContainer=surface,surfaceContainerHigh=high,surfaceContainerHighest=container
+    ) else lightColorScheme(
+        primary=lightAccent,onPrimary=Color.White,primaryContainer=pale,onPrimaryContainer=Color(0xff101b15),
+        secondary=lightAccent,onSecondary=Color.White,secondaryContainer=pale,onSecondaryContainer=Color(0xff101b15),
+        tertiary=lightAccent,onTertiary=Color.White,tertiaryContainer=pale,onTertiaryContainer=Color(0xff101b15),
+        background=Color(0xfff7f8f6),onBackground=Color(0xff17211b),surface=Color(0xfff0f3ef),onSurface=Color(0xff17211b),
+        surfaceVariant=pale,onSurfaceVariant=Color(0xff39453e),surfaceTint=lightAccent,outline=Color(0xff68756d),outlineVariant=Color(0xffc7d1c9),
+        inverseSurface=Color(0xff17211b),inverseOnSurface=Color.White,inversePrimary=accent,
+        surfaceBright=Color(0xfffafbf9),surfaceDim=Color(0xffdce3dd),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff5f7f4),surfaceContainer=Color(0xffedf1ed),surfaceContainerHigh=Color(0xffe5ebe6),surfaceContainerHighest=Color(0xffdce5de)
+    )
     MaterialTheme(colorScheme=colors,shapes=Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp)),content=content)
 }

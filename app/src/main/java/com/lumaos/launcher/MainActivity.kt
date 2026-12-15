@@ -146,14 +146,14 @@ class MainActivity:ComponentActivity(){
     }
     LumaTheme(palette,dark){
         Scaffold(snackbarHost={SnackbarHost(snackbar)}){inset->
-            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(12.dp)){
-                val wide=maxWidth>=600.dp
+            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(6.dp)){
+                val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
                     AnimatedContent(targetState=page,modifier=modifier,transitionSpec={fadeIn(tween(motionBudget.durationMs)) togetherWith fadeOut(tween(motionBudget.durationMs/2))},label="Cockpit page"){current->
                         when(current){
                             "Cockpit"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                if(!wide)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     PinnedApps(launcherCatalog,Modifier.weight(1f))
                                     TextButton(onClick={page="Control"}){Text("Controls")}
                                 }

@@ -3,6 +3,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -51,6 +57,7 @@ private fun pointJson(point:Coordinates?):String{
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val latestPin by rememberUpdatedState(onPin)
     val motion=LocalMotionBudget.current
+    val routeColor=MaterialTheme.colorScheme.primary.toArgb()
     val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
@@ -83,9 +90,9 @@ private fun pointJson(point:Coordinates?):String{
                 m.setStyle(builder){style->
                     if(!closed){
                         style.addSource(GeoJsonSource("luma-route",routeJson(null)))
-                        style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor("#2EAD86"),lineWidth(6f)))
+                        style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f)))
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
-                        style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor("#5EBE97"),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
+                        style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor(routeColor),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
                         ready=true
                     }
                 }
@@ -93,6 +100,7 @@ private fun pointJson(point:Coordinates?):String{
         }
         onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
     }
+    LaunchedEffect(ready,routeColor){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor))}}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
     LaunchedEffect(ready,fix,follow,headingUp){
         if(ready){
@@ -106,15 +114,16 @@ private fun pointJson(point:Coordinates?):String{
             }
         }
     }
-    Column(modifier){
-        AndroidView(factory={view},modifier=Modifier.fillMaxWidth().weight(1f))
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            FilterChip(selected=follow,onClick={follow=!follow},label={Text(if(follow)"Following GPS" else "Free map")})
-            FilterChip(selected=headingUp,onClick={headingUp=!headingUp},label={Text(if(headingUp)"Heading up" else "North up")})
+    Box(modifier){
+        AndroidView(factory={view},modifier=Modifier.fillMaxSize())
+        Column(Modifier.align(Alignment.TopEnd).padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            FilledTonalIconButton(onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
+            FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
         }
-        Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "Local map · © OpenStreetMap contributors",style=MaterialTheme.typography.labelSmall)
-        if(!ready)Text("Loading map style…",style=MaterialTheme.typography.labelSmall)
-        Text("Long press map to save a pin. Turn off follow before exploring.",style=MaterialTheme.typography.labelSmall)
+        Surface(Modifier.align(Alignment.BottomStart).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
+            Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
+        }
+        if(!ready)Surface(Modifier.align(Alignment.Center),shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
     }
 }
 
