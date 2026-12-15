@@ -67,16 +67,44 @@ jobs:
           sudo chmod a+rw /dev/kvm
           IMAGE="system-images;android-$TEST_API;google_apis;x86_64"
           sdkmanager --install "$IMAGE"
-          echo no | avdmanager create avd --force --name luma-ci --package "$IMAGE"
-          emulator -avd luma-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/luma-emulator.log" 2>&1 &
+          printf 'no\n' | avdmanager create avd --force --name luma-ci --package "$IMAGE" --device pixel_2
+          EMULATOR="$SDK/emulator/emulator"
+          "$EMULATOR" -version
+          "$EMULATOR" -list-avds
+          "$EMULATOR" -accel-check
+          adb start-server
+          export ANDROID_SERIAL=emulator-5554
+          LOG="$RUNNER_TEMP/luma-emulator.log"
+          "$EMULATOR" -avd luma-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -camera-front none -camera-back none -memory 2048 -cores 2 > "$LOG" 2>&1 &
           EMU_PID=$!
-          trap 'adb emu kill >/dev/null 2>&1 || true; kill "$EMU_PID" 2>/dev/null || true' EXIT
-          timeout 180 adb wait-for-device
-          for i in $(seq 1 120); do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
-            sleep 2
+          cleanup(){
+            rc=$?
+            if [[ "$rc" != 0 ]]; then
+              echo "::error::Emulator or instrumentation failed (exit $rc)"
+              tail -n 200 "$LOG" || true
+              adb devices -l || true
+              timeout 15 adb logcat -d -t 200 > "$RUNNER_TEMP/luma-logcat.txt" 2>&1 || true
+            fi
+            timeout 10 adb emu kill >/dev/null 2>&1 || true
+            kill "$EMU_PID" 2>/dev/null || true
+            return "$rc"
+          }
+          trap cleanup EXIT
+          BOOTED=0
+          for i in $(seq 1 180); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "::error::Emulator exited before Android boot"
+              exit 1
+            fi
+            READY=$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [[ "$READY" == 1 ]] && timeout 10 adb shell pm path android >/dev/null 2>&1; then
+              BOOTED=1
+              break
+            fi
+            if (( i % 15 == 0 )); then adb devices -l; tail -n 5 "$LOG" || true; fi
+            sleep 3
           done
-          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          [[ "$BOOTED" == 1 ]] || { echo "::error::Android did not finish booting"; exit 1; }
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
@@ -91,6 +119,7 @@ jobs:
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
             ${{ runner.temp }}/luma-emulator.log
+            ${{ runner.temp }}/luma-logcat.txt
           if-no-files-found: warn
   signed-release:
     needs: [verify, android-runtime]
