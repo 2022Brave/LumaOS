@@ -48,7 +48,7 @@ class MainActivity:ComponentActivity(){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val devicePerformance=DevicePerformance(this)
-        setContent{LumaApp(vm,devicePerformance,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
+        setContent{LumaApp(this,vm,devicePerformance,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
     }
     override fun onStart(){super.onStart();vm.setForeground(true)}
     override fun onStop(){vm.setForeground(false);super.onStop()}
@@ -61,11 +61,12 @@ class MainActivity:ComponentActivity(){
     }
 }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun LumaApp(vm:LumaViewModel,performance:DevicePerformance,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
+@Composable private fun LumaApp(activity:android.app.Activity,vm:LumaViewModel,performance:DevicePerformance,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
     val context=LocalContext.current
     val prefs=remember{context.getSharedPreferences("luma_ui",0)}
     val legacy=remember{context.getSharedPreferences("launcher",0)}
     val cockpitStore=remember{CockpitPreferences(context)}
+    val launcherCatalog=remember{LauncherCatalog(context)}
     var performanceMode by remember{mutableStateOf(PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:PerformanceMode.ADAPTIVE)}
     var device by remember{mutableStateOf(performance.snapshot())}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -129,11 +130,16 @@ class MainActivity:ComponentActivity(){
         Scaffold(snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(12.dp)){
                 val wide=maxWidth>=600.dp
-                val pages=listOf("Cockpit","Map","Music","Search","Saved","Settings")
+                val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
                     AnimatedContent(targetState=page,modifier=modifier,transitionSpec={fadeIn(tween(motionBudget.durationMs)) togetherWith fadeOut(tween(motionBudget.durationMs/2))},label="Cockpit page"){current->
                         when(current){
-                            "Cockpit"->CockpitScreen(
+                            "Cockpit"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    PinnedApps(launcherCatalog,Modifier.weight(1f))
+                                    TextButton(onClick={page="Control"}){Text("Controls")}
+                                }
+                                CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,
                                 canEdit=canEdit,editEnabled=canEdit&&resizeCockpit,
                                 onChange={next->if(canEdit&&resizeCockpit||next.copy(layout=cockpit.layout)==cockpit)saveCockpit(next)},
@@ -143,8 +149,11 @@ class MainActivity:ComponentActivity(){
                                 onPin={point->saving=Destination("Map pin","",point)},onPit={showPit=true},
                                 original=original,onResume=vm::resumeAfterPit,recovery=recovery,
                                 onRecover={recovery?.let{vm.startNative(it);page="Map"}},onDiscard=vm::discardRecovery,
-                                pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}}
-                            )
+                                pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f)
+                                )
+                            }
+                            "Apps"->AppDrawer(launcherCatalog,canEdit)
+                            "Control"->ControlCentre(activity,valid,canEdit)
                             "Music"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit)
                                 MusicPanel(media,cockpit.music,motionBudget.continuous,false,allowNotifications,Modifier.weight(1f).fillMaxWidth())
@@ -190,6 +199,8 @@ class MainActivity:ComponentActivity(){
                             else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
                                 item{UpdatePanel()}
+                                item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
+                                item{BenchmarkPanel(activity,canEdit)}
                                 item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
                                 item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
                                 item{OutlinedButton(onClick={confirmParked=true},enabled=canEdit){Text("Customize cockpit and music")}}

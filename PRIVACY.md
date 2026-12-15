@@ -4,3 +4,5 @@ Location permission is optional. GPS is processed locally; explicit destination 
 Optional notification access also grants Android MediaSession access. LumaOS reads current media metadata, artwork and playback status locally, and issues transport commands when controls are pressed. No media history is uploaded or stored.
 
 The update client requests public stable release metadata and APK/checksum assets from GitHub. No personal information or signing secrets are sent. Android system download service may continue while the app is closed; installation requires explicit confirmation.
+
+The launcher enumerates installed launchable apps and icon packs locally. Bluetooth permission is optional and used for adapter/profile status and paired-device count. USB and battery readings remain local. Frame timing samples stay in memory. LumaOS does not read device contents, vehicle bus data or upload installed-app lists.
