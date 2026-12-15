@@ -236,18 +236,26 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     fun stopNative(){generation++;preparingPreview=false;routeJob?.cancel();tracker=null;voice.stop();planner.reset();dismissPreview();dismissPit();_original.value=null;discardRecovery();_native.value=NativeState();disableBackground()}
 
     init { viewModelScope.launch { try{withContext(Dispatchers.IO){repo.migrateLegacy()}}catch(e:Exception){if(e is CancellationException)throw e;_message.value="Saved places migration failed; original records retained."} } }
-    fun search(query:String){
-        if(query.trim().length<3){_search.value=SearchState(error="Enter at least three characters.");return}
-        if(job?.isActive==true)return
-        val now=SystemClock.elapsedRealtime()
-        if(now-lastQueryAt<1500)return
-        lastQueryAt=now
-        val bias=gps.fixes.value?.takeIf{it.usable(now)}?.point
+    private var requestedSearch=""
+    fun search(query:String,automatic:Boolean=false){
+        val normalized=query.trim()
+        if(normalized==requestedSearch&&job?.isActive==true)return
+        job?.cancel()
+        requestedSearch=normalized
+        if(normalized.length<3){_search.value=SearchState(error=if(automatic)null else "Enter at least three characters.");return}
+        _search.value=SearchState(busy=true)
         job=viewModelScope.launch{
-            _search.value=SearchState(busy=true)
-            try{_search.value=SearchState(results=photon.search(query,bias))}
-            catch(e:CancellationException){throw e}
-            catch(e:Exception){_search.value=SearchState(error="Search unavailable. Check connection and try again. Saved places still work offline.")}
+            if(automatic)kotlinx.coroutines.delay(750)
+            val pause=(1500-(SystemClock.elapsedRealtime()-lastQueryAt)).coerceAtLeast(0L)
+            if(pause>0)kotlinx.coroutines.delay(pause)
+            val now=SystemClock.elapsedRealtime()
+            lastQueryAt=now
+            val bias=gps.fixes.value?.takeIf{it.usable(now)}?.point
+            try{
+                val results=photon.search(normalized,bias)
+                if(requestedSearch==normalized)_search.value=SearchState(results=results)
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){if(requestedSearch==normalized)_search.value=SearchState(error="Search unavailable. Check connection and try again. Saved places still work offline.")}
         }
     }
     fun save(d:Destination,name:String,category:String){change{if(repo.save(d,name,category))"Place saved" else "This exact location is already saved."}}

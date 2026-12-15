@@ -14,7 +14,7 @@ import com.lumaos.launcher.core.ManoeuvreGlyph
 
 @Composable internal fun ManoeuvreIcon(kind:ManoeuvreGlyph){
     val accent=MaterialTheme.colorScheme.primary
-    Canvas(Modifier.size(32.dp)){
+    Canvas(Modifier.size(40.dp)){
         val w=size.width;val h=size.height
         fun path(vararg p:Float){val line=Path().apply{moveTo(p[0]*w,p[1]*h);for(i in 2 until p.size step 2)lineTo(p[i]*w,p[i+1]*h)}
             drawPath(line,accent,style=Stroke(3.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))}

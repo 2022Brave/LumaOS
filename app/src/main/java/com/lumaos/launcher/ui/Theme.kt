@@ -6,6 +6,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -35,6 +39,9 @@ object LumaMotion {
     fun <T> spatial()=spring<T>(dampingRatio=0.82f,stiffness=Spring.StiffnessMediumLow)
     fun <T> feedback()=spring<T>(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=Spring.StiffnessMedium)
 }
+val LocalLumaDark=staticCompositionLocalOf{true}
+private fun contrastInk(color:Color)=if(color.luminance()>.179f)Color.Black else Color.White
+private fun darkenForLight(color:Color):Color{var c=color;repeat(20){if(c.luminance()>.16f)c=lerp(c,Color.Black,.12f)};return c}
 @Composable
 fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
     val p=palettes[index.coerceIn(palettes.indices)]
@@ -43,10 +50,10 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
     val low=androidx.compose.ui.graphics.lerp(bg,surface,.55f)
     val high=androidx.compose.ui.graphics.lerp(surface,accent,.10f)
     val outline=androidx.compose.ui.graphics.lerp(surface,fg,.40f)
-    val lightAccent=androidx.compose.ui.graphics.lerp(Color.Black,Color(p.container),.62f)
+    val lightAccent=darkenForLight(accent)
     val pale=androidx.compose.ui.graphics.lerp(Color.White,accent,.17f)
     val colors=if(dark)darkColorScheme(
-        primary=accent,onPrimary=Color(0xff07100c),primaryContainer=container,onPrimaryContainer=fg,
+        primary=accent,onPrimary=contrastInk(accent),primaryContainer=container,onPrimaryContainer=fg,
         secondary=fg,onSecondary=bg,secondaryContainer=high,onSecondaryContainer=fg,
         tertiary=accent,onTertiary=bg,tertiaryContainer=container,onTertiaryContainer=fg,
         background=bg,onBackground=fg,surface=surface,onSurface=fg,surfaceVariant=container,onSurfaceVariant=fg,
@@ -57,10 +64,10 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
         primary=lightAccent,onPrimary=Color.White,primaryContainer=pale,onPrimaryContainer=Color(0xff101b15),
         secondary=lightAccent,onSecondary=Color.White,secondaryContainer=pale,onSecondaryContainer=Color(0xff101b15),
         tertiary=lightAccent,onTertiary=Color.White,tertiaryContainer=pale,onTertiaryContainer=Color(0xff101b15),
-        background=Color(0xfff7f8f6),onBackground=Color(0xff17211b),surface=Color(0xfff0f3ef),onSurface=Color(0xff17211b),
+        background=lerp(Color.White,accent,.045f),onBackground=Color(0xff17211b),surface=lerp(Color.White,accent,.10f),onSurface=Color(0xff17211b),
         surfaceVariant=pale,onSurfaceVariant=Color(0xff39453e),surfaceTint=lightAccent,outline=Color(0xff68756d),outlineVariant=Color(0xffc7d1c9),
         inverseSurface=Color(0xff17211b),inverseOnSurface=Color.White,inversePrimary=accent,
         surfaceBright=Color(0xfffafbf9),surfaceDim=Color(0xffdce3dd),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff5f7f4),surfaceContainer=Color(0xffedf1ed),surfaceContainerHigh=Color(0xffe5ebe6),surfaceContainerHighest=Color(0xffdce5de)
     )
-    MaterialTheme(colorScheme=colors,shapes=Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp)),content=content)
+    CompositionLocalProvider(LocalLumaDark provides dark){MaterialTheme(colorScheme=colors,shapes=Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
 }
