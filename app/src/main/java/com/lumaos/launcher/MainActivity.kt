@@ -1,0 +1,173 @@
+package com.lumaos.launcher
+
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lumaos.launcher.core.*
+import com.lumaos.launcher.data.*
+import com.lumaos.launcher.ui.*
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+class MainActivity:ComponentActivity(){
+    private val vm:LumaViewModel by viewModels()
+    private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){vm.gps.start()}
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContent{LumaApp(vm,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
+    }
+    override fun onStart(){super.onStart();vm.gps.start()}
+    override fun onStop(){vm.gps.stop();super.onStop()}
+    private fun chooseHome(){
+        // Debug builds must not replace the production launcher by accident.
+        if(BuildConfig.DEBUG)return
+        val role=getSystemService(RoleManager::class.java)
+        if(role.isRoleAvailable(RoleManager.ROLE_HOME)&&!role.isRoleHeld(RoleManager.ROLE_HOME))startActivity(role.createRequestRoleIntent(RoleManager.ROLE_HOME))
+        else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+    }
+}
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun LumaApp(vm:LumaViewModel,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
+    val context=LocalContext.current
+    val prefs=remember{context.getSharedPreferences("luma_ui",0)}
+    val legacy=remember{context.getSharedPreferences("launcher",0)}
+    var make by remember{mutableIntStateOf(prefs.getInt("make",legacy.getInt("luma_make",0)).coerceIn(makes.indices))}
+    var palette by remember{mutableIntStateOf(prefs.getInt("palette",legacy.getInt("luma_palette",0).takeIf{it>0}?.minus(1)?:defaultPalettes[make]).coerceIn(palettes.indices))}
+    var page by remember{mutableStateOf("Cockpit")}
+    val fix by vm.gps.fixes.collectAsStateWithLifecycle()
+    val guidance by vm.guidance.collectAsStateWithLifecycle()
+    val connected by vm.connected.collectAsStateWithLifecycle()
+    val saved by vm.places.collectAsStateWithLifecycle()
+    val search by vm.search.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
+    LaunchedEffect(Unit){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}
+    val valid=fix?.takeIf{it.usable(now)}
+    var query by remember{mutableStateOf("")}
+    var target by remember{mutableStateOf<Destination?>(null)}
+    var editing by remember{mutableStateOf<SavedPlace?>(null)}
+    var saving by remember{mutableStateOf<Destination?>(null)}
+    var deleting by remember{mutableStateOf<SavedPlace?>(null)}
+    var localMessage by remember{mutableStateOf<String?>(null)}
+    val snackbar=remember{SnackbarHostState()}
+    LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
+    LumaTheme(palette){
+        Scaffold(snackbarHost={SnackbarHost(snackbar)}){inset->
+            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(12.dp)){
+                val wide=maxWidth>=600.dp
+                val pages=listOf("Cockpit","Search","Saved","Settings")
+                val content:@Composable (Modifier)->Unit={modifier->
+                    AnimatedContent(targetState=page,modifier=modifier,label="Cockpit page"){current->
+                        when(current){
+                            "Cockpit"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                item{Text("LumaOS",style=MaterialTheme.typography.headlineLarge)}
+                                item{Card(Modifier.fillMaxWidth().animateContentSize(LumaMotion.spatial())){
+                                    Column(Modifier.padding(22.dp)){
+                                        Text(valid?.speedKmh?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.displayLarge)
+                                        Text("km/h · "+(if(valid!=null)"GPS ±${valid.accuracyM.roundToInt()} m" else "Waiting for reliable GPS"))
+                                        if(valid==null)TextButton(onClick=allowLocation){Text("Enable location")}
+                                    }
+                                }}
+                                item{Card(Modifier.fillMaxWidth().animateContentSize(LumaMotion.spatial())){
+                                    Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                        Text(guidance?.provider?.label?:"Navigation",style=MaterialTheme.typography.titleLarge)
+                                        Text(guidance?.title?:"No verified active guidance")
+                                        guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it)}
+                                        if(!connected)TextButton(onClick=allowNotifications){Text("Enable notification access")}
+                                        Button(onClick={page="Search"}){Text("Find destination")}
+                                    }
+                                }}
+                                item{Text("Development foundation · native map and turn-by-turn engine not connected yet",style=MaterialTheme.typography.bodySmall)}
+                                items(saved.filter{it.pinned},key={it.id}){p->OutlinedButton(onClick={target=p.destination()}){Text(p.name)}}
+                            }
+                            "Search"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                item{Text("Find a place",style=MaterialTheme.typography.headlineMedium)}
+                                item{OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Destination")},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={vm.search(query)}))}
+                                item{Button(onClick={vm.search(query)},enabled=!search.busy){Text(if(search.busy)"Searching…" else "Search")}}
+                                if(search.busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())}
+                                search.error?.let{item{Text(it,color=MaterialTheme.colorScheme.error)}}
+                                items(search.results){d->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(d.name,style=MaterialTheme.typography.titleLarge);Text(d.address);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={target=d}){Text("Navigate")};OutlinedButton(onClick={saving=d}){Text("Save")}}}}}
+                                if(search.results.isNotEmpty())item{Text("Search data © OpenStreetMap contributors · Photon",style=MaterialTheme.typography.labelSmall)}
+                            }
+                            "Saved"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                item{Text("Saved places",style=MaterialTheme.typography.headlineMedium)}
+                                item{Button(onClick={valid?.let{saving=Destination("Current location","GPS coordinates",it.point)}},enabled=valid!=null){Text("Save current location")}}
+                                if(saved.isEmpty())item{Text("No saved places. Search for a destination or save a GPS fix.")}
+                                items(saved,key={it.id}){p->
+                                    Card(Modifier.fillMaxWidth().animateContentSize(LumaMotion.spatial())){
+                                        Column(Modifier.padding(16.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge);Text(p.category+" · "+p.address);Text("${p.lat}, ${p.lon}",style=MaterialTheme.typography.bodySmall)
+                                            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button(onClick={target=p.destination()}){Text("Navigate")};TextButton(onClick={editing=p}){Text("Edit")};TextButton(onClick={vm.pin(p)}){Text(if(p.pinned)"Unpin" else "Pin")};TextButton(onClick={deleting=p}){Text("Delete")}}
+                                        }
+                                    }
+                                }
+                            }
+                            else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
+                                item{Text("Manufacturer: ${makes[make]}",style=MaterialTheme.typography.titleLarge)}
+                                items(makes){name->TextButton(onClick={make=makes.indexOf(name);palette=defaultPalettes[make];prefs.edit().putInt("make",make).putInt("palette",palette).apply()}){Text(name)}}
+                                item{Text("Free palettes",style=MaterialTheme.typography.titleLarge)}
+                                items(palettes){p->OutlinedButton(onClick={palette=palettes.indexOf(p);prefs.edit().putInt("palette",palette).apply()}){Text(p.name)}}
+                                item{Button(onClick=allowLocation){Text("Location access")}}
+                                item{Button(onClick=allowNotifications){Text("Notification access")}}
+                                item{Button(onClick=chooseHome,enabled=!BuildConfig.DEBUG){Text("Choose default launcher")}}
+                                item{OutlinedButton(onClick={context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}){Text("Switch to another launcher")}}
+                                item{Text("LumaOS 2.0 development foundation · GPL-3.0. Source: github.com/2022Brave/LumaOS. Original StradaOS project credited in repository.")}
+                            }
+                        }
+                    }
+                }
+                if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    NavigationRail{pages.forEach{p->NavigationRailItem(selected=page==p,onClick={page=p},icon={Text(p.take(1))},label={Text(p)})}}
+                    content(Modifier.weight(1f).fillMaxHeight())
+                }else Column(Modifier.fillMaxSize()){
+                    content(Modifier.weight(1f).fillMaxWidth())
+                    NavigationBar{pages.forEach{p->NavigationBarItem(selected=page==p,onClick={page=p},icon={Text(p.take(1))},label={Text(p)})}}
+                }
+            }
+        }
+        target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
+            Text("Navigate with installed app")
+            listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
+                TextButton(onClick={
+                    val lat=d.point.lat;val lon=d.point.lon
+                    val uri=when(p){Provider.GOOGLE->Uri.parse("google.navigation:q=$lat,$lon");Provider.WAZE->Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes");else->Uri.parse("geo:$lat,$lon?q=$lat,$lon")}
+                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
+                }){Text(p.label)}
+            }
+            Text("Native navigation is not available in this foundation build.")
+        }},confirmButton={TextButton(onClick={target=null}){Text("Close")}})}
+        saving?.let{d->PlaceDialog(d.name,"Personal",{saving=null}){n,c->vm.save(d,n,c);saving=null}}
+        editing?.let{p->PlaceDialog(p.name,p.category,{editing=null}){n,c->vm.rename(p,n,c);editing=null}}
+        deleting?.let{p->AlertDialog(onDismissRequest={deleting=null},title={Text("Remove ${p.name}?")},confirmButton={TextButton(onClick={vm.delete(p);deleting=null}){Text("Remove")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
+    }
+}
+@Composable private fun PlaceDialog(initialName:String,initialCategory:String,close:()->Unit,save:(String,String)->Unit){
+    var name by remember{mutableStateOf(initialName)}
+    var category by remember{mutableStateOf(initialCategory)}
+    AlertDialog(onDismissRequest=close,title={Text("Saved place")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(name,{name=it},label={Text("Name")},singleLine=true);OutlinedTextField(category,{category=it},label={Text("Category")},singleLine=true)}},confirmButton={Button(onClick={save(name,category)},enabled=name.isNotBlank()){Text("Save")}},dismissButton={TextButton(onClick=close){Text("Cancel")}})
+}
