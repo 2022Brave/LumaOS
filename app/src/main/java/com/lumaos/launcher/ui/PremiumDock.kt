@@ -16,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,9 +55,11 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
     val color by animateColorAsState(if(selected)c.primaryContainer else c.surface.copy(alpha=0f),animationSpec=motionSpec(),label="Dock tone")
     val radius by animateDpAsState(if(selected)18.dp else 12.dp,animationSpec=motionSpec(),label="Dock shape")
     val shape=RoundedCornerShape(radius)
+    val fill=remember(color,selected,c.primary){Brush.verticalGradient(if(selected)listOf(lerp(color,c.primary,.22f),color,lerp(color,c.primary,.08f)) else listOf(color,color))}
+    val rim=remember(c,selected){Brush.verticalGradient(listOf(c.primary.copy(alpha=if(selected).72f else 0f),c.primary.copy(alpha=if(selected).18f else 0f)))}
     Box(modifier.semantics{contentDescription=page}.selectable(selected=selected,interactionSource=source,indication=null,role=Role.Tab,onClick=onClick),
         contentAlignment=Alignment.Center){
-        Column(Modifier.fillMaxSize().padding(2.dp).graphicsLayer{scaleX=scale;scaleY=scale}.clip(shape).background(color),
+        Column(Modifier.fillMaxSize().padding(2.dp).graphicsLayer{scaleX=scale;scaleY=scale}.clip(shape).background(fill).border(1.dp,rim,shape),
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
             DockGlyph(page,selected)
             if(showLabel)Text(page,style=MaterialTheme.typography.labelSmall,color=if(selected)c.onPrimaryContainer else c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
