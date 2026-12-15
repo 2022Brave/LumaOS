@@ -130,21 +130,28 @@ fun CockpitScreen(
 @Composable internal fun SignatureSpeed(speed:Float?,warning:Boolean,modifier:Modifier=Modifier){
     val accent=if(warning)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val track=MaterialTheme.colorScheme.outlineVariant
-    val arc by animateFloatAsState((speed?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Speed arc")
+    val reading=speed?.takeIf{it.isFinite()&&it>=0f}
+    val arc by animateFloatAsState((reading?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Speed arc")
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
             val tileHeight=maxHeight
-            if(tileHeight>=105.dp){
-                Canvas(Modifier.fillMaxSize().padding(9.dp)){
-                    val d=size.minDimension*.90f
+            if(tileHeight>=92.dp&&maxWidth>=96.dp){
+                Canvas(Modifier.fillMaxSize().padding(8.dp)){
+                    val d=size.minDimension*.86f
                     val top=androidx.compose.ui.geometry.Offset((size.width-d)/2,(size.height-d)/2)
                     val bounds=androidx.compose.ui.geometry.Size(d,d)
-                    drawArc(track,135f,270f,false,top,bounds,style=Stroke(7.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round))
-                    if(speed!=null)drawArc(accent,135f,270f*arc,false,top,bounds,style=Stroke(7.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round))
+                    val width=if(d>140.dp.toPx())9.dp.toPx() else 6.dp.toPx()
+                    val cap=androidx.compose.ui.graphics.StrokeCap.Round
+                    val highlight=androidx.compose.ui.graphics.lerp(accent,androidx.compose.ui.graphics.Color.White,.40f)
+                    drawArc(track,145f,250f,false,top,bounds,style=Stroke(width,cap=cap))
+                    if(reading!=null&&arc>0f){
+                        drawArc(accent.copy(alpha=.14f),145f,250f*arc,false,top,bounds,style=Stroke(width+5.dp.toPx(),cap=cap))
+                        drawArc(brush=androidx.compose.ui.graphics.Brush.linearGradient(listOf(accent,highlight),start=androidx.compose.ui.geometry.Offset(0f,size.height),end=androidx.compose.ui.geometry.Offset(size.width,0f)),startAngle=145f,sweepAngle=250f*arc,useCenter=false,topLeft=top,size=bounds,style=Stroke(width,cap=cap))
+                    }
                 }
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){
-                Text(speed?.roundToInt()?.toString()?:"—",style=if(tileHeight>=110.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,color=if(warning)accent else MaterialTheme.colorScheme.onSurface)
+                Text(reading?.roundToInt()?.toString()?:"—",style=if(tileHeight>=110.dp&&maxWidth>=125.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold,color=if(warning)accent else MaterialTheme.colorScheme.onSurface,maxLines=1)
                 Text("km/h",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
