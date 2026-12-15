@@ -23,7 +23,7 @@ object GuidanceReducer {
         val text=s.title+" "+s.detail
         val turn=Regex("""\b(turn|keep|take|exit|merge|roundabout|continue|u.turn)\b""",RegexOption.IGNORE_CASE).containsMatchIn(text)
         val distance=Regex("""\b\d+(?:[.,]\d+)?\s*(?:m|km|mi|ft|metres|meters|kilometres|kilometers)\b""",RegexOption.IGNORE_CASE).containsMatchIn(text)
-        if(!explicit && !(turn&&distance))return null
+        if(!explicit && !(s.category in listOf(null,"service","status","progress") && turn && distance))return null
         val title = s.title.trim().take(180)
         val detail = s.detail.trim().take(260)
         if (title.isBlank() && detail.isBlank()) return null

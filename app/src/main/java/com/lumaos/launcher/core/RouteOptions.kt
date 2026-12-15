@@ -20,14 +20,12 @@ object PitSearch {
             val scale=111195.0*cos(Math.toRadians(d.point.lat))
             var best=Double.POSITIVE_INFINITY;var at=0.0
             for(i in 0 until route.points.lastIndex){
-                if(route.cumulative[i+1]<along)continue
                 val a=route.points[i];val b=route.points[i+1]
                 val ax=(a.lon-d.point.lon)*scale;val ay=(a.lat-d.point.lat)*111195
                 val dx=(b.lon-a.lon)*scale;val dy=(b.lat-a.lat)*111195
                 val length=route.cumulative[i+1]-route.cumulative[i]
                 if(length<0.01)continue
-                val lower=((along-route.cumulative[i])/length).coerceIn(0.0,1.0)
-                val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(lower,1.0)
+                val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(0.0,1.0)
                 val cross=hypot(ax+dx*t,ay+dy*t)
                 if(cross<best){best=cross;at=route.cumulative[i]+t*length}
             }

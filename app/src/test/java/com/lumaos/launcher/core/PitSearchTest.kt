@@ -7,7 +7,8 @@ class PitSearchTest{
     @Test fun anchorAhead(){val anchor=PitSearch.anchor(route,route.cumulative[3]);assertTrue(anchor.lat>points[3].lat)}
     @Test fun excludesFarAndRanksNearby(){
         val near=Destination("Near","",Coordinates(30.07,78.001));val far=Destination("Far","",Coordinates(30.07,78.1))
-        val candidates=PitSearch.rank(route,route.cumulative[3],listOf(far,near))
+        val behind=Destination("Behind","",Coordinates(30.02,78.001))
+        val candidates=PitSearch.rank(route,route.cumulative[3],listOf(far,near,behind))
         assertEquals(listOf(near),candidates.map{it.destination});assertTrue(candidates.first().aheadM>0)
     }
 }

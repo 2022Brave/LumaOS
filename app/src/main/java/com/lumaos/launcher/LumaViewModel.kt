@@ -185,6 +185,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         val preview=_preview.value?:return
         val selected=preview.routes.getOrNull(index)?:return
         if(GuidanceBus.anyActive.value){_message.value="Stop external navigation first.";return}
+        if(!foreground){_message.value="Open LumaOS to start the selected route.";return}
         val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
         if(fix==null||distance(fix.point,preview.origin)>150||SystemClock.elapsedRealtime()-preview.created>120000){
             _preview.value=null;_message.value="Location changed or route expired. Search for a fresh route.";return

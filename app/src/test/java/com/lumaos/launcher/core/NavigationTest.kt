@@ -5,6 +5,12 @@ class NavigationTest{
     private fun sample(pkg:String="com.google.android.apps.maps",category:String?="navigation",ongoing:Boolean=true,summary:Boolean=false,time:Long=1)=NotificationSample(pkg,pkg,category,"",ongoing,summary,"Turn right","450 m",time)
     @Test fun mapplsPackage(){assertEquals(Provider.MAPPLS,GuidanceReducer.parse(sample("com.mmi.maps"))?.provider)}
     @Test fun filtersNonGuidance(){assertNull(GuidanceReducer.parse(sample(category="message")));assertNull(GuidanceReducer.parse(sample(ongoing=false)));assertNull(GuidanceReducer.parse(sample(summary=true)));assertNull(GuidanceReducer.parse(sample("other.app")))}
+    @Test fun fallbackRequiresKnownAppOngoingAndTurnDistance(){
+        assertNotNull(GuidanceReducer.parse(sample("com.waze",category=null)))
+        assertNull(GuidanceReducer.parse(sample("com.waze",category=null).copy(title="Traffic update")))
+        assertNull(GuidanceReducer.parse(sample("com.waze",category="message")))
+    }
+    @Test fun explicitProviderDoesNotFallBack(){assertNull(GuidanceReducer.choose(listOf(sample()),Provider.WAZE))}
     @Test fun emptySnapshotClears(){assertNull(GuidanceReducer.choose(emptyList()))}
     @Test fun providersNeverMerged(){val s=listOf(sample(),sample("com.waze",time=2));assertEquals(Provider.WAZE,GuidanceReducer.choose(s)?.provider);assertEquals(Provider.GOOGLE,GuidanceReducer.choose(s,Provider.GOOGLE)?.provider)}
     @Test fun staleOrInaccurateFix(){val f=Fix(Coordinates(30.0,78.0),10f,50f,1000);assertTrue(f.usable(2000));assertFalse(f.usable(12000));assertFalse(f.copy(accuracyM=100f).usable(2000));assertFalse(f.usable(900))}

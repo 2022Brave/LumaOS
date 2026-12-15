@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
 
 class MainActivity:ComponentActivity(){
     private val vm:LumaViewModel by lazy { NavigationOwner.model(application) }
-    private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){vm.gps.start()}
+    private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){vm.gps.stop();vm.gps.start()}
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
