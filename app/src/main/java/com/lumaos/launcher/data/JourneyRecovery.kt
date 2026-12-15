@@ -7,7 +7,7 @@ import org.json.JSONObject
 class JourneyRecovery(context:Context){
     private val prefs=context.getSharedPreferences("luma_journey",Context.MODE_PRIVATE)
     fun read():Destination?=runCatching{
-        val raw=prefs.getString("destination",null)?:return null
+        val raw=prefs.getString("destination",null)?:return@runCatching null
         val j=JSONObject(raw)
         Destination(j.getString("name"),j.optString("address"),Coordinates(j.getDouble("lat"),j.getDouble("lon")))
     }.getOrNull()
