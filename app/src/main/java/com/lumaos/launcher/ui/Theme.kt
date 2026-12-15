@@ -28,7 +28,8 @@ object LumaMotion {
     fun <T> spatial()=spring<T>(dampingRatio=0.82f,stiffness=Spring.StiffnessMediumLow)
     fun <T> feedback()=spring<T>(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=Spring.StiffnessMedium)
 }
-@Composable fun LumaTheme(index:Int,content:@Composable()->Unit){
+@Composable
+fun LumaTheme(index: Int, content: @Composable () -> Unit) {
     val p=palettes[index.coerceIn(palettes.indices)]
     val colors=darkColorScheme(primary=Color(p.accent),onPrimary=Color(0xff07100c),primaryContainer=Color(p.container),onPrimaryContainer=Color(p.text),secondary=Color(p.text),background=Color(p.background),onBackground=Color(p.text),surface=Color(p.surface),onSurface=Color(p.text),surfaceVariant=Color(p.container),onSurfaceVariant=Color(p.text))
     MaterialTheme(colorScheme=colors,shapes=Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp)),content=content)
