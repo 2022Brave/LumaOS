@@ -31,6 +31,8 @@ jobs:
         run: bash scripts/test-verify-signer.sh
       - name: Test automatic release policy
         run: bash scripts/test-release-policy.sh
+      - name: Test legacy and current OTA checksum formats
+        run: bash scripts/test-release-checksum.sh
       - name: Run JVM tests and compile debug and instrumented test APKs
         run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
@@ -306,10 +308,7 @@ jobs:
           DIR="$RUNNER_TEMP/luma-previous"
           mkdir -p "$DIR"
           gh release download "$TAG" --pattern "$OLD" --pattern "$OLD.sha256" --dir "$DIR"
-          EXPECTED=$(awk -v name="$OLD" '$2==name && $1 ~ /^[0-9a-fA-F]+$/ && length($1)==64 {print tolower($1)}' "$DIR/$OLD.sha256")
-          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
-          ACTUAL=$(sha256sum "$DIR/$OLD" | cut -d' ' -f1)
-          [[ "$ACTUAL" == "$EXPECTED" ]]
+          bash scripts/check-release-checksum.sh "$DIR/$OLD" "$DIR/$OLD.sha256"
           bash scripts/check-upgrade-apks.sh "$DIR/$OLD" "$APK"
       - name: Publish verified new version
         if: steps.release_gate.outputs.publish == 'true'
