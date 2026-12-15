@@ -64,7 +64,7 @@ class OfflineAssets private constructor(context:Context){
         val n=j.getJSONArray("nodes");val e=j.getJSONArray("edges");val t=j.getJSONArray("turns")
         require(n.length() in 2..50000&&e.length() in 1..120000&&t.length()==e.length())
         val nodes=(0 until n.length()).map{i->val a=n.getJSONArray(i);Coordinates(a.getDouble(0),a.getDouble(1))}
-        val edges=(0 until e.length()).map{i->val a=e.getJSONObject(i);RoadEdge(a.getInt("from"),a.getInt("to"),a.getDouble("seconds"),a.optString("name").take(120),a.getBoolean("toll"),a.getBoolean("highway"))}
+        val edges=(0 until e.length()).map{i->val a=e.getJSONObject(i);RoadEdge(a.getInt("from"),a.getInt("to"),a.getDouble("seconds"),a.optString("name").take(120),a.getBoolean("toll"),a.getBoolean("highway"),(a.opt("maxspeed_kmh") as? Number)?.toDouble()?.takeIf{it.isFinite()&&it in 5.0..200.0&&it%1.0==0.0}?.toInt())}
         var count=0
         val turns=(0 until t.length()).associateWith{i->
             val a=t.getJSONArray(i);count+=a.length();require(count<=500000)
