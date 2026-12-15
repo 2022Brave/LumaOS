@@ -3,6 +3,7 @@ package com.lumaos.launcher.ui
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -32,7 +33,11 @@ import kotlin.math.sin
 
 @Composable
 fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier){
-    val scheme=MaterialTheme.colorScheme
+    val baseScheme=MaterialTheme.colorScheme
+    val artColor=remember(media.artwork){artworkAccent(media.artwork)}
+    val paletteColor by animateColorAsState(artColor?:baseScheme.primary,animationSpec=motionSpec(),label="Artwork accent")
+    val scheme=baseScheme.copy(primary=paletteColor,onPrimary=Color.Black,primaryContainer=paletteColor.copy(alpha=1f).let{androidx.compose.ui.graphics.lerp(Color.Black,it,0.24f)})
+    MaterialTheme(colorScheme=scheme){
     var message by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(message){if(message!=null){delay(2500);message=null}}
     val active=media.packageName!=null
@@ -81,11 +86,12 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
             }
         }
     }
+    }
 }
 @Composable private fun TrackDetails(media:MediaSnapshot,style:MusicStyle){
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
         Text(media.appName.uppercase(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary,maxLines=1,overflow=TextOverflow.Ellipsis)
-        if(style==MusicStyle.EXPRESSIVE){
+        if(style==MusicStyle.EXPRESSIVE&&LocalMotionBudget.current.level>=2){
             AnimatedContent(media.title.ifBlank{"Unknown track"},label="Track title"){title->Text(title,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)}
         }else Text(media.title.ifBlank{"Unknown track"},style=if(style==MusicStyle.MINIMAL||style==MusicStyle.IMMERSIVE)MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
         Text(media.artist.ifBlank{"Unknown artist"},style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -125,7 +131,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val position=clock?.positionAt(now)
     var dragging by remember(media.packageName,media.title){mutableStateOf<Float?>(null)}
     val fraction=dragging?:if(duration>0&&position!=null)(position.toDouble()/duration).toFloat().coerceIn(0f,1f)else 0f
-    val animated by animateFloatAsState(fraction,animationSpec=if(richMotion)spring(stiffness=Spring.StiffnessMediumLow)else snap(),label="Media progress")
+    val animated by animateFloatAsState(fraction,animationSpec=motionSpec(),label="Media progress")
     if(duration>0&&position!=null){
         if(style==MusicStyle.PULSE||style==MusicStyle.EXPRESSIVE){
             val primary=MaterialTheme.colorScheme.primary
@@ -157,7 +163,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
 private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",ms/60000,(ms/1000)%60)
 @Composable private fun PlaybackButtons(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,result:(Boolean)->Unit){
     val shape=if(style==MusicStyle.BENTO)RoundedCornerShape(18.dp)else CircleShape
-    val radius by animateDpAsState(if(media.playing)16.dp else 32.dp,animationSpec=if(richMotion)LumaMotion.spatial()else snap(),label="Play pause shape")
+    val radius by animateDpAsState(if(media.playing)16.dp else 32.dp,animationSpec=motionSpec(),label="Play pause shape")
     val canToggle=if(media.playing)media.supports(PlaybackState.ACTION_PAUSE)||media.supports(PlaybackState.ACTION_PLAY_PAUSE) else media.supports(PlaybackState.ACTION_PLAY)||media.supports(PlaybackState.ACTION_PLAY_PAUSE)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
         FilledTonalButton(onClick={result(MediaBridge.previous())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(52.dp).semantics{contentDescription="Previous track"}){Text("⏮",style=MaterialTheme.typography.titleLarge)}

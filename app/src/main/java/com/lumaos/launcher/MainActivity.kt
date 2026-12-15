@@ -28,6 +28,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.*
 import com.lumaos.launcher.ui.*
@@ -58,6 +65,18 @@ class MainActivity:ComponentActivity(){
     val prefs=remember{context.getSharedPreferences("luma_ui",0)}
     val legacy=remember{context.getSharedPreferences("launcher",0)}
     val cockpitStore=remember{CockpitPreferences(context)}
+    val performance=remember(context){DevicePerformance(context as android.app.Activity)}
+    var performanceMode by remember{mutableStateOf(PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:PerformanceMode.ADAPTIVE)}
+    var device by remember{mutableStateOf(performance.snapshot())}
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            try{while(true){device=performance.snapshot();delay(3000)}}finally{performance.restore()}
+        }
+    }
+    var showStartup by remember{mutableStateOf(prefs.getBoolean("startup_animation",true)&&!StartupSession.shown)}
+    var startupEnabled by remember{mutableStateOf(prefs.getBoolean("startup_animation",true))}
+    
     var cockpit by remember{mutableStateOf(cockpitStore.load())}
     val media by MediaBridge.state.collectAsStateWithLifecycle()
     var editCockpit by remember{mutableStateOf(false)}
@@ -89,6 +108,10 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(Unit){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}
     val valid=fix?.takeIf{it.usable(now)}
     val canEdit=canEditCockpit(fix,now)
+    val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,canEdit)
+    LaunchedEffect(motionBudget,lifecycle){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){performance.apply(motionBudget);kotlinx.coroutines.awaitCancellation()}
+    }
     LaunchedEffect(canEdit){if(!canEdit){editCockpit=false;confirmParked=false;resizeCockpit=false}}
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
     var query by remember{mutableStateOf("")}
@@ -101,13 +124,14 @@ class MainActivity:ComponentActivity(){
     var localMessage by remember{mutableStateOf<String?>(null)}
     val snackbar=remember{SnackbarHostState()}
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
+    CompositionLocalProvider(LocalMotionBudget provides motionBudget){
     LumaTheme(palette){
         Scaffold(snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(12.dp)){
                 val wide=maxWidth>=600.dp
                 val pages=listOf("Cockpit","Map","Music","Search","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
-                    AnimatedContent(targetState=page,modifier=modifier,label="Cockpit page"){current->
+                    AnimatedContent(targetState=page,modifier=modifier,transitionSpec={fadeIn(tween(motionBudget.durationMs)) togetherWith fadeOut(tween(motionBudget.durationMs/2))},label="Cockpit page"){current->
                         when(current){
                             "Cockpit"->CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,
@@ -123,7 +147,7 @@ class MainActivity:ComponentActivity(){
                             )
                             "Music"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit)
-                                MusicPanel(media,cockpit.music,canEdit&&cockpit.motion!=MotionMode.MINIMAL,false,allowNotifications,Modifier.weight(1f).fillMaxWidth())
+                                MusicPanel(media,cockpit.music,motionBudget.continuous,false,allowNotifications,Modifier.weight(1f).fillMaxWidth())
                                 TextButton(onClick={confirmParked=true},enabled=canEdit){Text("Change music style")}
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -165,6 +189,8 @@ class MainActivity:ComponentActivity(){
                             }
                             else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
+                                item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
+                                item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
                                 item{OutlinedButton(onClick={confirmParked=true},enabled=canEdit){Text("Customize cockpit and music")}}
                                 if(!canEdit)item{Text("Customization requires a reliable stationary GPS fix.",style=MaterialTheme.typography.bodySmall)}
                                 item{RoutePreferenceControls(options,vm::setOptions)}
@@ -186,13 +212,13 @@ class MainActivity:ComponentActivity(){
                     }
                 }
                 if(wide&&cockpit.dock!=DockSide.BOTTOM)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                    val rail: @Composable () -> Unit = {NavigationRail{pages.forEach{p->NavigationRailItem(selected=page==p,onClick={page=p},icon={Text(p.take(1))},label={Text(p)})}}}
+                    val rail: @Composable () -> Unit = {NavigationRail{pages.forEach{p->NavigationRailItem(selected=page==p,onClick={page=p},icon={DockGlyph(p,page==p)},label={Text(p)})}}}
                     if(cockpit.dock==DockSide.LEFT)rail()
                     content(Modifier.weight(1f).fillMaxHeight())
                     if(cockpit.dock==DockSide.RIGHT)rail()
                 }else Column(Modifier.fillMaxSize()){
                     content(Modifier.weight(1f).fillMaxWidth())
-                    NavigationBar{pages.forEach{p->NavigationBarItem(selected=page==p,onClick={page=p},icon={Text(p.take(1))},label={Text(p)})}}
+                    NavigationBar{pages.forEach{p->NavigationBarItem(selected=page==p,onClick={page=p},icon={DockGlyph(p,page==p)},label={Text(p)})}}
                 }
             }
         }
@@ -218,8 +244,11 @@ class MainActivity:ComponentActivity(){
         saving?.let{d->PlaceDialog(d.name,"Personal",{saving=null}){n,c->vm.save(d,n,c);saving=null}}
         editing?.let{p->PlaceDialog(p.name,p.category,{editing=null}){n,c->vm.rename(p,n,c);editing=null}}
         deleting?.let{p->AlertDialog(onDismissRequest={deleting=null},title={Text("Remove ${p.name}?")},confirmButton={TextButton(onClick={vm.delete(p);deleting=null}){Text("Remove")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
+        if(showStartup)androidx.compose.ui.window.Dialog(onDismissRequest={showStartup=false;StartupSession.shown=true},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){StartupReveal({showStartup=false;StartupSession.shown=true})}
+    }
     }
 }
+private object StartupSession{var shown=false}
 @Composable private fun PlaceDialog(initialName:String,initialCategory:String,close:()->Unit,save:(String,String)->Unit){
     var name by remember{mutableStateOf(initialName)}
     var category by remember{mutableStateOf(initialCategory)}

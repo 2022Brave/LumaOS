@@ -26,7 +26,7 @@ fun CockpitScreen(
     onPit:()->Unit,original:Destination?,onResume:()->Unit,recovery:Destination?,onRecover:()->Unit,
     onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier
 ){
-    val rich=canEdit&&config.motion!=MotionMode.MINIMAL
+    val rich=LocalMotionBudget.current.continuous
     Column(modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
             Text("LumaOS",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
