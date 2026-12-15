@@ -47,3 +47,6 @@ fun manoeuvreGlyph(instruction:String):ManoeuvreGlyph{
         else->ManoeuvreGlyph.UNKNOWN
     }
 }
+
+/** Camera perspective only; independent from route guidance and GPS data. */
+fun preferredMapTilt(perspective:Boolean):Double=if(perspective)45.0 else 0.0
