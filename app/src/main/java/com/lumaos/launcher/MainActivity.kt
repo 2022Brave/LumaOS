@@ -64,6 +64,11 @@ class MainActivity:ComponentActivity(){
 @Composable private fun LumaApp(activity:android.app.Activity,vm:LumaViewModel,performance:DevicePerformance,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
     val context=LocalContext.current
     val prefs=remember{context.getSharedPreferences("luma_ui",0)}
+    var dashboard by remember{mutableStateOf(DashboardSettings(prefs.getBoolean("weather",false),prefs.getInt("speed_correction",0),prefs.getBoolean("overspeed",false),prefs.getInt("warning_kmh",80),prefs.getBoolean("warning_sound",false)).sanitized())}
+    fun saveDashboard(next:DashboardSettings){
+        dashboard=next.sanitized()
+        prefs.edit().putBoolean("weather",dashboard.weather).putInt("speed_correction",dashboard.speedCorrection).putBoolean("overspeed",dashboard.warning).putInt("warning_kmh",dashboard.warningKmh).putBoolean("warning_sound",dashboard.sound).apply()
+    }
     val legacy=remember{context.getSharedPreferences("launcher",0)}
     val cockpitStore=remember{CockpitPreferences(context)}
     val launcherCatalog=remember{LauncherCatalog(context)}
@@ -109,6 +114,7 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(Unit){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}
     val valid=fix?.takeIf{it.usable(now)}
     val canEdit=canEditCockpit(fix,now)
+    val dashboardInfo=rememberDashboardInfo(dashboard,fix,native.route!=null||native.busy,externalActive)
     val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,canEdit)
     LaunchedEffect(motionBudget,lifecycle){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){performance.apply(motionBudget);kotlinx.coroutines.awaitCancellation()}
@@ -140,7 +146,7 @@ class MainActivity:ComponentActivity(){
                                     TextButton(onClick={page="Control"}){Text("Controls")}
                                 }
                                 CockpitScreen(
-                                config=cockpit,fix=valid,native=native,guidance=guidance,media=media,
+                                config=cockpit,fix=valid,native=native,guidance=guidance,media=media,dashboard=dashboard,dashboardInfo=dashboardInfo,
                                 canEdit=canEdit,editEnabled=canEdit&&resizeCockpit,
                                 onChange={next->if(canEdit&&resizeCockpit||next.copy(layout=cockpit.layout)==cockpit)saveCockpit(next)},
                                 onCustomize={confirmParked=true},onFinishEdit={resizeCockpit=false},
@@ -199,6 +205,7 @@ class MainActivity:ComponentActivity(){
                             else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
                                 item{UpdatePanel()}
+                                item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}
                                 item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
                                 item{BenchmarkPanel(activity,canEdit)}
                                 item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}

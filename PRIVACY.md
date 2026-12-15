@@ -6,3 +6,5 @@ Optional notification access also grants Android MediaSession access. LumaOS rea
 The update client requests public stable release metadata and APK/checksum assets from GitHub. No personal information or signing secrets are sent. Android system download service may continue while the app is closed; installation requires explicit confirmation.
 
 The launcher enumerates installed launchable apps and icon packs locally. Bluetooth permission is optional and used for adapter/profile status and paired-device count. USB and battery readings remain local. Frame timing samples stay in memory. LumaOS does not read device contents, vehicle bus data or upload installed-app lists.
+
+Optional online weather is off by default. When enabled, rounded coordinates (0.05-degree grid) are sent to Open-Meteo no more frequently than every 15 minutes in a resumed activity. No weather location history is persisted. Speed warning and display calibration are local.
