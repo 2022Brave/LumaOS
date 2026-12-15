@@ -53,3 +53,6 @@ Portrait to landscape and reverse must feel like one continuous cockpit, not an 
 
 ## Signature redesign pass 1
 Height-aware three-column large cockpit, compact landscape split and map-first portrait. Low-cost native tonal rim surfaces, prominent actual GPS speed, reduced chrome, compact journey metrics, map controls overlay, compact music transport layout, palette-bound route/marker and complete Material semantic color roles. Seven new palette entries append without changing existing saved indices; full six-stop reference ramps remain above. Pinned shortcuts remain in app drawer and portrait; wide shortcut placement and custom dock still need refinement. Visual QA on hardware remains pending; this is not a claim of matching all locked images or integrating all reference libraries.
+
+## Signature redesign pass 2
+Custom native side/bottom dock with selected tonal shape morph, bounded press scale and accessible tab semantics, compact scrollable side dock, palette swatches, nine categorized Settings sections with back navigation. Adaptive cached tonal gradients and rim contrast; no blur or actual optical refraction. Existing navigation, update and diagnostics controls retained. No full visual acceptance claimed. Other concept families, richer material and motion, indoor setup and physical verification remain pending.

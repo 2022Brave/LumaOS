@@ -16,6 +16,7 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -96,6 +97,9 @@ class MainActivity:ComponentActivity(){
     var make by remember{mutableIntStateOf(prefs.getInt("make",legacy.getInt("luma_make",0)).coerceIn(makes.indices))}
     var palette by remember{mutableIntStateOf(prefs.getInt("palette",legacy.getInt("luma_palette",0).takeIf{it>0}?.minus(1)?:defaultPalettes[make]).coerceIn(palettes.indices))}
     var page by rememberSaveable{mutableStateOf("Cockpit")}
+    var settingsSectionName by rememberSaveable{mutableStateOf("")}
+    val settingsSection=SettingsSection.entries.firstOrNull{it.name==settingsSectionName}
+    androidx.activity.compose.BackHandler(page=="Settings"&&settingsSection!=null){settingsSectionName=""}
     val fix by vm.gps.fixes.collectAsStateWithLifecycle()
     val guidance by vm.guidance.collectAsStateWithLifecycle()
     val native by vm.native.collectAsStateWithLifecycle()
@@ -214,48 +218,74 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                             }
-                            else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                                item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
-                                item{UpdatePanel(canInstallNow=canEdit&&native.route==null&&!native.busy&&!externalActive)}
-                                item{OfflinePanel(canEdit&&native.route==null&&!native.busy)}
-                                item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canEdit)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
-                                item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}
-                                item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
-                                item{BenchmarkPanel(activity,canEdit)}
-                                item{EnergyPanel(canEdit)}
-                                item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
-                                item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
-                                item{OutlinedButton(onClick={confirmParked=true},enabled=canEdit){Text("Customize cockpit and music")}}
-                                if(!canEdit)item{Text("Customization requires a reliable stationary GPS fix.",style=MaterialTheme.typography.bodySmall)}
-                                item{RoutePreferenceControls(options,vm::setOptions)}
-                                item{ExternalProviderControls(preferred,vm::preferExternal)}
-                                if(android.os.Build.VERSION.SDK_INT>=33)item{TextButton(onClick={notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)}){Text("Allow navigation notification")}}
-                                item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
-                                item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
-                                item{Text("Manufacturer: ${makes[make]}",style=MaterialTheme.typography.titleLarge)}
-                                items(makes){name->TextButton(onClick={make=makes.indexOf(name);palette=defaultPalettes[make];prefs.edit().putInt("make",make).putInt("palette",palette).apply()}){Text(name)}}
-                                item{Text("Free palettes",style=MaterialTheme.typography.titleLarge)}
-                                items(palettes){p->OutlinedButton(onClick={palette=palettes.indexOf(p);prefs.edit().putInt("palette",palette).apply()}){Text(p.name)}}
-                                item{Button(onClick=allowLocation){Text("Location access")}}
-                                item{Button(onClick=allowNotifications){Text("Notification access")}}
-                                item{Button(onClick=chooseHome,enabled=!BuildConfig.DEBUG){Text("Choose default launcher")}}
-                                item{OutlinedButton(onClick={context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}){Text("Switch to another launcher")}}
-                                item{Text("LumaOS 2.0 development foundation · GPL-3.0. Source: github.com/2022Brave/LumaOS. Original StradaOS project credited in repository.")}
-                            }
+                            else->key(settingsSectionName){LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    if(settingsSection!=null)TextButton(onClick={settingsSectionName=""}){Text("‹ Back")}
+                                    Text(settingsSection?.title?:"Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
+                                }}
+                                when(settingsSection){
+                                    null->items(SettingsSection.entries,key={it.name}){section->SettingsSectionTile(section){settingsSectionName=section.name}}
+                                    SettingsSection.APPEARANCE->{
+                                        item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canEdit)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
+                                        item{Text("Manufacturer: ${makes[make]}",style=MaterialTheme.typography.titleLarge)}
+                                        items(makes){name->TextButton(onClick={make=makes.indexOf(name);palette=defaultPalettes[make];prefs.edit().putInt("make",make).putInt("palette",palette).apply()}){Text(name)}}
+                                        item{Text("Free palettes",style=MaterialTheme.typography.titleLarge)}
+                                        items(palettes){p->SignatureSurface(Modifier.fillMaxWidth().clickable{palette=palettes.indexOf(p);prefs.edit().putInt("palette",palette).apply()}){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){Text(p.name,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);listOf(p.background,p.surface,p.container,p.accent,p.text).forEach{color->Surface(color=androidx.compose.ui.graphics.Color(color),shape=MaterialTheme.shapes.small,modifier=Modifier.size(18.dp)){} };if(palette==palettes.indexOf(p))Text("✓",color=MaterialTheme.colorScheme.primary)}}}
+                                    }
+                                    SettingsSection.COCKPIT->{
+                                        item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}
+                                        item{OutlinedButton(onClick={confirmParked=true},enabled=canEdit){Text("Customize cockpit and music")}}
+                                        if(!canEdit)item{Text("Customization requires a reliable stationary GPS fix.",style=MaterialTheme.typography.bodySmall)}
+                                    }
+                                    SettingsSection.NAVIGATION->{
+                                        item{OfflinePanel(canEdit&&native.route==null&&!native.busy)}
+                                        item{RoutePreferenceControls(options,vm::setOptions)}
+                                        item{ExternalProviderControls(preferred,vm::preferExternal)}
+                                        item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
+                                        item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
+                                    }
+                                    SettingsSection.MUSIC->{
+                                        item{Text("Player style",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MusicStyle.entries.forEach{style->FilterChip(cockpit.music==style,{saveCockpit(cockpit.copy(music=style))},{Text(style.label)},enabled=canEdit)}}}
+                                        item{OutlinedButton(onClick={page="Music"}){Text("Open music player")}}
+                                    }
+                                    SettingsSection.CONNECTIVITY->{
+                                        item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
+                                    }
+                                    SettingsSection.PERFORMANCE->{
+                                        item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
+                                        item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
+                                    }
+                                    SettingsSection.PERMISSIONS->{
+                                        if(android.os.Build.VERSION.SDK_INT>=33)item{TextButton(onClick={notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)}){Text("Allow navigation notification")}}
+                                        item{Button(onClick=allowLocation){Text("Location access")}}
+                                        item{Button(onClick=allowNotifications){Text("Notification access")}}
+                                        item{Button(onClick=chooseHome,enabled=!BuildConfig.DEBUG){Text("Choose default launcher")}}
+                                        item{OutlinedButton(onClick={context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}){Text("Switch to another launcher")}}
+                                    }
+                                    SettingsSection.UPDATE->{
+                                        item{UpdatePanel(canInstallNow=canEdit&&native.route==null&&!native.busy&&!externalActive)}
+                                    }
+                                    SettingsSection.ADVANCED->{
+                                        item{BenchmarkPanel(activity,canEdit)}
+                                        item{EnergyPanel(canEdit)}
+                                        item{Text("LumaOS 2.0 development foundation · GPL-3.0. Source: github.com/2022Brave/LumaOS. Original StradaOS project credited in repository.")}
+                                    }
+                                }
+                            }}
                         }
                     }
                 }
                 // Keep the same page composition while the dock moves between edges.
                 val currentContent by rememberUpdatedState(content)
                 val retainedContent=remember{movableContentOf<Modifier>{m->currentContent(m)}}
-                if(wide&&cockpit.dock!=DockSide.BOTTOM)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                    val rail: @Composable () -> Unit = {NavigationRail(modifier=Modifier.orientationReflow(horizontal=true)){pages.forEach{p->NavigationRailItem(selected=page==p,onClick={page=p},icon={DockGlyph(p,page==p)},label={Text(p)})}}}
+                if(wide&&cockpit.dock!=DockSide.BOTTOM)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    val rail: @Composable () -> Unit = {PremiumDock(pages,page,true,{p->if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p})}
                     if(cockpit.dock==DockSide.LEFT)rail()
                     retainedContent(Modifier.weight(1f).fillMaxHeight())
                     if(cockpit.dock==DockSide.RIGHT)rail()
                 }else Column(Modifier.fillMaxSize()){
                     retainedContent(Modifier.weight(1f).fillMaxWidth())
-                    NavigationBar(modifier=Modifier.orientationReflow(horizontal=false)){pages.forEach{p->NavigationBarItem(selected=page==p,onClick={page=p},icon={DockGlyph(p,page==p)},label={Text(p)})}}
+                    PremiumDock(pages,page,false,{p->if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p})
                 }
             }
         }
