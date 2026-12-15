@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun CockpitScreen(
-    config:CockpitConfig,fix:Fix?,native:LumaViewModel.NativeState,guidance:Guidance?,media:MediaSnapshot,
+    config:CockpitConfig,fix:Fix?,native:LumaViewModel.NativeState,guidance:Guidance?,media:MediaSnapshot,dashboard:DashboardSettings,dashboardInfo:DashboardInfo,
     canEdit:Boolean,editEnabled:Boolean,onChange:(CockpitConfig)->Unit,onCustomize:()->Unit,onFinishEdit:()->Unit,onSearch:()->Unit,onMap:()->Unit,
     onMusic:()->Unit,onStop:()->Unit,onPermission:()->Unit,onLocation:()->Unit,onPin:(Coordinates)->Unit,
     onPit:()->Unit,original:Destination?,onResume:()->Unit,recovery:Destination?,onRecover:()->Unit,
@@ -30,11 +30,19 @@ fun CockpitScreen(
     Column(modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
             Text("LumaOS",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
-            Text(fix?.speedKmh?.let{"${it.roundToInt()} km/h"}?:"GPS —",style=MaterialTheme.typography.titleMedium)
+            Column(horizontalAlignment=Alignment.End){
+                Text(dashboardInfo.clock,style=MaterialTheme.typography.titleMedium)
+                Text(dashboard.corrected(fix?.speedKmh)?.let{"${it.roundToInt()} km/h"}?:"GPS —",style=MaterialTheme.typography.titleMedium,color=if(dashboardInfo.overspeed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            }
             if(fix==null)TextButton(onClick=onLocation){Text("GPS")}
             if(canEdit)TextButton(onClick=onCustomize){Text("Customize")}
             if(editEnabled)TextButton(onClick=onFinishEdit){Text("Done")}
         }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+            Text(dashboardInfo.date,style=MaterialTheme.typography.labelSmall)
+            dashboardInfo.weather?.let{Text(it+" · Open-Meteo",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
+        }
+        if(dashboardInfo.overspeed)Text("Personal speed threshold exceeded: ${dashboard.warningKmh} km/h",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.error)
         NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume)
         if(recovery!=null&&native.route==null&&!native.busy){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -50,7 +58,7 @@ fun CockpitScreen(
             when(config.layout){
                 CockpitLayout.MAP->LiveMap(fix,native.route,Modifier.fillMaxSize(),onPin)
                 CockpitLayout.MUSIC->MusicPanel(media,config.music,rich,false,onPermission,Modifier.fillMaxSize())
-                CockpitLayout.INSTRUMENTS->InstrumentPanel(fix,native,Modifier.fillMaxSize())
+                CockpitLayout.INSTRUMENTS->InstrumentPanel(fix,native,Modifier.fillMaxSize(),dashboard,dashboardInfo.overspeed)
                 CockpitLayout.SPLIT->{
                     if(wide){
                         val density=LocalDensity.current
@@ -146,9 +154,9 @@ fun CockpitScreen(
         }
     }
 }
-@Composable private fun InstrumentPanel(fix:Fix?,native:LumaViewModel.NativeState,modifier:Modifier=Modifier){
-    val speed=fix?.speedKmh
-    val accent=MaterialTheme.colorScheme.primary
+@Composable private fun InstrumentPanel(fix:Fix?,native:LumaViewModel.NativeState,modifier:Modifier=Modifier,dashboard:DashboardSettings=DashboardSettings(),overspeed:Boolean=false){
+    val speed=dashboard.corrected(fix?.speedKmh)
+    val accent=if(overspeed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val muted=MaterialTheme.colorScheme.surfaceVariant
     Column(modifier,horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
         Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){

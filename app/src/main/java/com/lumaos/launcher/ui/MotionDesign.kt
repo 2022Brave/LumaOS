@@ -57,6 +57,7 @@ val LocalMotionBudget=staticCompositionLocalOf{MotionBudget(1,60f)}
             "Cockpit"->{drawArc(color,145f,250f,false,topLeft=Offset(w*.12f,h*.12f),size=androidx.compose.ui.geometry.Size(w*.76f,h*.76f),style=Stroke(sw));line(.5f,.52f,.73f,.31f);drawCircle(color,w*.055f,Offset(w*.5f,h*.52f))}
             "Map"->{path(.1f,.24f,.36f,.12f,.64f,.24f,.9f,.12f,.9f,.76f,.64f,.88f,.36f,.76f,.1f,.88f,.1f,.24f);line(.36f,.12f,.36f,.76f);line(.64f,.24f,.64f,.88f)}
             "Music"->{line(.39f,.2f,.39f,.73f);line(.39f,.2f,.82f,.12f);line(.82f,.12f,.82f,.61f);drawCircle(color,w*.13f,Offset(w*.26f,h*.75f));drawCircle(color,w*.13f,Offset(w*.69f,h*.63f))}
+            "Apps"->{for(row in 0..2)for(col in 0..2)drawCircle(color,w*.07f,Offset(w*(.22f+col*.28f),h*(.22f+row*.28f)))}
             "Search"->{drawCircle(color,w*.27f,Offset(w*.42f,h*.42f),style=Stroke(sw));line(.62f,.62f,.86f,.86f)}
             "Saved"->path(.25f,.13f,.75f,.13f,.75f,.88f,.5f,.68f,.25f,.88f,.25f,.13f)
             else->{drawCircle(color,w*.29f,style=Stroke(sw));drawCircle(color,w*.10f,style=Stroke(sw));for(i in 0..7){val a=i*Math.PI/4;line(.5f+(.30*kotlin.math.cos(a)).toFloat(),.5f+(.30*kotlin.math.sin(a)).toFloat(),.5f+(.43*kotlin.math.cos(a)).toFloat(),.5f+(.43*kotlin.math.sin(a)).toFloat())}}
