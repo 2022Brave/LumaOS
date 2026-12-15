@@ -1,36 +1,14 @@
-# Privacidad
+# LumaOS privacy (2.0 development)
+Location permission is optional. GPS is processed locally; explicit destination search sends the query and available usable location bias to Photon. Native route requests transmit the origin and destination coordinates to Valhalla or the eligible OSRM fallback, including automatic reroutes during a user-started journey. Pit-stop search sends a location on the remaining route to Photon. A user-selected native route may continue via an ongoing location foreground service after the app leaves the screen; stop it from LumaOS or its notification. No automatic boot start or background location permission. Saved places and recovery destination are stored locally. User-initiated JSON export contains precise locations and is not encrypted by LumaOS; choose a trusted file destination. Imports merge validated records without overwriting existing entries. Optional notification access considers only supported navigation packages and keeps active guidance snapshots in memory. No advertising, analytics, paid activation or remote telemetry. External services and apps have their own privacy policies.
 
-StradaOS **no tiene cuentas, anuncios, rastreadores ni analíticas**, y no envía tus datos a servidores propios.
+Optional notification access also grants Android MediaSession access. LumaOS reads current media metadata, artwork and playback status locally, and issues transport commands when controls are pressed. No media history is uploaded or stored.
 
-> La política completa de StradaOS y StradaOS Link (versión de Google Play y de GitHub, en español e inglés) está en **https://stradaos.org/privacidad.html**. Contacto: stradaoslauncher@gmail.com.
+The update client requests public stable release metadata and APK/checksum assets from GitHub. No personal information or signing secrets are sent. Android system download service may continue while the app is closed; installation requires explicit confirmation.
 
-## Qué usa y para qué
+The launcher enumerates installed launchable apps and icon packs locally. Bluetooth permission is optional and used for adapter/profile status and paired-device count. USB and battery readings remain local. Frame timing samples stay in memory. LumaOS does not read device contents, vehicle bus data or upload installed-app lists.
 
-| Dato | Para qué | ¿Sale del equipo? |
-|---|---|---|
-| Ubicación (GPS) | Velocímetro, mapa, clima y, si lo activas, el recordatorio de cambio de aceite (solo se guarda en el equipo la distancia recorrida, no los lugares) | Para el mapa, los servidores de mapas reciben qué zona descargar, como en cualquier mapa web. Para el límite de velocidad y las alertas de vía, los servidores Overpass de OpenStreetMap reciben qué zona de calles descargar (se guarda en el equipo para no volver a pedirla). Para el clima, la latitud y longitud aproximadas se envían a [Open-Meteo](https://open-meteo.com) y, si el equipo no sabe el nombre de la ciudad, a [BigDataCloud](https://www.bigdatacloud.com). |
-| Destinos que buscas (navegación, opcional) | Encontrar el lugar y la ruta | Sí: el texto que escribes va a Photon (Komoot) y Nominatim (OpenStreetMap); el origen y el destino de la ruta, a OSRM / routing.openstreetmap.de, y a TomTom solo si escribes tu propia clave. La posición también va a Photon para el nombre de la calle. |
-| Compras de temas (versión de Google Play) | Desbloquear los temas de pago | El pago lo procesa Google Play; StradaOS solo recibe la confirmación de qué tema compraste. |
-| Pista en reproducción | Mostrar la canción en el reproductor | No, salvo que actives *Ajustes → Música → Buscar carátulas en internet*: entonces, si una canción llega sin carátula, su título y artista se envían a [MusicBrainz](https://musicbrainz.org) y, si ahí no está, a iTunes (Apple) para encontrar la portada. |
-| Foto del vehículo | Mostrarla en la pantalla de inicio | No. Se procesa y se guarda en el equipo. |
-| Lista de apps instaladas | Accesos directos y cajón de apps | No. |
-| Datos del motor (OBD-II), VIN y códigos de falla | Pantalla «Vehículo» y alertas por voz, si conectas un escáner | No, salvo que configures una IA: entonces, al explicar un código, se envían a tu proveedor (Anthropic, OpenAI, Google Gemini, Groq, OpenRouter u otro compatible, con tu propia API key) el código, el vehículo que escribiste y los datos del motor de ese momento. El VIN solo se envía si lo activas en *⚙ → Inteligencia artificial*. Nunca la ubicación. Las respuestas se guardan en el equipo. |
+Optional online weather is off by default. When enabled, rounded coordinates (0.05-degree grid) are sent to Open-Meteo no more frequently than every 15 minutes in a resumed activity. No weather location history is persisted. Speed warning and display calibration are local.
 
-## Conexiones de red
+Offline map and experimental road graph files are explicitly selected by the user and stored privately on the device. Offline graph mode computes locally without online routing requests. The map archive's license and coverage must be verified by the user.
 
-- **Mapas:** OpenStreetMap (servidores comunitarios), OpenTopoMap y Esri.
-- **Clima:** Open-Meteo (y BigDataCloud para el nombre de la ciudad).
-- **Mapa sin conexión:** solo si eliges *Descargar un mapa*, el archivo del país se baja de `download.mapsforge.org`. Después el mapa se dibuja en el equipo, sin conexión.
-- **IA para códigos de falla (opcional):** solo si pones tu API key en *Vehículo → ⚙ → Inteligencia artificial*: `api.anthropic.com` o la dirección que escribas.
-- **Carátulas (opcional):** solo si activas *Buscar carátulas en internet*: `musicbrainz.org` (título y artista) y `coverartarchive.org` / `archive.org` (la imagen); si ahí no está, `itunes.apple.com` (título y artista) y `mzstatic.com` (la imagen), y si tampoco, `api.deezer.com` (título y artista) y `dzcdn.net` (la imagen). Las carátulas se guardan en el equipo. En Android 4.x, si la pantalla no logra la conexión segura con esos servidores, esa consulta se repite sin cifrar (http): viajan los mismos datos, el título y el artista o la imagen.
-- **Pantalla del celular (opcional, StradaOS Link):** solo si la enciendes en *Ajustes → Conexión*. StradaOS avisa en la red local (Wi-Fi) que está ahí y recibe el video de la pantalla del celular que tú conectas con la app StradaOS Link. Todo queda dentro de tu red: no pasa por internet ni por servidores, y no se guarda nada.
-- **Rutas y búsqueda de destinos:** Photon (Komoot), Nominatim, OSRM y routing.openstreetmap.de; TomTom solo con tu propia clave.
-- **Actualizaciones (solo versión de GitHub):** GitHub (`api.github.com`, `raw.githubusercontent.com`) y jsDelivr, para saber si hay una versión nueva. Se puede desactivar en *Ajustes → Acerca de*.
-
-## Permisos
-
-- **Accesibilidad** («Carátula de Android Auto», solo versión de GitHub): solo escucha las notificaciones de Open Headunit para leer la carátula. Es opcional.
-- **Acceso a notificaciones** (Android 5+): solo para leer la canción que suena. Es opcional.
-- **Almacenamiento:** solo para buscar o guardar el archivo del mapa sin conexión (`Download/StradaOS`). Es opcional.
-
-El diagnóstico de *Ajustes → Sistema → Exportar diagnóstico* se guarda en la memoria del equipo y solo lo compartes tú, si quieres.
+While visible, LumaOS observes system Bluetooth/USB change broadcasts and queries actual connection state. Factory app assignments remain local. Optional device ambient sensor and short diagnostic samples stay in memory. No Bluetooth addresses, raw CANbus data or vehicle commands are collected.

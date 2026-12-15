@@ -31,15 +31,165 @@ jobs:
         run: bash scripts/test-verify-signer.sh
       - name: Test automatic release policy
         run: bash scripts/test-release-policy.sh
-      - name: Compile Android test APK
-        run: bash gradlew --no-daemon :app:assembleDebug
+      - name: Run JVM tests and compile debug and instrumented test APKs
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: LumaOS-test-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-  signed-release:
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LumaOS-instrumentation-apk
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+  android-runtime:
     needs: verify
+    if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download verified debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: LumaOS-test-apk
+          path: ${{ runner.temp }}/luma-runtime/app
+      - name: Download matching instrumentation APK
+        uses: actions/download-artifact@v4
+        with:
+          name: LumaOS-instrumentation-apk
+          path: ${{ runner.temp }}/luma-runtime/test
+      - name: Install emulator host runtime dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libegl1 libgles2 libvulkan1 libnss3 libx11-6 libxcb1 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxrender1 libxtst6 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libasound2t64
+      - name: Run Android instrumentation on API ${{ matrix.api }}
+        shell: bash
+        env:
+          TEST_API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          IMAGE="system-images;android-$TEST_API;google_apis;x86_64"
+          sdkmanager --install "$IMAGE"
+          # Use the same explicit Android configuration root for avdmanager and emulator.
+          # Avoid runner-specific HOME/ANDROID_SDK_HOME differences.
+          unset ANDROID_SDK_HOME
+          export ANDROID_USER_HOME="$RUNNER_TEMP/luma-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_NAME=luma-ci
+          AVD_PATH="$ANDROID_AVD_HOME/$AVD_NAME.avd"
+          AVD_MANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
+          printf 'no\n' | "$AVD_MANAGER" create avd --force --name "$AVD_NAME" --package "$IMAGE" --abi x86_64 --path "$AVD_PATH" 2>&1 | tee "$RUNNER_TEMP/luma-avd-create.log"
+          # Verify actual files rather than trusting avdmanager's exit status.
+          ls -la "$ANDROID_AVD_HOME"
+          "$AVD_MANAGER" list avd | tee -a "$RUNNER_TEMP/luma-avd-create.log"
+          test -s "$AVD_PATH/config.ini" || { echo "::error::AVD hardware configuration not created"; exit 1; }
+          test -s "$ANDROID_AVD_HOME/$AVD_NAME.ini" || { echo "::error::AVD discovery metadata not created"; exit 1; }
+          grep -Fx "path=$AVD_PATH" "$ANDROID_AVD_HOME/$AVD_NAME.ini"
+          EMULATOR="$SDK/emulator/emulator"
+          # QEMU depends on private libraries shipped in emulator/lib64 and Qt.
+          # Raw ldd without the launcher environment is not a valid readiness gate.
+          # Use the official launcher itself for the mandatory executable checks.
+          "$EMULATOR" -version 2>&1 | tee "$RUNNER_TEMP/luma-emulator-preflight.log"
+          "$EMULATOR" -list-avds | tee -a "$RUNNER_TEMP/luma-emulator-preflight.log"
+          grep -Fx "$AVD_NAME" "$RUNNER_TEMP/luma-emulator-preflight.log" || { echo "::error::Emulator cannot discover verified AVD"; exit 1; }
+          "$EMULATOR" -accel-check 2>&1 | tee -a "$RUNNER_TEMP/luma-emulator-preflight.log"
+          adb start-server
+          export ANDROID_SERIAL=emulator-5554
+          LOG="$RUNNER_TEMP/luma-emulator.log"
+          "$EMULATOR" -avd "$AVD_NAME" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -accel on -camera-front none -camera-back none -memory 2048 -cores 2 > "$LOG" 2>&1 &
+          EMU_PID=$!
+          cleanup(){
+            rc=$?
+            if [[ "$rc" != 0 ]]; then
+              echo "::error::Emulator or instrumentation failed (exit $rc)"
+              tail -n 200 "$LOG" || true
+              adb devices -l || true
+              timeout 15 adb logcat -d -t 200 > "$RUNNER_TEMP/luma-logcat.txt" 2>&1 || true
+            fi
+            timeout 10 adb emu kill >/dev/null 2>&1 || true
+            kill "$EMU_PID" 2>/dev/null || true
+            return "$rc"
+          }
+          trap cleanup EXIT
+          BOOTED=0
+          for i in $(seq 1 180); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "::error::Emulator exited before Android boot"
+              exit 1
+            fi
+            READY=$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [[ "$READY" == 1 ]] && timeout 10 adb shell pm path android >/dev/null 2>&1; then
+              BOOTED=1
+              break
+            fi
+            if (( i % 15 == 0 )); then adb devices -l; tail -n 5 "$LOG" || true; fi
+            sleep 3
+          done
+          [[ "$BOOTED" == 1 ]] || { echo "::error::Android did not finish booting"; exit 1; }
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          # Reuse the exact APK pair compiled by verify; no second Gradle/plugin resolution.
+          [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "$TEST_API" ]]
+          shopt -s nullglob
+          APP_APKS=("$RUNNER_TEMP"/luma-runtime/app/*.apk)
+          TEST_APKS=("$RUNNER_TEMP"/luma-runtime/test/*.apk)
+          [[ ${#APP_APKS[@]} == 1 && ${#TEST_APKS[@]} == 1 ]]
+          sha256sum "${APP_APKS[0]}" "${TEST_APKS[0]}"
+          adb install -t "${APP_APKS[0]}"
+          adb install -t "${TEST_APKS[0]}"
+          RUNNER="com.lumaos.launcher.debug.test/androidx.test.runner.AndroidJUnitRunner"
+          adb shell pm list instrumentation | tee "$RUNNER_TEMP/luma-instrumentation-list.txt"
+          grep -F "instrumentation:$RUNNER (target=com.lumaos.launcher.debug)" "$RUNNER_TEMP/luma-instrumentation-list.txt"
+          # adb may return zero for failed JUnit tests. Require raw success
+          # statuses, runner completion and the full expected minimum suite size.
+          REPORT="$RUNNER_TEMP/luma-instrumentation.txt"
+          timeout 600 adb shell am instrument -w -r "$RUNNER" | tr -d '\r' | tee "$REPORT"
+          grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$REPORT"
+          grep -Eq '^OK \([0-9]+ tests?\)[[:space:]]*$' "$REPORT"
+          if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -[1-9][0-9]*[[:space:]]*$|^INSTRUMENTATION_FAILED:|^INSTRUMENTATION_ABORTED:|FAILURES!!!' "$REPORT"; then
+            echo "::error::Instrumentation reported failure or skipped tests"
+            exit 1
+          fi
+          PASSED=$(awk '/^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$/ {n++} END {print n+0}' "$REPORT")
+          [[ "$PASSED" -ge 8 ]] || { echo "::error::Expected at least eight instrumentation tests, got $PASSED"; exit 1; }
+          echo "Android API $TEST_API: $PASSED instrumentation tests passed" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve Android test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-runtime-api-${{ matrix.api }}
+          path: |
+            ${{ runner.temp }}/luma-instrumentation.txt
+            ${{ runner.temp }}/luma-instrumentation-list.txt
+            ${{ runner.temp }}/luma-emulator.log
+            ${{ runner.temp }}/luma-logcat.txt
+            ${{ runner.temp }}/luma-emulator-preflight.log
+            ${{ runner.temp }}/luma-avd-create.log
+          if-no-files-found: warn
+  signed-release:
+    needs: [verify, android-runtime]
     if: github.repository == '2022Brave/LumaOS' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -142,6 +292,25 @@ jobs:
             app/build/outputs/apk/release/*.sha256
           if-no-files-found: error
           retention-days: 7
+      - name: Compare candidate with previous stable signed APK
+        if: steps.release_gate.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The existing stable release must be upgrade-compatible before publication.
+          TAG=$(gh release view --json tagName --jq .tagName)
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          OLD="LumaOS-${TAG#v}.apk"
+          DIR="$RUNNER_TEMP/luma-previous"
+          mkdir -p "$DIR"
+          gh release download "$TAG" --pattern "$OLD" --pattern "$OLD.sha256" --dir "$DIR"
+          EXPECTED=$(awk -v name="$OLD" '$2==name && $1 ~ /^[0-9a-fA-F]+$/ && length($1)==64 {print tolower($1)}' "$DIR/$OLD.sha256")
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          ACTUAL=$(sha256sum "$DIR/$OLD" | cut -d' ' -f1)
+          [[ "$ACTUAL" == "$EXPECTED" ]]
+          bash scripts/check-upgrade-apks.sh "$DIR/$OLD" "$APK"
       - name: Publish verified new version
         if: steps.release_gate.outputs.publish == 'true'
         env:

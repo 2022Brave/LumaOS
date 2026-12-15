@@ -1,0 +1,260 @@
+package com.lumaos.launcher
+
+import android.app.Application
+import android.net.Uri
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.lumaos.launcher.core.*
+import com.lumaos.launcher.data.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null)
+class LumaViewModel(app:Application):AndroidViewModel(app){
+    val gps=Gps(app)
+    private val repo=PlaceRepository(app)
+    val places=repo.places.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
+    val guidance=GuidanceBus.guidance
+    val connected=GuidanceBus.connected
+    private val _search=MutableStateFlow(SearchState())
+    val search=_search.asStateFlow()
+    private val _message=MutableStateFlow<String?>(null)
+    val message=_message.asStateFlow()
+    private var job:Job?=null
+    private var lastQueryAt=-3000L
+    private val photon=Photon()
+    private val routing=Routing(OfflineAssets.get(app))
+    data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null)
+    private val _native=MutableStateFlow(NativeState())
+    val native=_native.asStateFlow()
+    private var tracker:RouteTracker?=null
+    private var routeJob:Job?=null
+    private var preparingPreview=false
+    private var lastRouteRequest=-60000L
+    private var generation=0L
+    private val recovery=JourneyRecovery(app)
+    private val preferences=app.getSharedPreferences("luma_navigation",0)
+    private val _resume=MutableStateFlow(recovery.read())
+    val resumeDestination=_resume.asStateFlow()
+    private val _voiceEnabled=MutableStateFlow(preferences.getBoolean("voice",true))
+    val voiceEnabled=_voiceEnabled.asStateFlow()
+    private val planner=VoicePlanner()
+    private val voice=NativeVoice(app)
+    private var foreground=false
+    private var serviceRequested=false
+    private var serviceActive=false
+    private var lastGpsRecovery=0L
+    private val _options=MutableStateFlow(RouteOptions(preferences.getBoolean("avoidTolls",false),preferences.getBoolean("avoidHighways",false)))
+    val options=_options.asStateFlow()
+    fun setOptions(value:RouteOptions){_options.value=value;preferences.edit().putBoolean("avoidTolls",value.avoidTolls).putBoolean("avoidHighways",value.avoidHighways).apply()}
+    private var activeOptions=RouteOptions()
+    data class Preview(val routes:List<DrivingRoute>,val options:RouteOptions,val origin:Coordinates,val created:Long,val pit:Boolean)
+    private val _preview=MutableStateFlow<Preview?>(null)
+    val preview=_preview.asStateFlow()
+    data class PitState(val busy:Boolean=false,val candidates:List<PitCandidate> = emptyList(),val error:String?=null)
+    private val _pit=MutableStateFlow(PitState())
+    val pit=_pit.asStateFlow()
+    private var pitJob:Job?=null
+    private var lastPitRequest=-60000L
+    private val _original=MutableStateFlow<Destination?>(null)
+    val originalDestination=_original.asStateFlow()
+    private val _preferred=MutableStateFlow<Provider?>(null)
+    val preferredProvider=_preferred.asStateFlow()
+    fun preferExternal(provider:Provider?){_preferred.value=provider;GuidanceBus.prefer(provider)}
+    fun setForeground(value:Boolean){
+        foreground=value
+        if(value)gps.start() else if(!serviceRequested&&!serviceActive){voice.stop();gps.stop()}
+    }
+    fun backgroundServiceReady(){
+        if(!serviceRequested){NavigationService.stop(getApplication());return}
+        serviceActive=true;gps.start()
+    }
+    fun backgroundServiceFailed(){serviceRequested=false;serviceActive=false;if(!foreground)gps.stop();_message.value="Background navigation unavailable; keep LumaOS open."}
+    fun backgroundServiceEnded(){serviceActive=false;serviceRequested=false;if(!foreground){gps.stop();voice.stop()}}
+    private fun enableBackground(){
+        if(serviceActive||serviceRequested||!foreground)return
+        serviceRequested=NavigationService.start(getApplication())
+        if(!serviceRequested)_message.value="Background navigation unavailable; keep LumaOS open."
+    }
+    private fun disableBackground(){serviceRequested=false;serviceActive=false;NavigationService.stop(getApplication());if(!foreground)gps.stop()}
+    fun dismissPreview(){_preview.value=null}
+    fun dismissPit(){pitJob?.cancel();_pit.value=PitState()}
+    fun searchPit(kind:PitKind){
+        val state=_native.value;val route=state.route?:return
+        val progress=state.progress?:return
+        if(state.busy||progress.arrived||progress.gpsLost||progress.remainingM==null||_original.value!=null)return
+        val now=SystemClock.elapsedRealtime()
+        if(pitJob?.isActive==true||now-lastPitRequest<1500)return
+        lastPitRequest=now
+        pitJob=viewModelScope.launch{
+            _pit.value=PitState(busy=true)
+            try{
+                val candidates=photon.search(kind.query,PitSearch.anchor(route,progress.alongM),kind.tag)
+                val ranked=withContext(Dispatchers.Default){PitSearch.rank(route,progress.alongM,candidates)}
+                if(_native.value.route===route)_pit.value=PitState(candidates=ranked,error=if(ranked.isEmpty())"No matching places near the remaining route." else null)
+                else _pit.value=PitState()
+            }catch(e:CancellationException){throw e}catch(e:Exception){_pit.value=PitState(error="Pit-stop search unavailable. Original route retained.")}
+        }
+    }
+    fun previewPit(d:Destination){
+        if(_native.value.route==null||_original.value!=null||_native.value.progress?.arrived==true)return
+        prepare(d,true)
+    }
+    fun resumeAfterPit(){
+        val d=_original.value?:return
+        prepare(d,false)
+    }
+    fun exportPlaces(uri:Uri){change{
+        withContext(Dispatchers.IO){
+            val raw=repo.exportJson()
+            val output=getApplication<Application>().contentResolver.openOutputStream(uri,"wt")?:error("No output")
+            output.use{it.write(raw.toByteArray(Charsets.UTF_8))}
+        }
+        "Saved places exported. Backup contains precise locations."
+    }}
+    fun importPlaces(uri:Uri){change{
+        val result=withContext(Dispatchers.IO){
+            val input=getApplication<Application>().contentResolver.openInputStream(uri)?:error("No input")
+            val raw=input.bufferedReader().use{reader->
+                val buf=CharArray(8192);val out=StringBuilder()
+                while(true){val n=reader.read(buf);if(n<0)break;require(out.length+n<=PlaceBackup.MAX_CHARS);out.append(buf,0,n)}
+                out.toString()
+            }
+            repo.importJson(raw)
+        }
+        "Imported ${result.first}; skipped ${result.second} existing records."
+    }}
+
+    fun setVoiceEnabled(value:Boolean){_voiceEnabled.value=value;preferences.edit().putBoolean("voice",value).apply();if(!value)voice.stop()}
+    fun discardRecovery(){_resume.value=null;if(!recovery.clear())_message.value="Could not clear recovery record."}
+    private fun rememberJourney(d:Destination){_resume.value=d;if(!recovery.save(d))_message.value="Journey recovery could not be saved."}
+
+    init{
+        viewModelScope.launch{
+            while(isActive){
+                val state=_native.value
+                val route=state.route
+                val current=tracker
+                if(route!=null&&current!=null&&!state.busy){
+                    val progress=current.update(gps.fixes.value,SystemClock.elapsedRealtime())
+                    _native.value=state.copy(progress=progress)
+                    if(progress.arrived&&_original.value==null && _resume.value!=null)discardRecovery()
+                    if(route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute||(!progress.arrived&&progress.turnDistanceM==null))voice.stop()
+                    else if(voice.available())planner.prompt(progress)?.let(voice::speak)
+                    if(progress.arrived&&(serviceActive||serviceRequested)){
+                        // Stop the service at arrival, but allow the short foreground announcement.
+                        disableBackground()
+                    }
+                    if(!preparingPreview&&routeJob?.isActive!=true&&_preview.value==null&&!GuidanceBus.anyActive.value&&progress.offRoute&&!progress.arrived&&SystemClock.elapsedRealtime()-lastRouteRequest>=45000L){
+                        gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}?.let{requestRoute(it.point,route.destination,true)}
+                    }
+                }
+                if(state.busy || state.route==null || GuidanceBus.anyActive.value)voice.stop()
+                val now=SystemClock.elapsedRealtime()
+                if((foreground||serviceActive)&&state.progress?.arrived!=true&&gps.fixes.value?.usable(now)!=true&&now-lastGpsRecovery>=30000){lastGpsRecovery=now;gps.recover()}
+                delay(1000)
+            }
+        }
+    }
+    fun startNative(d:Destination){prepare(d,false)}
+    private fun prepare(d:Destination,pit:Boolean){
+        if(GuidanceBus.anyActive.value){_message.value="Stop external navigation before starting a native route.";return}
+        val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
+        if(fix==null){_message.value="A reliable GPS fix is required to start navigation.";return}
+        if(routeJob?.isActive==true)return
+        if(SystemClock.elapsedRealtime()-lastRouteRequest<3000){_message.value="Please retry in a moment.";return}
+        val token=++generation
+        lastRouteRequest=SystemClock.elapsedRealtime()
+        val previous=_native.value
+        val requestedAt=SystemClock.elapsedRealtime()
+        _preview.value=null
+        val opts=if(pit||_original.value!=null)activeOptions else _options.value
+        preparingPreview=true
+        // A destination or pit-stop preview is not a replacement for the current journey.
+        // Continue tracking and speaking while the network request runs.
+        if(previous.route==null){_native.value=previous.copy(busy=true,error=null);voice.stop()}
+        else _message.value="Finding route choices. Current guidance continues."
+        routeJob=viewModelScope.launch{
+            try{
+                val result=routing.routes(fix.point,d,opts)
+                if(token==generation){
+                    if(previous.route==null)_native.value=_native.value.copy(busy=false)
+                    if(!GuidanceBus.anyActive.value)_preview.value=Preview(result,opts,fix.point,requestedAt,pit)
+                }
+            }catch(e:CancellationException){throw e}catch(e:Exception){
+                if(token==generation){
+                    if(previous.route==null)_native.value=_native.value.copy(busy=false,error="Route choices unavailable.")
+                    else _message.value="Route choices unavailable. Existing journey retained."
+                }
+            }finally{if(token==generation)preparingPreview=false}
+        }
+    }
+    fun chooseRoute(index:Int){
+        val preview=_preview.value?:return
+        val selected=preview.routes.getOrNull(index)?:return
+        if(GuidanceBus.anyActive.value){_message.value="Stop external navigation first.";return}
+        if(!foreground){_message.value="Open LumaOS to start the selected route.";return}
+        val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
+        if(fix==null||distance(fix.point,preview.origin)>150||SystemClock.elapsedRealtime()-preview.created>120000){
+            _preview.value=null;_message.value="Location changed or route expired. Search for a fresh route.";return
+        }
+        if(preview.pit){
+            val old=_native.value.route?:return
+            if(_original.value!=null)return
+            _original.value=old.destination
+        }else{_original.value=null}
+        activeOptions=preview.options
+        generation++
+        planner.reset();voice.stop()
+        tracker=RouteTracker(selected,initialForwardM=distance(fix.point,preview.origin)+fix.accuracyM+30.0)
+        rememberJourney(_original.value?:selected.destination)
+        _native.value=NativeState(route=selected,progress=tracker?.update(fix,SystemClock.elapsedRealtime()))
+        _preview.value=null;dismissPit()
+        enableBackground()
+    }
+    private fun requestRoute(from:Coordinates,d:Destination,reroute:Boolean){
+        val token=++generation
+        lastRouteRequest=SystemClock.elapsedRealtime()
+        val previous=_native.value
+        _native.value=if(reroute)previous.copy(busy=true,error=null) else NativeState(busy=true)
+        voice.stop()
+        planner.reset()
+        if(!reroute)tracker=null
+        routeJob=viewModelScope.launch{
+            try{
+                val route=routing.route(from,d,activeOptions)
+                if(token!=generation)return@launch
+                tracker=RouteTracker(route)
+                rememberJourney(_original.value?:route.destination)
+                _native.value=NativeState(route=route,progress=tracker?.update(gps.fixes.value,SystemClock.elapsedRealtime()))
+            }catch(e:CancellationException){throw e}catch(e:Exception){
+                if(token==generation)_native.value=if(reroute)previous.copy(busy=false,error="Reroute unavailable. Waiting to retry.") else NativeState(error="Route unavailable. Check connection or select another provider.")
+            }
+        }
+    }
+    fun stopNative(){generation++;preparingPreview=false;routeJob?.cancel();tracker=null;voice.stop();planner.reset();dismissPreview();dismissPit();_original.value=null;discardRecovery();_native.value=NativeState();disableBackground()}
+
+    init { viewModelScope.launch { try{withContext(Dispatchers.IO){repo.migrateLegacy()}}catch(e:Exception){if(e is CancellationException)throw e;_message.value="Saved places migration failed; original records retained."} } }
+    fun search(query:String){
+        if(query.trim().length<3){_search.value=SearchState(error="Enter at least three characters.");return}
+        if(job?.isActive==true)return
+        val now=SystemClock.elapsedRealtime()
+        if(now-lastQueryAt<1500)return
+        lastQueryAt=now
+        val bias=gps.fixes.value?.takeIf{it.usable(now)}?.point
+        job=viewModelScope.launch{
+            _search.value=SearchState(busy=true)
+            try{_search.value=SearchState(results=photon.search(query,bias))}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){_search.value=SearchState(error="Search unavailable. Check connection and try again. Saved places still work offline.")}
+        }
+    }
+    fun save(d:Destination,name:String,category:String){change{if(repo.save(d,name,category))"Place saved" else "This exact location is already saved."}}
+    fun rename(p:SavedPlace,name:String,category:String){change{repo.rename(p,name,category);"Place updated"}}
+    fun pin(p:SavedPlace){change{repo.pin(p);"Updated favourite"}}
+    fun delete(p:SavedPlace){change{repo.remove(p);"Place removed"}}
+    fun clearMessage(){_message.value=null}
+    private fun change(action:suspend()->String){viewModelScope.launch{try{_message.value=action()}catch(e:CancellationException){throw e}catch(e:Exception){_message.value="Could not save change. Try again."}}}
+    override fun onCleared(){gps.stop();voice.close();super.onCleared()}
+}

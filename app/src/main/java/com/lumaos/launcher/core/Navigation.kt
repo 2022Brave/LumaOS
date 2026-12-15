@@ -1,0 +1,38 @@
+package com.lumaos.launcher.core
+
+enum class Provider(val label: String, val packageName: String?) {
+    NATIVE("LumaOS", null), GOOGLE("Google Maps","com.google.android.apps.maps"),
+    WAZE("Waze","com.waze"), MAPPLS("Mappls","com.mmi.maps");
+    companion object { fun fromPackage(p: String) = entries.firstOrNull { it.packageName == p } }
+}
+data class Coordinates(val lat: Double, val lon: Double) {
+    init { require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) }
+}
+data class Destination(val name: String, val address: String, val point: Coordinates)
+data class Fix(val point: Coordinates, val accuracyM: Float, val speedKmh: Float?, val receivedAtMs: Long, val bearing: Float? = null) {
+    fun usable(nowMs: Long) = accuracyM.isFinite() && accuracyM in 0f..50f && nowMs-receivedAtMs in 0..10000L
+}
+data class Guidance(val provider: Provider, val key: String, val title: String, val detail: String, val postedAt: Long)
+data class NotificationSample(val pkg: String, val key: String, val category: String?, val channel: String?, val ongoing: Boolean, val summary: Boolean, val title: String, val detail: String, val postedAt: Long)
+object GuidanceReducer {
+    fun parse(s: NotificationSample): Guidance? {
+        val p = Provider.fromPackage(s.pkg) ?: return null
+        if (s.summary || !s.ongoing || s.category in listOf("message","promo","recommendation","social","email","call")) return null
+        val channel = s.channel.orEmpty().lowercase()
+        val explicit=s.category=="navigation"||channel.contains("navigation")||channel.contains("directions")
+        val text=s.title+" "+s.detail
+        val turn=Regex("""\b(turn|keep|take|exit|merge|roundabout|continue|u.turn)\b""",RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val distance=Regex("""\b\d+(?:[.,]\d+)?\s*(?:m|km|mi|ft|metres|meters|kilometres|kilometers)\b""",RegexOption.IGNORE_CASE).containsMatchIn(text)
+        if(!explicit && !(s.category in listOf(null,"service","status","progress") && turn && distance))return null
+        val title = s.title.trim().ifBlank{s.detail.trim()}.take(180)
+        val detail = s.detail.trim().take(260).takeUnless{it==title}.orEmpty()
+        if (title.isBlank() && detail.isBlank()) return null
+        return Guidance(p,s.key,title,detail,s.postedAt)
+    }
+    // Active notification snapshots, not guesses from GPS. Multiple providers are never merged.
+    fun choose(samples: List<NotificationSample>, preferred: Provider? = null): Guidance? {
+        val candidates = samples.mapNotNull(::parse)
+        return candidates.filter { it.provider == preferred }.maxByOrNull { it.postedAt }
+            ?: if(preferred==null)candidates.maxByOrNull { it.postedAt } else null
+    }
+}

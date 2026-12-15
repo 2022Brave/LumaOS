@@ -1,0 +1,138 @@
+package com.lumaos.launcher.core
+import kotlin.math.*
+
+data class RouteStep(val pointIndex:Int,val instruction:String,val seconds:Double,val mappedLimitKmh:Int?=null)
+data class DrivingRoute(val destination:Destination,val points:List<Coordinates>,val steps:List<RouteStep>,val distanceM:Double,val durationS:Double,val source:String){
+    init{
+        require(points.size in 2..300000 && steps.isNotEmpty())
+        require(distanceM.isFinite() && distanceM>0 && durationS.isFinite() && durationS>=0)
+        require(steps.first().pointIndex==0 && steps.all{it.pointIndex in points.indices && it.seconds.isFinite() && it.seconds>=0})
+        require(steps.zipWithNext().all{(a,b)->a.pointIndex<=b.pointIndex})
+    }
+    val cumulative:List<Double> = buildList {var d=0.0;add(d);for(i in 1 until points.size){d+=distance(points[i-1],points[i]);add(d)}}
+    val lengthM=cumulative.last()
+    init{require(lengthM.isFinite()&&lengthM>0.1)}
+}
+fun distance(a:Coordinates,b:Coordinates):Double{
+    val dLat=Math.toRadians(b.lat-a.lat);val dLon=Math.toRadians(b.lon-a.lon)
+    val h=sin(dLat/2).pow(2)+cos(Math.toRadians(a.lat))*cos(Math.toRadians(b.lat))*sin(dLon/2).pow(2)
+    return 12742000.0*asin(sqrt(h.coerceIn(0.0,1.0)))
+}
+fun decodePolyline6(encoded:String):List<Coordinates>{
+    var index=0;var lat=0L;var lon=0L
+    fun next():Long{
+        var value=0L;var shift=0
+        while(true){
+            require(index<encoded.length && shift<=35)
+            val v=encoded[index++].code-63;require(v in 0..63)
+            value=value or ((v and 31).toLong() shl shift)
+            if(v<32)return if((value and 1L)!=0L) (value shr 1).inv() else value shr 1
+            shift+=5
+        }
+    }
+    return buildList{while(index<encoded.length){require(size<300000);lat+=next();lon+=next();add(Coordinates(lat/1e6,lon/1e6))}}
+}
+data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
+                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null,val mappedLimitKmh:Int?=null)
+private data class Match(val along:Double,val cross:Double)
+class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
+    // A route preview may have been calculated from an earlier position. Bound first acquisition;
+    // never allow an unrestricted search of the entire route or jump to a distant loop.
+    private val initialWindow=initialForwardM.takeIf{it.isFinite()}?.coerceIn(70.0,220.0)?:70.0
+    private var along=0.0
+    private var lastTime:Long?=null
+    private var lastMatchedTime:Long?=null
+    private var offSince:Long?=null
+    private var offCount=0
+    private var arrivalSince:Long?=null
+    private var arrivalCount=0
+    private var done=false
+    private var progress=Progress()
+    private val stepStarts=route.steps.map{route.cumulative[it.pointIndex]}
+    private val suffixSeconds=DoubleArray(route.steps.size+1).also{a->for(i in route.steps.lastIndex downTo 0){val end=stepStarts.getOrNull(i+1)?:route.lengthM;a[i]=a[i+1]+if(end>stepStarts[i])route.steps[i].seconds else 0.0}}
+    private fun upperBound(value:Double):Int{var lo=0;var hi=stepStarts.size;while(lo<hi){val mid=(lo+hi)/2;if(stepStarts[mid]<=value)lo=mid+1 else hi=mid};return lo}
+    private fun nearest(fix:Fix, maxForward:Double):Match?{
+        var best:Match?=null
+        var score=Double.MAX_VALUE
+        val lo=(along-35).coerceAtLeast(0.0);val hi=along+maxForward
+        val scale=111195.0*cos(Math.toRadians(fix.point.lat))
+        val begin=route.cumulative.binarySearch(lo).let{if(it>=0)it else -it-2}.coerceIn(0,route.points.lastIndex-1)
+        for(i in begin until route.points.lastIndex){
+            if(route.cumulative[i]>hi)break
+            if(route.cumulative[i+1]<lo)continue
+            val a=route.points[i];val b=route.points[i+1]
+            val ax=(a.lon-fix.point.lon)*scale;val ay=(a.lat-fix.point.lat)*111195.0
+            val dx=(b.lon-a.lon)*scale;val dy=(b.lat-a.lat)*111195.0
+            val len=route.cumulative[i+1]-route.cumulative[i]
+            if(len<0.01)continue
+            val low=((lo-route.cumulative[i])/len).coerceIn(0.0,1.0)
+            val high=((hi-route.cumulative[i])/len).coerceIn(0.0,1.0)
+            val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(low,high)
+            val m=Match(route.cumulative[i]+len*t,hypot(ax+dx*t,ay+dy*t))
+            val heading=fix.bearing?.takeIf{it.isFinite()&&(fix.speedKmh?:0f)>=15f}
+            val error=heading?.let{angularDifference(it.toDouble(),Math.toDegrees(atan2(dx,dy)))}?:0.0
+            // Strong contrary heading is rejected while moving, even directly on the route.
+            if(heading!=null && error>125)continue
+            val cost=m.cross+abs(m.along-along)*0.025+error/180.0*28
+            if(cost<score){score=cost;best=m}
+        }
+        return best
+    }
+    fun update(fix:Fix?,now:Long):Progress{
+        if(done)return progress
+        if(fix==null||!fix.usable(now)){
+            offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+            progress=progress.copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
+            return progress
+        }
+        val t=fix.receivedAtMs;val prev=lastTime
+        if(prev!=null&&t<=prev)return progress
+        val dt=if(prev==null)1.0 else ((t-prev)/1000.0).coerceIn(0.1,10.0)
+        if(prev!=null&&t-prev>10000){offSince=null;offCount=0;arrivalSince=null;arrivalCount=0}
+        lastTime=t
+        val speed=fix.speedKmh?.takeIf{it.isFinite()&&it>=0f}?.div(3.6)?:0.0
+        val sinceMatch=lastMatchedTime?.let{((t-it)/1000.0).coerceIn(dt,60.0)}?:dt
+        // Expand after a genuine gap, using time since the last accepted projection, not
+        // the time since a rejected fix. Bound expansion and keep heading/cross-track tests.
+        val normal=max(70.0,dt*max(18.0,speed+12)+fix.accuracyM*2)
+        val recovery=if(lastMatchedTime!=null&&sinceMatch>10.0)min(500.0,sinceMatch*max(8.0,speed+4)+fix.accuracyM*2)else normal
+        val forward=if(lastMatchedTime==null&&prev==null)max(normal,initialWindow) else max(normal,recovery)
+        val match=nearest(fix,forward)
+        val acceptable=max(28.0,fix.accuracyM*1.5)
+        if(match==null||match.cross>acceptable){
+            arrivalSince=null;arrivalCount=0
+            if(offSince==null){offSince=t;offCount=0}
+            offCount++
+            progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&t-offSince!!>=8000,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
+            return progress
+        }
+        offSince=null;offCount=0
+        lastMatchedTime=t
+        along=max(along,match.along).coerceAtMost(route.lengthM)
+        val remaining=(route.lengthM-along).coerceAtLeast(0.0)
+        val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
+        if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}
+        done=arrivalCount>=3&&arrivalSince!=null&&t-arrivalSince!!>=3000
+        // Retain the current turn until the matched position is beyond it, rather than
+        // advancing while still approaching. Never re-announce the departure step.
+        val nextIndex=maxOf(upperBound(0.0),upperBound(along-5.0)).takeIf{it<route.steps.size}
+        val next=nextIndex?.let{route.steps[it]}
+        val active=(upperBound(along)-1).coerceAtLeast(0)
+        val start=stepStarts[active]
+        val end=stepStarts.getOrNull(active+1)?:route.lengthM
+        val partial=if(end>start)route.steps[active].seconds*((end-max(along,start))/(end-start)).coerceIn(0.0,1.0)else 0.0
+        val remainingSeconds=partial+suffixSeconds[active+1]
+        // Use accepted projection, not monotonic ETA progress; suppress near junctions.
+        val matchedStep=(upperBound(match.along)-1).coerceAtLeast(0)
+        val matchedStart=stepStarts[matchedStep]
+        val matchedEnd=stepStarts.getOrNull(matchedStep+1)?:route.lengthM
+        val mappedLimit=route.steps[matchedStep].mappedLimitKmh?.takeIf{it in 5..200&& !done&&fix.accuracyM<=15f&&match.cross<=12.0&&match.along-matchedStart>=8.0&&matchedEnd-match.along>=8.0}
+        progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
+            if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
+            if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,
+            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false,stepIndex=nextIndex,mappedLimitKmh=mappedLimit)
+        return progress
+    }
+}
+
+fun angularDifference(a:Double,b:Double):Double=abs(((a-b)%360+540)%360-180)
