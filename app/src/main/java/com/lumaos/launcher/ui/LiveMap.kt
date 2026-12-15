@@ -2,6 +2,7 @@ package com.lumaos.launcher.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
@@ -71,8 +72,12 @@ private fun pointJson(point:Coordinates?):String{
     val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
-    var follow by remember{mutableStateOf(true)}
-    var headingUp by remember{mutableStateOf(false)}
+    var follow by rememberSaveable{mutableStateOf(true)}
+    var headingUp by rememberSaveable{mutableStateOf(false)}
+    var savedZoom by rememberSaveable{mutableStateOf(15.5)}
+    var savedLat by rememberSaveable{mutableStateOf<Double?>(null)}
+    var savedLon by rememberSaveable{mutableStateOf<Double?>(null)}
+    var savedBearing by rememberSaveable{mutableStateOf(0.0)}
     var closed by remember{mutableStateOf(false)}
     val cameraTracking=remember{MapTracking()}
     var firstCamera by remember{mutableStateOf(true)}
@@ -97,6 +102,18 @@ private fun pointJson(point:Coordinates?):String{
             if(!closed){
                 map=m
                 m.uiSettings.isCompassEnabled=true
+                val lat=savedLat;val lon=savedLon
+                if(lat!=null&&lon!=null){
+                    m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(lat,lon)).zoom(savedZoom).bearing(savedBearing).build()))
+                    firstCamera=false
+                }
+                m.addOnCameraIdleListener{
+                    if(!closed){
+                        val camera=m.cameraPosition
+                        camera.target?.let{savedLat=it.latitude;savedLon=it.longitude}
+                        savedZoom=camera.zoom;savedBearing=camera.bearing
+                    }
+                }
                 m.addOnCameraMoveStartedListener{reason->if(!closed&&reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}}
                 m.addOnMapLongClickListener{position->latestPin(Coordinates(position.latitude,position.longitude));true}
                 val builder=if(localPath==null)Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty") else Style.Builder().fromJson(localStyle(localPath))
@@ -128,7 +145,7 @@ private fun pointJson(point:Coordinates?):String{
     LaunchedEffect(ready,fix,follow,headingUp){
         if(!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
         val target=cameraTracking.update(fix,headingUp)?:return@LaunchedEffect
-        val zoom=map?.cameraPosition?.zoom?:0.0
+        val zoom=map?.cameraPosition?.zoom?:savedZoom
         val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(target.point.lat,target.point.lon)).zoom(if(zoom<8)15.5 else zoom).bearing(target.bearing).build())
         if(firstCamera||motion.level==0){map?.moveCamera(update);firstCamera=false}
         else map?.animateCamera(update,if(motion.level==1)220 else 400)

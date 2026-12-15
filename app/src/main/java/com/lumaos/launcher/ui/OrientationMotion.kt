@@ -12,17 +12,22 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.core.MotionBudget
 import com.lumaos.launcher.core.orientationTransitionMillis
+import com.lumaos.launcher.core.continuityClass
+import com.lumaos.launcher.core.continuityChanged
+import com.lumaos.launcher.core.continuityOffsetDp
 
 // Read animated value in draw phase; avoid recomposing the whole map every frame.
 val LocalOrientationProgress=staticCompositionLocalOf<State<Float>>{mutableFloatStateOf(1f)}
 @Composable
 fun rememberOrientationProgress(budget:MotionBudget):State<Float>{
-    val orientation=LocalConfiguration.current.orientation
+    val configuration=LocalConfiguration.current
+    val orientation=configuration.orientation
+    val current=continuityClass(orientation,configuration.screenWidthDp)
     val progress=remember{Animatable(1f)}
-    var previous by remember{mutableIntStateOf(orientation)}
-    LaunchedEffect(orientation,budget.level){
-        val changed=orientation!=previous
-        previous=orientation
+    var previous by remember{mutableStateOf(current)}
+    LaunchedEffect(current,budget.level){
+        val changed=continuityChanged(previous,current)
+        previous=current
         val duration=orientationTransitionMillis(budget.level)
         if(duration==0||orientation==Configuration.ORIENTATION_UNDEFINED){
             progress.snapTo(1f)
@@ -40,7 +45,7 @@ fun rememberOrientationProgress(budget:MotionBudget):State<Float>{
 @Composable
 fun Modifier.orientationReflow(horizontal:Boolean):Modifier{
     val progress=LocalOrientationProgress.current
-    val distance=with(LocalDensity.current){8.dp.toPx()}
+    val distance=with(LocalDensity.current){continuityOffsetDp(LocalMotionBudget.current.level).dp.toPx()}
     return graphicsLayer{
         val offset=(1f-progress.value.coerceIn(0f,1f))*distance
         if(horizontal)translationX=offset else translationY=offset

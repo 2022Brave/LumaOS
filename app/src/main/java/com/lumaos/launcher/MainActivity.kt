@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -148,6 +149,7 @@ class MainActivity:ComponentActivity(){
     val snackbar=remember{SnackbarHostState()}
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
     val rotationProgress=rememberOrientationProgress(motionBudget)
+    val pageState=rememberSaveableStateHolder()
     CompositionLocalProvider(LocalMotionBudget provides motionBudget,LocalOrientationProgress provides rotationProgress){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
@@ -162,7 +164,7 @@ class MainActivity:ComponentActivity(){
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
                     AnimatedContent(targetState=page,modifier=modifier,transitionSpec={fadeIn(tween(motionBudget.durationMs)) togetherWith fadeOut(tween(motionBudget.durationMs/2))},label="Cockpit page"){current->
-                        when(current){
+                        pageState.SaveableStateProvider(current){when(current){
                             "Cockpit"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
                                 if(!wide)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     PinnedApps(launcherCatalog,Modifier.weight(1f))
@@ -282,7 +284,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                             }}
-                        }
+                        }}
                     }
                 }
                 // Keep the same page composition while the dock moves between edges.
