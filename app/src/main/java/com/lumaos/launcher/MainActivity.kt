@@ -46,7 +46,7 @@ class MainActivity:ComponentActivity(){
     private fun chooseHome(){
         // Debug builds must not replace the production launcher by accident.
         if(BuildConfig.DEBUG)return
-        val role=getSystemService(RoleManager::class.java)
+        val role=getSystemService(RoleManager::class.java) ?: return
         if(role.isRoleAvailable(RoleManager.ROLE_HOME)&&!role.isRoleHeld(RoleManager.ROLE_HOME))startActivity(role.createRequestRoleIntent(RoleManager.ROLE_HOME))
         else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
     }

@@ -35,3 +35,5 @@ https://github.com/maplibre/maplibre-native
 https://screenbench.dev/studio/#motion
 https://jitter.video/templates/ui-elements/
 Original upstream: https://github.com/lordnordic-debug/StradaOS (GPL-3.0; prior code remains in Git history). Original palette inspirations by @uiuxaadi. 
+
+Development safety: HOME intent filter exists only in release manifest; debug APK cannot register as the default HOME launcher. A later stable upgrade must verify existing HOME selection migration and offer explicit notification-access regrant if Android does not transfer the old component permission.

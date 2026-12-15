@@ -24,10 +24,10 @@ class Gps(context:Context):LocationListener {
         if(!fine&&!coarse)return
         for(provider in listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)){
             if(provider==LocationManager.GPS_PROVIDER&&!fine)continue
-            runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}
+            runCatching{manager?.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}
         }
     }
-    fun stop(){runCatching{manager.removeUpdates(this)};state.value=null}
+    fun stop(){runCatching{manager?.removeUpdates(this)};state.value=null}
     override fun onLocationChanged(location:Location){
         val point=runCatching{Coordinates(location.latitude,location.longitude)}.getOrNull()?:return
         if(!location.hasAccuracy())return
