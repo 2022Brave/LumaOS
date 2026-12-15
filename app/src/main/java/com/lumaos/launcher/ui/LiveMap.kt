@@ -42,6 +42,19 @@ private fun routeJson(route:DrivingRoute?):String{
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
+private fun headingJson(fix:Fix?):String{
+    val features=JSONArray()
+    val bearing=reliableHeading(fix)
+    if(fix!=null&&bearing!=null){
+        val tip=offsetPoint(fix.point,bearing,42.0)
+        val left=offsetPoint(tip,bearing+150,14.0)
+        val right=offsetPoint(tip,bearing-150,14.0)
+        val positions=JSONArray()
+        listOf(left,tip,right).forEach{positions.put(JSONArray().put(it.lon).put(it.lat))}
+        features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","LineString").put("coordinates",positions)))
+    }
+    return JSONObject().put("type","FeatureCollection").put("features",features).toString()
+}
 private fun pointJson(point:Coordinates?):String{
     val features=JSONArray()
     if(point!=null)features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.lon).put(point.lat))))
@@ -64,6 +77,8 @@ private fun pointJson(point:Coordinates?):String{
     var follow by remember{mutableStateOf(true)}
     var headingUp by remember{mutableStateOf(false)}
     var closed by remember{mutableStateOf(false)}
+    val cameraTracking=remember{MapTracking()}
+    var firstCamera by remember{mutableStateOf(true)}
     val line=remember(route){routeJson(route)}
     DisposableEffect(view,owner){
         var started=false;var resumed=false
@@ -85,6 +100,7 @@ private fun pointJson(point:Coordinates?):String{
             if(!closed){
                 map=m
                 m.uiSettings.isCompassEnabled=true
+                m.addOnCameraMoveStartedListener{reason->if(!closed&&reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}}
                 m.addOnMapLongClickListener{position->latestPin(Coordinates(position.latitude,position.longitude));true}
                 val builder=if(localPath==null)Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty") else Style.Builder().fromJson(localStyle(localPath))
                 m.setStyle(builder){style->
@@ -93,6 +109,8 @@ private fun pointJson(point:Coordinates?):String{
                         style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f)))
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
                         style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor(routeColor),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
+                        style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
+                        style.addLayer(LineLayer("luma-heading-arrow","luma-heading").withProperties(lineColor(routeColor),lineWidth(3f)))
                         ready=true
                     }
                 }
@@ -100,19 +118,22 @@ private fun pointJson(point:Coordinates?):String{
         }
         onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
     }
-    LaunchedEffect(ready,routeColor){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor))}}
+    LaunchedEffect(ready,routeColor){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-heading-arrow")?.setProperties(lineColor(routeColor))}}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
-    LaunchedEffect(ready,fix,follow,headingUp){
+    LaunchedEffect(ready,fix){
         if(ready){
             map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point))
-            if(follow&&fix!=null){
-                val target=LatLng(fix.point.lat,fix.point.lon)
-                val zoom=map?.cameraPosition?.zoom?:0.0
-                val bearing=if(headingUp)fix.bearing?.takeIf{(fix.speedKmh?:0f)>=15f}?.toDouble()?:map?.cameraPosition?.bearing?:0.0 else 0.0
-                val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(target).zoom(if(zoom<8)15.5 else zoom).bearing(bearing).build())
-                if(motion.level==0)map?.moveCamera(update)else map?.animateCamera(update,if(motion.level==1)250 else 500)
-            }
+            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(headingJson(fix))
         }
+    }
+    LaunchedEffect(follow,headingUp){cameraTracking.reset()}
+    LaunchedEffect(ready,fix,follow,headingUp){
+        if(!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
+        val target=cameraTracking.update(fix,headingUp)?:return@LaunchedEffect
+        val zoom=map?.cameraPosition?.zoom?:0.0
+        val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(target.point.lat,target.point.lon)).zoom(if(zoom<8)15.5 else zoom).bearing(target.bearing).build())
+        if(firstCamera||motion.level==0){map?.moveCamera(update);firstCamera=false}
+        else map?.animateCamera(update,if(motion.level==1)220 else 400)
     }
     Box(modifier){
         AndroidView(factory={view},modifier=Modifier.fillMaxSize())
@@ -123,6 +144,7 @@ private fun pointJson(point:Coordinates?):String{
         Surface(Modifier.align(Alignment.BottomStart).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
         }
+        if(ready&&fix==null)Surface(Modifier.align(Alignment.TopStart).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text("Waiting for GPS",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
         if(!ready)Surface(Modifier.align(Alignment.Center),shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
     }
 }

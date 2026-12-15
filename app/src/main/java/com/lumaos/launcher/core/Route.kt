@@ -113,7 +113,9 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
         if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}
         done=arrivalCount>=3&&arrivalSince!=null&&t-arrivalSince!!>=3000
-        val nextIndex=upperBound(along+8).takeIf{it<route.steps.size}
+        // Retain the current turn until the matched position is beyond it, rather than
+        // advancing while still approaching. Never re-announce the departure step.
+        val nextIndex=maxOf(upperBound(0.0),upperBound(along-5.0)).takeIf{it<route.steps.size}
         val next=nextIndex?.let{route.steps[it]}
         val active=(upperBound(along)-1).coerceAtLeast(0)
         val start=stepStarts[active]

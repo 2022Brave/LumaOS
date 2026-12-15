@@ -49,6 +49,14 @@ class RouteTrackerTest{
         val p=tracker.update(fix(10,1000,speed=0f),1000)
         assertFalse(p.arrived);assertNull(p.remainingM)
     }
+    @Test fun retainsTurnUntilPassed(){
+        val t=RouteTracker(route)
+        for(i in 0..4)t.update(fix(i,1000+i*4000L),1000+i*4000L)
+        val near=Fix(Coordinates(points[5].lat-0.00003,78.0),5f,20f,21000)
+        assertEquals("Turn right",t.update(near,21000).nextInstruction)
+        val past=Fix(Coordinates(points[5].lat+0.00009,78.0),5f,20f,25000)
+        assertEquals("Arrive",t.update(past,25000).nextInstruction)
+    }
     @Test fun contraryHeadingCannotAdvance(){
         val t=RouteTracker(route)
         val a=t.update(fix(0,1000),1000)
