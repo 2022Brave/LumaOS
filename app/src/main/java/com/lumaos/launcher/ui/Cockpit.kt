@@ -27,6 +27,11 @@ fun CockpitScreen(
     onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier
 ){
     val rich=LocalMotionBudget.current.continuous
+    // Retain one live map and media composition as their parent changes with available space.
+    val latestMap by rememberUpdatedState<@Composable (Modifier)->Unit>({m->LiveMap(fix,native.route,m,onPin)})
+    val latestMedia by rememberUpdatedState<@Composable (Modifier,Boolean)->Unit>({m,compact->MusicPanel(media,config.music,rich,compact,onPermission,m.orientationReflow(horizontal=false))})
+    val retainedMap=remember{movableContentOf<Modifier>{m->latestMap(m)}}
+    val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->latestMedia(m,compact)}}
     Column(modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
             Text("LumaOS",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
@@ -56,8 +61,8 @@ fun CockpitScreen(
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)){
             val wide=maxWidth>=540.dp&&maxHeight>=200.dp
             when(config.layout){
-                CockpitLayout.MAP->LiveMap(fix,native.route,Modifier.fillMaxSize(),onPin)
-                CockpitLayout.MUSIC->MusicPanel(media,config.music,rich,false,onPermission,Modifier.fillMaxSize())
+                CockpitLayout.MAP->retainedMap(Modifier.fillMaxSize())
+                CockpitLayout.MUSIC->retainedMedia(Modifier.fillMaxSize(),false)
                 CockpitLayout.INSTRUMENTS->InstrumentPanel(fix,native,Modifier.fillMaxSize(),dashboard,dashboardInfo.overspeed)
                 CockpitLayout.SPLIT->{
                     if(wide){
@@ -71,7 +76,7 @@ fun CockpitScreen(
                                     Text("Navigation",style=MaterialTheme.typography.titleMedium)
                                     TextButton(onClick=onMap){Text("Expand")}
                                 }
-                                LiveMap(fix,native.route,Modifier.weight(1f).fillMaxWidth(),onPin)
+                                retainedMap(Modifier.weight(1f).fillMaxWidth())
                             }
                         }
                         val mediaPane: @Composable () -> Unit = {
@@ -80,7 +85,7 @@ fun CockpitScreen(
                                     Text("Music",style=MaterialTheme.typography.titleMedium)
                                     TextButton(onClick=onMusic){Text("Expand")}
                                 }
-                                MusicPanel(media,config.music,rich,true,onPermission,Modifier.fillMaxWidth().weight(1f))
+                                retainedMedia(Modifier.fillMaxWidth().weight(1f),true)
                                 JourneyMetrics(native,Modifier.fillMaxWidth())
                             }
                         }
@@ -97,8 +102,8 @@ fun CockpitScreen(
                         }
                     }else{
                         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                            Box(Modifier.weight(0.62f).fillMaxWidth()){LiveMap(fix,native.route,Modifier.fillMaxSize(),onPin)}
-                            Box(Modifier.weight(0.38f).fillMaxWidth()){MusicPanel(media,config.music,rich,true,onPermission,Modifier.fillMaxSize())}
+                            Box(Modifier.weight(0.62f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}
+                            Box(Modifier.weight(0.38f).fillMaxWidth()){retainedMedia(Modifier.fillMaxSize(),true)}
                         }
                     }
                 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -94,7 +95,7 @@ class MainActivity:ComponentActivity(){
     var confirmParked by remember{mutableStateOf(false)}
     var make by remember{mutableIntStateOf(prefs.getInt("make",legacy.getInt("luma_make",0)).coerceIn(makes.indices))}
     var palette by remember{mutableIntStateOf(prefs.getInt("palette",legacy.getInt("luma_palette",0).takeIf{it>0}?.minus(1)?:defaultPalettes[make]).coerceIn(palettes.indices))}
-    var page by remember{mutableStateOf("Cockpit")}
+    var page by rememberSaveable{mutableStateOf("Cockpit")}
     val fix by vm.gps.fixes.collectAsStateWithLifecycle()
     val guidance by vm.guidance.collectAsStateWithLifecycle()
     val native by vm.native.collectAsStateWithLifecycle()
@@ -125,9 +126,9 @@ class MainActivity:ComponentActivity(){
     }
     LaunchedEffect(canEdit){if(!canEdit){editCockpit=false;confirmParked=false;resizeCockpit=false}}
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
-    var query by remember{mutableStateOf("")}
-    var savedQuery by remember{mutableStateOf("")}
-    var savedCategory by remember{mutableStateOf("All")}
+    var query by rememberSaveable{mutableStateOf("")}
+    var savedQuery by rememberSaveable{mutableStateOf("")}
+    var savedCategory by rememberSaveable{mutableStateOf("All")}
     var target by remember{mutableStateOf<Destination?>(null)}
     var editing by remember{mutableStateOf<SavedPlace?>(null)}
     var saving by remember{mutableStateOf<Destination?>(null)}
@@ -135,7 +136,8 @@ class MainActivity:ComponentActivity(){
     var localMessage by remember{mutableStateOf<String?>(null)}
     val snackbar=remember{SnackbarHostState()}
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
-    CompositionLocalProvider(LocalMotionBudget provides motionBudget){
+    val rotationProgress=rememberOrientationProgress(motionBudget)
+    CompositionLocalProvider(LocalMotionBudget provides motionBudget,LocalOrientationProgress provides rotationProgress){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
     SideEffect{
@@ -243,14 +245,17 @@ class MainActivity:ComponentActivity(){
                         }
                     }
                 }
+                // Keep the same page composition while the dock moves between edges.
+                val currentContent by rememberUpdatedState(content)
+                val retainedContent=remember{movableContentOf<Modifier>{m->currentContent(m)}}
                 if(wide&&cockpit.dock!=DockSide.BOTTOM)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                    val rail: @Composable () -> Unit = {NavigationRail{pages.forEach{p->NavigationRailItem(selected=page==p,onClick={page=p},icon={DockGlyph(p,page==p)},label={Text(p)})}}}
+                    val rail: @Composable () -> Unit = {NavigationRail(modifier=Modifier.orientationReflow(horizontal=true)){pages.forEach{p->NavigationRailItem(selected=page==p,onClick={page=p},icon={DockGlyph(p,page==p)},label={Text(p)})}}}
                     if(cockpit.dock==DockSide.LEFT)rail()
-                    content(Modifier.weight(1f).fillMaxHeight())
+                    retainedContent(Modifier.weight(1f).fillMaxHeight())
                     if(cockpit.dock==DockSide.RIGHT)rail()
                 }else Column(Modifier.fillMaxSize()){
-                    content(Modifier.weight(1f).fillMaxWidth())
-                    NavigationBar{pages.forEach{p->NavigationBarItem(selected=page==p,onClick={page=p},icon={DockGlyph(p,page==p)},label={Text(p)})}}
+                    retainedContent(Modifier.weight(1f).fillMaxWidth())
+                    NavigationBar(modifier=Modifier.orientationReflow(horizontal=false)){pages.forEach{p->NavigationBarItem(selected=page==p,onClick={page=p},icon={DockGlyph(p,page==p)},label={Text(p)})}}
                 }
             }
         }
