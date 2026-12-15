@@ -162,7 +162,7 @@ class MainActivity:ComponentActivity(){
     }
     LumaTheme(palette,dark){
         Scaffold(containerColor=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground,snackbarHost={SnackbarHost(snackbar)}){inset->
-            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(6.dp)){
+            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(4.dp)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
@@ -274,7 +274,7 @@ class MainActivity:ComponentActivity(){
                                         item{OutlinedButton(onClick={context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}){Text("Switch to another launcher")}}
                                     }
                                     SettingsSection.UPDATE->{
-                                        item{UpdatePanel(canInstallNow=canEdit&&native.route==null&&!native.busy&&!externalActive)}
+                                        item{UpdatePanel(installBlock=updateInstallBlock(native.route!=null||native.busy||externalActive,valid?.speedKmh),onStopNative=if(native.route!=null||native.busy)vm::stopNative else null)}
                                     }
                                     SettingsSection.ADVANCED->{
                                         item{BenchmarkPanel(activity,canEdit)}
