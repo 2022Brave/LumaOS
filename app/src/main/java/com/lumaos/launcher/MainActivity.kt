@@ -123,6 +123,13 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(Unit){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}
     val valid=fix?.takeIf{it.usable(now)}
     val canEdit=canEditCockpit(fix,now)
+    var visualConfirmed by remember{mutableStateOf(false)}
+    var visualPrompt by remember{mutableStateOf(false)}
+    val activeNavigation=native.route!=null||native.busy||externalActive
+    val visualAllowed=visualSetupAllowed(fix,now,activeNavigation,visualConfirmed)
+    val canStyle=canEdit||visualAllowed
+    LaunchedEffect(activeNavigation,fix,now){if(visualConfirmed&&!visualAllowed)visualConfirmed=false}
+    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){try{kotlinx.coroutines.awaitCancellation()}finally{visualConfirmed=false;visualPrompt=false}}}
     val dashboardInfo=rememberDashboardInfo(dashboard,fix,native.route!=null||native.busy,externalActive)
     val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,canEdit)
     LaunchedEffect(motionBudget,lifecycle){
@@ -171,7 +178,7 @@ class MainActivity:ComponentActivity(){
                                 onPin={point->saving=Destination("Map pin","",point)},onPit={showPit=true},
                                 original=original,onResume=vm::resumeAfterPit,recovery=recovery,
                                 onRecover={recovery?.let{vm.startNative(it);page="Map"}},onDiscard=vm::discardRecovery,
-                                pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f)
+                                onVisualSetup={visualPrompt=true},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f)
                                 )
                             }
                             "Apps"->AppDrawer(launcherCatalog,canEdit)
@@ -226,13 +233,15 @@ class MainActivity:ComponentActivity(){
                                 when(settingsSection){
                                     null->items(SettingsSection.entries,key={it.name}){section->SettingsSectionTile(section){settingsSectionName=section.name}}
                                     SettingsSection.APPEARANCE->{
-                                        item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canEdit)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
+                                        if(!canStyle)item{OutlinedButton(onClick={visualPrompt=true},enabled=!activeNavigation){Text("Enable parked visual setup")}}
+                                        item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
                                         item{Text("Manufacturer: ${makes[make]}",style=MaterialTheme.typography.titleLarge)}
-                                        items(makes){name->TextButton(onClick={make=makes.indexOf(name);palette=defaultPalettes[make];prefs.edit().putInt("make",make).putInt("palette",palette).apply()}){Text(name)}}
+                                        items(makes){name->TextButton(onClick={make=makes.indexOf(name);palette=defaultPalettes[make];prefs.edit().putInt("make",make).putInt("palette",palette).apply()},enabled=canStyle){Text(name)}}
                                         item{Text("Free palettes",style=MaterialTheme.typography.titleLarge)}
-                                        items(palettes){p->SignatureSurface(Modifier.fillMaxWidth().clickable{palette=palettes.indexOf(p);prefs.edit().putInt("palette",palette).apply()}){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){Text(p.name,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);listOf(p.background,p.surface,p.container,p.accent,p.text).forEach{color->Surface(color=androidx.compose.ui.graphics.Color(color),shape=MaterialTheme.shapes.small,modifier=Modifier.size(18.dp)){} };if(palette==palettes.indexOf(p))Text("✓",color=MaterialTheme.colorScheme.primary)}}}
+                                        items(palettes){p->SignatureSurface(Modifier.fillMaxWidth().clickable(enabled=canStyle){palette=palettes.indexOf(p);prefs.edit().putInt("palette",palette).apply()}){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){Text(p.name,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);listOf(p.background,p.surface,p.container,p.accent,p.text).forEach{color->Surface(color=androidx.compose.ui.graphics.Color(color),shape=MaterialTheme.shapes.small,modifier=Modifier.size(18.dp)){} };if(palette==palettes.indexOf(p))Text("✓",color=MaterialTheme.colorScheme.primary)}}}
                                     }
                                     SettingsSection.COCKPIT->{
+                                        item{VisualFamilyPicker(cockpit.family,canStyle,{visualPrompt=true}){family->if(canStyle)saveCockpit(cockpit.copy(family=family,layout=CockpitLayout.SPLIT))}}
                                         item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}
                                         item{OutlinedButton(onClick={confirmParked=true},enabled=canEdit){Text("Customize cockpit and music")}}
                                         if(!canEdit)item{Text("Customization requires a reliable stationary GPS fix.",style=MaterialTheme.typography.bodySmall)}
@@ -245,7 +254,8 @@ class MainActivity:ComponentActivity(){
                                         item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
                                     }
                                     SettingsSection.MUSIC->{
-                                        item{Text("Player style",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MusicStyle.entries.forEach{style->FilterChip(cockpit.music==style,{saveCockpit(cockpit.copy(music=style))},{Text(style.label)},enabled=canEdit)}}}
+                                        if(!canStyle)item{OutlinedButton(onClick={visualPrompt=true},enabled=!activeNavigation){Text("Enable parked visual setup")}}
+                                        item{Text("Player style",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MusicStyle.entries.forEach{style->FilterChip(cockpit.music==style,{saveCockpit(cockpit.copy(music=style))},{Text(style.label)},enabled=canStyle)}}}
                                         item{OutlinedButton(onClick={page="Music"}){Text("Open music player")}}
                                     }
                                     SettingsSection.CONNECTIVITY->{
@@ -302,6 +312,7 @@ class MainActivity:ComponentActivity(){
             }
             if(guidance!=null)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick={target=null}){Text("Close")}})}
+        if(visualPrompt&&!activeNavigation)AlertDialog(onDismissRequest={visualPrompt=false},title={Text("Parked visual setup")},text={Text("Confirm that the vehicle is safely parked or you are setting up indoors. Only visual preferences are unlocked. This does not unlock driving-sensitive actions.")},confirmButton={Button(onClick={visualPrompt=false;visualConfirmed=true;page="Settings";settingsSectionName="COCKPIT"},enabled=fix?.takeIf{it.usable(now)}?.speedKmh?.let{it in 0f..1f}?:true){Text("I am safely parked")}},dismissButton={TextButton(onClick={visualPrompt=false}){Text("Cancel")}})
         if(confirmParked&&canEdit)AlertDialog(onDismissRequest={confirmParked=false},title={Text("Vehicle parked?")},text={Text("Customize only while safely parked, not at a traffic signal.")},confirmButton={Button(onClick={confirmParked=false;editCockpit=true}){Text("I am parked")}},dismissButton={TextButton(onClick={confirmParked=false}){Text("Cancel")}})
         if(editCockpit&&canEdit)CockpitEditor(cockpit,{next->if(canEdit)saveCockpit(next)},{preset->
             if(canEdit)saveCockpit(if(preset==CockpitPreset.PERSONAL&&cockpitStore.hasPersonal())cockpitStore.load("personal_")else presetConfig(preset,cockpit))

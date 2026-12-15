@@ -24,7 +24,7 @@ fun CockpitScreen(
     canEdit:Boolean,editEnabled:Boolean,onChange:(CockpitConfig)->Unit,onCustomize:()->Unit,onFinishEdit:()->Unit,onSearch:()->Unit,onMap:()->Unit,
     onMusic:()->Unit,onStop:()->Unit,onPermission:()->Unit,onLocation:()->Unit,onPin:(Coordinates)->Unit,
     onPit:()->Unit,original:Destination?,onResume:()->Unit,recovery:Destination?,onRecover:()->Unit,
-    onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier
+    onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,onVisualSetup:()->Unit=onCustomize
 ){
     val rich=LocalMotionBudget.current.continuous
     // Retain one live map and media composition as their parent changes with available space.
@@ -58,6 +58,7 @@ fun CockpitScreen(
                 if(!short)dashboardInfo.weather?.let{Text(it+" · Open-Meteo",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))}
                 if(fix==null)TextButton(onClick=onLocation,contentPadding=PaddingValues(horizontal=4.dp)){Text("GPS")}
                 if(canEdit)TextButton(onClick=onCustomize,contentPadding=PaddingValues(horizontal=4.dp)){Text("Edit")}
+                else if(native.route==null&&!native.busy&&guidance==null)TextButton(onClick=onVisualSetup,contentPadding=PaddingValues(horizontal=4.dp)){Text("Style")}
                 if(editEnabled)TextButton(onClick=onFinishEdit){Text("Done")}
             }
             if(dashboardInfo.overspeed)Text("Personal speed threshold exceeded: ${dashboard.warningKmh} km/h",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.error)
@@ -73,7 +74,9 @@ fun CockpitScreen(
                 CockpitLayout.MUSIC->{nav();Box(Modifier.weight(1f).fillMaxWidth()){retainedMedia(Modifier.fillMaxSize(),false)}}
                 CockpitLayout.INSTRUMENTS->{nav();InstrumentPanel(fix,native,Modifier.weight(1f).fillMaxWidth(),dashboard,dashboardInfo.overspeed)}
                 CockpitLayout.SPLIT->{
-                    if(geometry==CockpitGeometry.WIDE){
+                    if(config.family!=VisualFamily.SIGNATURE){
+                        FamilyCockpit(config.family,geometry,native,speed,dashboardInfo.overspeed,nav,{m->retainedMap(m)},mediaTile,pinnedName,onPinned,Modifier.weight(1f).fillMaxWidth())
+                    }else if(geometry==CockpitGeometry.WIDE){
                         Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             Column(Modifier.weight(.24f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 nav()
@@ -127,7 +130,7 @@ fun CockpitScreen(
         }
     }
 }
-@Composable private fun SignatureSpeed(speed:Float?,warning:Boolean,modifier:Modifier=Modifier){
+@Composable internal fun SignatureSpeed(speed:Float?,warning:Boolean,modifier:Modifier=Modifier){
     val accent=if(warning)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val track=MaterialTheme.colorScheme.outlineVariant
     SignatureSurface(modifier){
@@ -149,7 +152,7 @@ fun CockpitScreen(
         }
     }
 }
-@Composable private fun CompactJourney(native:LumaViewModel.NativeState,modifier:Modifier=Modifier){
+@Composable internal fun CompactJourney(native:LumaViewModel.NativeState,modifier:Modifier=Modifier){
     val p=native.progress
     val valid=!native.busy&&p!=null&&!p.gpsLost&&!p.offRoute
     val seconds=if(valid)p?.remainingS else null
@@ -197,7 +200,7 @@ fun CockpitScreen(
         }
     }
 }
-@Composable private fun JourneyMetrics(native:LumaViewModel.NativeState,modifier:Modifier=Modifier){
+@Composable internal fun JourneyMetrics(native:LumaViewModel.NativeState,modifier:Modifier=Modifier){
     val p=native.progress
     val valid=!native.busy&&p!=null&&!p.gpsLost&&!p.offRoute
     val sec=if(valid)p?.remainingS else null
@@ -212,7 +215,7 @@ fun CockpitScreen(
         }
     }
 }
-@Composable private fun InstrumentPanel(fix:Fix?,native:LumaViewModel.NativeState,modifier:Modifier=Modifier,dashboard:DashboardSettings=DashboardSettings(),overspeed:Boolean=false){
+@Composable internal fun InstrumentPanel(fix:Fix?,native:LumaViewModel.NativeState,modifier:Modifier=Modifier,dashboard:DashboardSettings=DashboardSettings(),overspeed:Boolean=false){
     val speed=dashboard.corrected(fix?.speedKmh)
     val accent=if(overspeed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val muted=MaterialTheme.colorScheme.surfaceVariant
@@ -235,6 +238,8 @@ private fun distanceLabel(m:Double)=if(m>=1000)String.format(java.util.Locale.ge
 @Composable fun CockpitEditor(config:CockpitConfig,onChange:(CockpitConfig)->Unit,onPreset:(CockpitPreset)->Unit,onSavePersonal:()->Unit,onResize:()->Unit,onClose:()->Unit){
     AlertDialog(onDismissRequest=onClose,title={Text("Customize cockpit")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Visual family",style=MaterialTheme.typography.titleMedium)
+            VisualFamily.entries.forEach{family->FilterChip(config.family==family,{onChange(config.copy(family=family,layout=CockpitLayout.SPLIT))},{Text(family.label)})}
             Text("Presets")
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){CockpitPreset.entries.forEach{p->OutlinedButton(onClick={onPreset(p)}){Text(p.label)}}}
             TextButton(onClick=onSavePersonal){Text("Save as Personal")}
