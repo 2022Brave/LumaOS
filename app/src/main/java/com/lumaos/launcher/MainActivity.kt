@@ -111,15 +111,18 @@ class MainActivity:ComponentActivity(){
                                         Button(onClick={page="Search"}){Text("Find destination")}
                                     }
                                 }}
-                                if(native.route==null&&!native.busy)recovery?.let{d->item{Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){
-                                    Text("Resume previous journey",style=MaterialTheme.typography.titleLarge)
-                                    Text(d.name)
-                                    Text("Recalculate from current GPS — old guidance will not be reused.")
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        Button(onClick={vm.startNative(d);page="Map"},enabled=valid!=null&&guidance==null){Text("Resume")}
-                                        TextButton(onClick=vm::discardRecovery){Text("Discard")}
+                                if (native.route == null && !native.busy) {
+                                    recovery?.let { destination ->
+                                        item {
+                                            JourneyRecoveryCard(
+                                                destination = destination,
+                                                canResume = valid != null && guidance == null,
+                                                onResume = { vm.startNative(destination); page = "Map" },
+                                                onDiscard = vm::discardRecovery
+                                            )
+                                        }
                                     }
-                                }}}}}
+                                }
                                 item{OutlinedButton(onClick={page="Map"}){Text("Open live map")}}
                                 items(saved.filter{it.pinned},key={it.id}){p->OutlinedButton(onClick={target=p.destination()}){Text(p.name)}}
                             }
@@ -228,3 +231,23 @@ class MainActivity:ComponentActivity(){
     TextButton(onClick=stop){Text("Stop navigation")}
 }
 private fun formatDistance(m:Double)=if(m>=1000)String.format(java.util.Locale.getDefault(),"%.1f km",m/1000) else "${m.roundToInt()} m"
+
+@Composable
+private fun JourneyRecoveryCard(
+    destination: Destination,
+    canResume: Boolean,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Resume previous journey", style = MaterialTheme.typography.titleLarge)
+            Text(destination.name)
+            Text("Recalculate from current GPS — old guidance will not be reused.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onResume, enabled = canResume) { Text("Resume") }
+                TextButton(onClick = onDiscard) { Text("Discard") }
+            }
+        }
+    }
+}
