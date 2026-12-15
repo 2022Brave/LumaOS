@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
@@ -15,16 +16,16 @@ import androidx.compose.ui.unit.dp
 
 data class Palette(val name:String,val background:Long,val surface:Long,val container:Long,val accent:Long,val text:Long)
 val palettes=listOf(
-    Palette("Škoda Signature",0xff000000,0xff14211b,0xff284c3d,0xff5ebe97,0xffd6f7e8),
-    Palette("Midnight Emerald",0xff071d16,0xff0e3b2e,0xff174d38,0xff5ebe97,0xffd6f7e8),
-    Palette("Blood Moon",0xff240a12,0xff4a1020,0xff7a1f3d,0xffe87991,0xfff9d5de),
+    Palette("Škoda Signature",0xff000000,0xff0c1c16,0xff174333,0xff5ff0ab,0xffeffbf6),
+    Palette("Midnight Emerald",0xff030a07,0xff0b241b,0xff124532,0xff5ff0ab,0xffeffbf6),
+    Palette("Blood Moon",0xff090305,0xff211014,0xff5a1827,0xffff5369,0xfffff0f2),
     Palette("Cyber Abyss",0xff080f24,0xff102b55,0xff164b9a,0xff72b9f5,0xffd9eeff),
     Palette("Toxic Fallout",0xff0f1f17,0xff263d20,0xff4b681f,0xffc5e66b,0xfff1ffd5),
     Palette("Solar Flare",0xff241000,0xff542300,0xff914000,0xffffb13b,0xffffe7ae),
     Palette("Neon Requiem",0xff21091d,0xff50113e,0xff8d1e68,0xfff18bcb,0xfffbe0f1),
     Palette("Chrome Storm",0xff101316,0xff282d32,0xff505961,0xffc1cad2,0xfff1f4f6),
     Palette("Crimson Eclipse",0xff1c080d,0xff400d18,0xff70152b,0xffd9687d,0xfff2c5cd),
-    Palette("Abyssal Teal",0xff061b20,0xff0a3540,0xff116071,0xff65c6ce,0xffd5f4f2),
+    Palette("Abyssal Teal",0xff01090c,0xff0b2229,0xff0b4651,0xff42e5ec,0xffecfcff),
     Palette("Glacier Blue",0xff0a1f44,0xff0d3e7c,0xff1579e6,0xffb9deff,0xffeaf6ff),
     Palette("Indigo Night",0xff0b0f2b,0xff1a1f5a,0xff3a43d6,0xff8b8eff,0xfff2f4ff),
     Palette("Mint Chocolate",0xff3b1f14,0xff6b3a24,0xffa67b5b,0xffb3e6c7,0xfff4fff8),
@@ -52,7 +53,7 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
     val outline=androidx.compose.ui.graphics.lerp(surface,fg,.40f)
     val lightAccent=darkenForLight(accent)
     val pale=androidx.compose.ui.graphics.lerp(Color.White,accent,.17f)
-    val colors=if(dark)darkColorScheme(
+    val colors=remember(index,dark){if(dark)darkColorScheme(
         primary=accent,onPrimary=contrastInk(accent),primaryContainer=container,onPrimaryContainer=fg,
         secondary=fg,onSecondary=bg,secondaryContainer=high,onSecondaryContainer=fg,
         tertiary=accent,onTertiary=bg,tertiaryContainer=container,onTertiaryContainer=fg,
@@ -68,6 +69,6 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
         surfaceVariant=pale,onSurfaceVariant=Color(0xff39453e),surfaceTint=lightAccent,outline=Color(0xff68756d),outlineVariant=Color(0xffc7d1c9),
         inverseSurface=Color(0xff17211b),inverseOnSurface=Color.White,inversePrimary=accent,
         surfaceBright=Color(0xfffafbf9),surfaceDim=Color(0xffdce3dd),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff5f7f4),surfaceContainer=Color(0xffedf1ed),surfaceContainerHigh=Color(0xffe5ebe6),surfaceContainerHighest=Color(0xffdce5de)
-    )
+    )}
     CompositionLocalProvider(LocalLumaDark provides dark){MaterialTheme(colorScheme=colors,shapes=Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
 }

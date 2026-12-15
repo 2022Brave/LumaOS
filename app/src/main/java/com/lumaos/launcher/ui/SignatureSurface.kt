@@ -23,7 +23,8 @@ import androidx.compose.ui.unit.dp
 fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.() -> Unit){
     val c=MaterialTheme.colorScheme
     val shape=RoundedCornerShape(22.dp)
-    val level=LocalMotionBudget.current.level
+    // Static finish must not change when GPS/thermal policy changes animation budget.
+    val level=2
     val fill=remember(c,level){Brush.verticalGradient(listOf(lerp(c.surface,c.primary,if(level>=2).10f else .035f),c.surface))}
     val rim=remember(c,level){Brush.verticalGradient(listOf(lerp(c.outlineVariant,c.primary,if(level>=2).38f else .12f),c.outlineVariant.copy(alpha=.36f)))}
     Box(modifier.clip(shape).background(fill).drawWithCache{
