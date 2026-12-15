@@ -11,6 +11,7 @@ data class DrivingRoute(val destination:Destination,val points:List<Coordinates>
     }
     val cumulative:List<Double> = buildList {var d=0.0;add(d);for(i in 1 until points.size){d+=distance(points[i-1],points[i]);add(d)}}
     val lengthM=cumulative.last()
+    init{require(lengthM.isFinite()&&lengthM>0.1)}
 }
 fun distance(a:Coordinates,b:Coordinates):Double{
     val dLat=Math.toRadians(b.lat-a.lat);val dLon=Math.toRadians(b.lon-a.lon)
@@ -64,10 +65,10 @@ class RouteTracker(private val route:DrivingRoute){
             val high=((hi-route.cumulative[i])/len).coerceIn(0.0,1.0)
             val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(low,high)
             val m=Match(route.cumulative[i]+len*t,hypot(ax+dx*t,ay+dy*t))
-            val heading=fix.bearing?.takeIf{(fix.speedKmh?:0f)>=15f}
+            val heading=fix.bearing?.takeIf{it.isFinite()&&(fix.speedKmh?:0f)>=15f}
             val error=heading?.let{angularDifference(it.toDouble(),Math.toDegrees(atan2(dx,dy)))}?:0.0
-            // Strong contrary heading is rejected only while moving and with reliable bearing.
-            if(heading!=null && error>125 && m.cross>8.0)continue
+            // Strong contrary heading is rejected while moving, even directly on the route.
+            if(heading!=null && error>125)continue
             val cost=m.cross+abs(m.along-along)*0.025+error/180.0*28
             if(cost<score){score=cost;best=m}
         }

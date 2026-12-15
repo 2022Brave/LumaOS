@@ -214,7 +214,7 @@ class MainActivity:ComponentActivity(){
                             }
                             else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
-                                item{UpdatePanel()}
+                                item{UpdatePanel(canInstallNow=canEdit&&native.route==null&&!native.busy&&!externalActive)}
                                 item{OfflinePanel(canEdit&&native.route==null&&!native.busy)}
                                 item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canEdit)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
                                 item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}

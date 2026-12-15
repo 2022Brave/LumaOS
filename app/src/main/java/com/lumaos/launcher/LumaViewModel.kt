@@ -138,12 +138,13 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 if(route!=null&&current!=null&&!state.busy){
                     val progress=current.update(gps.fixes.value,SystemClock.elapsedRealtime())
                     _native.value=state.copy(progress=progress)
-                    if(progress.arrived){
-                        if(_original.value==null && _resume.value!=null)discardRecovery()
-                        if(serviceActive||serviceRequested)disableBackground()
-                    }
+                    if(progress.arrived&&_original.value==null && _resume.value!=null)discardRecovery()
                     if(route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute)voice.stop()
                     else if(voice.available())planner.prompt(progress)?.let(voice::speak)
+                    if(progress.arrived&&(serviceActive||serviceRequested)){
+                        // Stop the service at arrival, but allow the short foreground announcement.
+                        disableBackground()
+                    }
                     if(_preview.value==null&&!GuidanceBus.anyActive.value&&progress.offRoute&&!progress.arrived&&SystemClock.elapsedRealtime()-lastRouteRequest>=45000L){
                         gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}?.let{requestRoute(it.point,route.destination,true)}
                     }

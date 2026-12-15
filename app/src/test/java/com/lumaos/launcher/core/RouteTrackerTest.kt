@@ -31,6 +31,17 @@ class RouteTrackerTest{
         assertFalse(t.update(fix(10,46000,speed=0f),46000).arrived)
         assertTrue(t.update(fix(10,48000,speed=0f),48000).arrived)
     }
+    @Test fun contraryHeadingCannotAdvance(){
+        val t=RouteTracker(route)
+        val a=t.update(fix(0,1000),1000)
+        val b=t.update(fix(1,5000).copy(bearing=180f),5000)
+        assertEquals(a.alongM,b.alongM,0.01);assertNull(b.remainingM)
+        val c=t.update(fix(1,7000).copy(bearing=0f),7000)
+        assertTrue(c.alongM>a.alongM)
+    }
+    @Test(expected=IllegalArgumentException::class) fun rejectsZeroGeometry(){
+        DrivingRoute(Destination("Same","",points[0]),listOf(points[0],points[0]),listOf(RouteStep(0,"Start",1.0)),1.0,1.0,"fixture")
+    }
     @Test fun decodeSimplePolyline(){assertEquals(listOf(Coordinates(0.0,0.0),Coordinates(0.000001,-0.000001)),decodePolyline6("??A@"))}
     @Test(expected=IllegalArgumentException::class) fun rejectsTruncatedPolyline(){decodePolyline6("_")}
 }

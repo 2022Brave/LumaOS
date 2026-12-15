@@ -59,22 +59,10 @@ class PlaceRepository(private val context:Context) {
         val marker=context.getSharedPreferences("luma_migrations",Context.MODE_PRIVATE)
         if(marker.getBoolean("places_v1_imported",false))return
         val old=context.getSharedPreferences("launcher",Context.MODE_PRIVATE)
-        val records=mutableListOf<Pair<JSONObject,String?>>()
-        for(key in listOf("nav_home","nav_work")){
-            val raw=old.getString(key,null)
-            if(!raw.isNullOrBlank()) runCatching{JSONObject(raw)}.getOrNull()?.let{records.add(it to if(key=="nav_home")"Home" else "Work")}
-        }
-        val list=runCatching{JSONArray(old.getString("nav_favs","[]"))}.getOrNull()
-        if(list!=null) for(i in 0 until list.length()) list.optJSONObject(i)?.let{records.add(it to null)}
-        db.withTransaction{
-            for((obj,label) in records){
-                val point=runCatching{Coordinates(obj.optDouble("la",Double.NaN),obj.optDouble("lo",Double.NaN))}.getOrNull()?:continue
-                val name=label?:obj.optString("n")
-                if(name.isBlank())continue
-                val id=UUID.nameUUIDFromBytes(("legacy:"+point.lat+":"+point.lon).toByteArray(Charsets.UTF_8)).toString()
-                db.places().insert(SavedPlace(id=id,name=name,address=obj.optString("s"),lat=point.lat,lon=point.lon,pinned=label!=null))
-            }
-        }
+        val parsed=LegacyPlaces.parse(old.getString("nav_home",null),old.getString("nav_work",null),old.getString("nav_favs",null))
+        db.withTransaction{for(record in parsed.records)db.places().insert(record)}
+        // Retry is safe because exact coordinates and IDs are unique.
+        check(parsed.invalid==0){"Some legacy records could not be read"}
         check(marker.edit().putBoolean("places_v1_imported",true).commit())
         // Never delete or overwrite old records. No destructive Room migration.
     }
