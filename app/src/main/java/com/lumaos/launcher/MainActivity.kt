@@ -105,7 +105,7 @@ class MainActivity:ComponentActivity(){
     androidx.activity.compose.BackHandler(page=="Settings"&&settingsSection!=null){settingsSectionName=""}
     val fix by vm.gps.fixes.collectAsStateWithLifecycle()
     val guidance by vm.guidance.collectAsStateWithLifecycle()
-    val native by vm.native.collectAsStateWithLifecycle()
+    val rawNative by vm.native.collectAsStateWithLifecycle()
     val recovery by vm.resumeDestination.collectAsStateWithLifecycle()
     val voiceEnabled by vm.voiceEnabled.collectAsStateWithLifecycle()
     val options by vm.options.collectAsStateWithLifecycle()
@@ -125,6 +125,10 @@ class MainActivity:ComponentActivity(){
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
     LaunchedEffect(Unit){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}
     val valid=fix?.takeIf{it.usable(now)}
+    // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
+    val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
+        rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null))
+        else rawNative
     val canEdit=canEditCockpit(fix,now)
     // Visual preferences do not depend on GPS, speed or navigation state.
     fun requestVisualSetup(section:SettingsSection){page="Settings";settingsSectionName=section.name}

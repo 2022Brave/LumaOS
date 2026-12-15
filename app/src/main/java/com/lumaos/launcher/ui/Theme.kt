@@ -46,8 +46,12 @@ private fun darkenForLight(color:Color):Color{var c=color;repeat(20){if(c.lumina
 @Composable
 fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
     val p=palettes[index.coerceIn(palettes.indices)]
-    val accent=Color(p.accent);val bg=Color(p.background);val fg=Color(p.text);val surface=Color(p.surface)
-    val container=androidx.compose.ui.graphics.lerp(surface,Color(p.container),.48f)
+    val accent=Color(p.accent)
+    // Dark mode is near-black for every palette; retain colour in accents and restrained surfaces.
+    val bg=lerp(Color.Black,Color(p.background),.24f)
+    val fg=Color(p.text)
+    val surface=lerp(Color(0xff101316),Color(p.surface),.38f)
+    val container=lerp(surface,Color(p.container),.30f)
     val low=androidx.compose.ui.graphics.lerp(bg,surface,.55f)
     val high=androidx.compose.ui.graphics.lerp(surface,accent,.10f)
     val outline=androidx.compose.ui.graphics.lerp(surface,fg,.40f)

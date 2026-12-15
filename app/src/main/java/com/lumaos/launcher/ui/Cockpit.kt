@@ -100,12 +100,12 @@ fun CockpitScreen(
                             val mapPane: @Composable () -> Unit = {Box(Modifier.fillMaxSize()){retainedMap(Modifier.fillMaxSize())}}
                             val infoPane: @Composable () -> Unit = {
                                 Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                                    Box(Modifier.weight(1f).fillMaxWidth()){nav()}
-                                    if(availableHeight>=260.dp)Row(Modifier.fillMaxWidth().height(54.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                                        speedTile(Modifier.weight(.38f).fillMaxHeight())
-                                        CompactJourney(native,Modifier.weight(.62f).fillMaxHeight())
+                                    nav()
+                                    Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                                        speedTile(Modifier.weight(.42f).fillMaxHeight())
+                                        CompactJourney(native,Modifier.weight(.58f).fillMaxHeight())
                                     }
-                                    mediaTile(Modifier.fillMaxWidth().height(if(availableHeight>=340.dp)108.dp else 82.dp))
+                                    mediaTile(Modifier.fillMaxWidth().height(if(availableHeight>=340.dp)112.dp else 82.dp))
                                 }
                             }
                             Box(Modifier.weight(if(config.mapFirst)mapWeight else 1-mapWeight).fillMaxHeight()){if(config.mapFirst)mapPane()else infoPane()}
@@ -135,7 +135,8 @@ fun CockpitScreen(
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
             val tileHeight=maxHeight
-            if(tileHeight>=92.dp&&maxWidth>=96.dp){
+            val tileWidth=maxWidth
+            if(tileHeight>=92.dp&&tileWidth>=96.dp){
                 Canvas(Modifier.fillMaxSize().padding(8.dp)){
                     val d=size.minDimension*.86f
                     val top=androidx.compose.ui.geometry.Offset((size.width-d)/2,(size.height-d)/2)
@@ -151,7 +152,7 @@ fun CockpitScreen(
                 }
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){
-                Text(reading?.roundToInt()?.toString()?:"—",style=if(tileHeight>=110.dp&&maxWidth>=125.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold,color=if(warning)accent else MaterialTheme.colorScheme.onSurface,maxLines=1)
+                Text(reading?.roundToInt()?.toString()?:"—",style=if(tileHeight>=110.dp&&tileWidth>=125.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold,color=if(warning)accent else MaterialTheme.colorScheme.onSurface,maxLines=1)
                 Text("km/h",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -254,7 +255,7 @@ fun CockpitScreen(
 private fun distanceLabel(m:Double)=if(m>=1000)String.format(java.util.Locale.getDefault(),"%.1f km",m/1000)else "${m.roundToInt()} m"
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun CockpitEditor(config:CockpitConfig,onChange:(CockpitConfig)->Unit,onPreset:(CockpitPreset)->Unit,onSavePersonal:()->Unit,onResize:()->Unit,onClose:()->Unit,canResize:Boolean=true){
-    AlertDialog(onDismissRequest=onClose,title={Text("Customize cockpit")},text={
+    AlertDialog(onDismissRequest=onClose,modifier=Modifier.widthIn(max=640.dp).fillMaxWidth(.90f),properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false),title={Text("Customize cockpit")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Visual family",style=MaterialTheme.typography.titleMedium)
             VisualFamily.entries.forEach{family->FilterChip(config.family==family,{onChange(config.copy(family=family,layout=CockpitLayout.SPLIT))},{Text(family.label)})}

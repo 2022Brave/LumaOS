@@ -1,5 +1,6 @@
 package com.lumaos.launcher.ui
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -185,7 +186,9 @@ private fun pointJson(point:Coordinates?):String{
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
         }
         if(ready&&fix==null)Surface(Modifier.align(Alignment.TopStart).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text("Waiting for GPS",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
-        if(!ready)Surface(Modifier.align(Alignment.Center),shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
+        if(!ready)Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
+            Surface(shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
+        }
     }
 }
 
