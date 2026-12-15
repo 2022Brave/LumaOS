@@ -33,7 +33,9 @@ fun CockpitScreen(
     val retainedMap=remember{movableContentOf<Modifier>{m->latestMap(m)}}
     val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->latestMedia(m,compact)}}
     BoxWithConstraints(modifier.fillMaxSize()){
-        val geometry=cockpitGeometry(maxWidth.value,maxHeight.value)
+        val availableHeight=maxHeight
+        val geometry=cockpitGeometry(maxWidth.value,availableHeight.value)
+        var layoutMenu by remember{mutableStateOf(false)}
         val short=geometry==CockpitGeometry.COMPACT_WIDE
         val wide=geometry!=CockpitGeometry.PORTRAIT
         val speed=dashboard.corrected(fix?.speedKmh)
@@ -48,6 +50,10 @@ fun CockpitScreen(
             Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("LumaOS",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary,modifier=Modifier.weight(1f))
                 Text(dashboardInfo.clock,style=MaterialTheme.typography.titleMedium)
+                if(short)Box{
+                    TextButton(onClick={layoutMenu=true},contentPadding=PaddingValues(horizontal=4.dp)){Text(config.layout.label)}
+                    DropdownMenu(expanded=layoutMenu,onDismissRequest={layoutMenu=false}){CockpitLayout.entries.forEach{layout->DropdownMenuItem(text={Text(layout.label)},onClick={layoutMenu=false;onChange(config.copy(layout=layout))})}}
+                }
                 if(!short)Text(dashboardInfo.date,style=MaterialTheme.typography.labelSmall,maxLines=1)
                 if(!short)dashboardInfo.weather?.let{Text(it+" · Open-Meteo",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))}
                 if(fix==null)TextButton(onClick=onLocation,contentPadding=PaddingValues(horizontal=4.dp)){Text("GPS")}
@@ -108,12 +114,12 @@ fun CockpitScreen(
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}
                         CompactJourney(native,Modifier.fillMaxWidth().height(46.dp))
-                        mediaTile(Modifier.fillMaxWidth().height(if(maxHeight>=650.dp)148.dp else 118.dp))
+                        mediaTile(Modifier.fillMaxWidth().height(if(availableHeight>=650.dp)148.dp else 118.dp))
                     }
                 }
             }
             // Layout changes stay accessible without consuming a permanent row of large chips.
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
+            if(!short)Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
                 CockpitLayout.entries.forEach{layout->
                     TextButton(onClick={onChange(config.copy(layout=layout))},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp),colors=ButtonDefaults.textButtonColors(contentColor=if(config.layout==layout)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)){Text(layout.label,maxLines=1,style=MaterialTheme.typography.labelMedium)}
                 }
@@ -126,7 +132,8 @@ fun CockpitScreen(
     val track=MaterialTheme.colorScheme.outlineVariant
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
-            if(maxHeight>=105.dp){
+            val tileHeight=maxHeight
+            if(tileHeight>=105.dp){
                 Canvas(Modifier.fillMaxSize().padding(9.dp)){
                     val d=size.minDimension*.90f
                     val top=androidx.compose.ui.geometry.Offset((size.width-d)/2,(size.height-d)/2)
@@ -136,7 +143,7 @@ fun CockpitScreen(
                 }
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){
-                Text(speed?.roundToInt()?.toString()?:"—",style=if(maxHeight>=140.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,color=if(warning)accent else MaterialTheme.colorScheme.onSurface)
+                Text(speed?.roundToInt()?.toString()?:"—",style=if(tileHeight>=140.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,color=if(warning)accent else MaterialTheme.colorScheme.onSurface)
                 Text("km/h",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

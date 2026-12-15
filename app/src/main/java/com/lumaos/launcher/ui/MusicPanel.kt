@@ -77,7 +77,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                             if(showArt&&panelHeight>=100.dp&&panelWidth>=150.dp)AlbumArtwork(media,style,false,Modifier.size(if(panelHeight>=145.dp)64.dp else 40.dp))
                             Column(Modifier.weight(1f)){
                                 Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                if(panelHeight>=100.dp)Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                             }
                         }
                         if(panelHeight>=145.dp)CompactMediaProgress(media)
