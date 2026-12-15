@@ -1,0 +1,49 @@
+# LumaOS 2.0 — approved visual design lock
+
+User approval, 15 December 2026. All concept variants shown in the design conversation are retained as selectable visual options. They are design references, not implemented or measured screenshots. This document is the textual design lock; original reference images remain in the design conversation/library, not embedded in this commit.
+
+## Design architecture
+Material 3 Expressive native Kotlin/Compose components, with optional lightweight glass-inspired surface treatments and metallic rim highlights. This supersedes the earlier pure-Material-only visual direction to the extent of the approved references; it does not require heavyweight live refraction on every device. No car illustration on the cockpit. No fictional vehicle data, map routes, speed limits, weather, track metadata, or unimplemented controls. Use actual state, show unavailable values honestly. Keep navigation, media, Saved Places, signing and OTA contracts intact. Avoid unauthorized vehicle API calls.
+
+Separate layout, palette, surface treatment, music style and motion policy; independent selection with presets that reproduce the approved combinations. Preserve manufacturer default and override, user settings, and all earlier palette choices. Layouts adapt to available width AND height, not orientation alone. Proposed names below are working names, not user-specified product names.
+
+## Locked concept family
+1. Emerald Signature — initial wide green three-panel concept: compact top status, left guidance and speed, central map, right artwork/media, bottom dock. Portrait counterpart: compact status, paired speed/guidance, map, horizontal media panel, dock.
+2. Crimson Sport — red wide and portrait counterparts, large numbered gauge, next maneuver card, route map, compact trip metrics, large playback controls. Keep red alert states distinguishable via icon/text/shape. Settings concept: grouped Appearance, Cockpit, Navigation, Music, Connectivity, Performance, Permissions, Software update, Advanced. Retain category structure, omit decorative vehicle artwork and adapt all accents.
+3. Horizon — champagne/mint full-bleed map, floating turn prompt and speed island, bottom journey metrics, mini player and Home/Work shortcuts. Minimal chrome, avoid duplicated dock.
+4. Orbital — indigo/glacier blue instrument-first layout, radial shortcuts around a dominant speed dial, map to right, turn banner, journey metrics, lower mini player. Stable stationary layout; never spin controls or animate decorative orbits while driving.
+5. Trackline — cherry/red horizontal navigation and trip/media band, dominant lower map, quick shortcuts; simplify duplicate navigation bars in real implementation, ensure speed visible and safe touch targets.
+6. Aqua Bento — portrait map-first arrangement, horizontal speed/journey card, compact album artwork and controls, Saved Places, dock. Omit personalized greeting per original scope.
+All six music styles remain separately selectable. Retain every approved design variant; working names group matching portrait/landscape variants rather than discard a reference. Mockups show illustrative data, not data sources.
+
+## Additional user-supplied palette references (@uiuxaadi)
+Use exact original six-color ramp tokens; derive accessible semantic foregrounds and tonal states rather than blindly placing text on accent colors. Toxic Fallout and Chrome Storm already exist; do not duplicate them.
+| Palette | Six reference colors, dark to light |
+|---|---|
+| Toxic Fallout | #0F1F17 #263D20 #4B681F #83A82D #C5E66B #F1FFD5 |
+| Glacier Blue | #0A1F44 #0D3E7C #1579E6 #5BAFF9 #B9DEFF #EAF6FF |
+| Indigo Night | #0B0F2B #1A1F5A #3A43D6 #8B8EFF #D6D9FF #F2F4FF |
+| Mint Chocolate | #3B1F14 #6B3A24 #A67B5B #B3E6C7 #D9F7E8 #F4FFF8 |
+| Tropical Aqua | #004D4D #007E7A #00B3A6 #34DCC7 #A6F4EA #E8FFFB |
+| Cherry Cola | #2B010B #540012 #8F001A #D4193C #FF6B7A #FFE7EA |
+| Teal Ocean | #062C30 #0B6B6E #0FA3A8 #2ED4C7 #82ECE4 #D9FAF6 |
+| Champagne Gold | #2E1A05 #5C3311 #A66B2E #D1A450 #F2D7A4 #FFF5E1 |
+| Chrome Storm | #101316 #282D32 #505961 #858F99 #C1CAD2 #F1F4F6 |
+
+## Resource-led engineering
+Inventory of shared resources (not a claim that each was inspected or integrated in this commit):
+- Official Material 3, Compose custom design systems, themes, motion, typography, color, shape and elevation: https://developer.android.com/develop/ui/compose/designsystems/material3 ; https://developer.android.com/develop/ui/compose/designsystems/custom ; https://developer.android.com/design/ui/mobile/guides/styles/themes ; https://m3.material.io/styles/motion/overview/how-it-works
+- D3 Motion Pro archive: inspect exact source and license before reuse; rubber dock, morph island, odometer, bento and elastic slider motion references. If license unclear, independently implement underlying interaction concepts, do not copy source/assets.
+- ScreenBench https://screenbench.dev/studio/#motion ; https://github.com/xintu1314/screenbench ; Jitter https://jitter.video/templates/ui-elements/ ; Dribbble https://dribbble.com/tags/android-ui ; CollectUI, Inspora, Animate UI, React Bits, Motion Primitives, Recordmee, Scrolltide, CTA Gallery, shared UI references: study timing, proportion, hierarchy and transitions; no unlicensed asset copying.
+- Shared animation/design vault including huashu-motion, Motion, GSAP, Anime.js, Ola, Shifty, TweenJS, Two.js, Konva, Lume, gifenc, Motion Canvas, Remotion, Manim, Lottie, Blender and Three.js: select suitable tools for offline asset creation or motion studies, then implement native Compose/Canvas/vector/appropriate shader paths; verify each specific license. Do not bundle every web framework or use WebView as the cockpit.
+- Liquid Glass Lab and Liquid Glass UI references: study optical surface hierarchy and edge lighting; optional shader/refraction only when actual hardware and measured performance permit. No dependency on paid services.
+- Screen recording of actual build 46 is the baseline for visual QA: landscape map/media collapse, inconsistent color roles, dense settings, GPS startup/recovery, inadequate compact music controls. Compare new actual screenshots, not generated approximations.
+- Resource inventory remains expandable; exact archive and vault contents must be reviewed before claiming comprehensive use.
+
+## Visual implementation and acceptance gates
+Phase A: rebuild height-aware geometry and native design tokens; custom reusable dock, navigation island, speedometer, status bar, media panel, semantic color roles, grouped settings. Establish a high-quality Emerald baseline at actual device dimensions before scaling variants.
+Phase B: implement independent selectable layouts and palette ramps with persistent settings, complete portrait/wide parity, large accessible touch targets, proper empty/loading/stale/permission states. Use original vector artwork and iconography, deliberate typography, restrained highlights and consistent spacing. Avoid excessive glow, gradients, generic card stacks, text clipping, redundant tabs and fake data.
+Phase C: implement interruptible native springs, digit transitions, expressive playback controls and progress, contextual panel transitions and bounded effects. Respect Android reduced-motion settings and keep driving interactions stable. No continuous unnecessary effects. Eco/head-unit path: opaque/tonal surfaces, cached static rims, 60 Hz request where supported. Capable devices: richer effects only subject to actual rendering and thermal tests, 120 Hz or higher when supported. Never equate requested refresh to measured FPS.
+Phase D: compare actual app screenshots/recordings against all locked references at 1280x800 head-unit and phone landscape/portrait dimensions, including short landscape height, display scaling and large fonts. Map must remain usable, music controls reachable, no overlap or clipped touch targets. Verify contrast and safety alerts, actual GPS navigation, media, provider handoff, settings retention, frame pacing/battery/thermal. User visual acceptance required in addition to CI. No production release until existing signed upgrade and physical-device gates pass.
+
+No UI implementation or new build validation is claimed by this design lock.
