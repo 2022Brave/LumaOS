@@ -10,10 +10,12 @@ import java.net.URLEncoder
 // Development endpoints, subject to fair-use limits and provider approval before distribution.
 class Routing {
     private class HttpFailure(val status:Int):Exception("Routing HTTP $status")
-    suspend fun route(from:Coordinates,to:Destination):DrivingRoute=withContext(Dispatchers.IO){
-        try{valhalla(from,to)}catch(e:CancellationException){throw e}catch(e:Exception){
+    suspend fun route(from:Coordinates,to:Destination,options:RouteOptions=RouteOptions()):DrivingRoute=routes(from,to,options,false).first()
+    suspend fun routes(from:Coordinates,to:Destination,options:RouteOptions,alternatives:Boolean=true):List<DrivingRoute> = withContext(Dispatchers.IO){
+        try{valhalla(from,to,options,alternatives)}catch(e:CancellationException){throw e}catch(e:Exception){
             if(e is HttpFailure && e.status in 400..499)throw e
-            osrm(from,to)
+            if(options.avoidTolls||options.avoidHighways)throw e // fallback profile cannot promise equivalent costing
+            osrm(from,to,alternatives)
         }
     }
     private fun request(url:String):JSONObject{
@@ -31,12 +33,25 @@ class Routing {
             return JSONObject(body)
         }finally{c.disconnect()}
     }
-    private fun valhalla(from:Coordinates,to:Destination):DrivingRoute{
+    private fun valhalla(from:Coordinates,to:Destination,options:RouteOptions,alternatives:Boolean):List<DrivingRoute>{
         fun location(c:Coordinates)=JSONObject().put("lat",c.lat).put("lon",c.lon)
         val query=JSONObject().put("locations",JSONArray().put(location(from)).put(location(to.point)))
             .put("costing","auto").put("units","kilometers").put("shape_format","polyline6")
+            .put("alternates",if(alternatives)2 else 0)
+            .put("costing_options",JSONObject().put("auto",JSONObject().apply{
+                if(options.avoidTolls)put("use_tolls",0.0)
+                if(options.avoidHighways)put("use_highways",0.0)
+            }))
         val root=request("https://valhalla1.openstreetmap.de/route?json="+URLEncoder.encode(query.toString(),"UTF-8"))
-        val trip=root.getJSONObject("trip")
+        val results=mutableListOf(parseTrip(root.getJSONObject("trip"),to))
+        val alt=root.optJSONArray("alternates")
+        if(alt!=null)for(i in 0 until minOf(2,alt.length())){
+            val trip=alt.optJSONObject(i)?.optJSONObject("trip")?:continue
+            runCatching{parseTrip(trip,to)}.getOrNull()?.let{results.add(it)}
+        }
+        return results.distinctBy{it.points}
+    }
+    private fun parseTrip(trip:JSONObject,to:Destination):DrivingRoute{
         require(trip.optInt("status",0)==0)
         val legs=trip.getJSONArray("legs");require(legs.length()==1)
         val leg=legs.getJSONObject(0)
@@ -46,10 +61,16 @@ class Routing {
         val summary=trip.getJSONObject("summary")
         return DrivingRoute(to,points,steps,summary.getDouble("length")*1000,summary.getDouble("time"),"Valhalla")
     }
-    private fun osrm(from:Coordinates,to:Destination):DrivingRoute{
-        val root=request("https://routing.openstreetmap.de/routed-car/route/v1/driving/${from.lon},${from.lat};${to.point.lon},${to.point.lat}?steps=true&overview=full&geometries=geojson")
+    private fun osrm(from:Coordinates,to:Destination,alternatives:Boolean):List<DrivingRoute>{
+        val root=request("https://routing.openstreetmap.de/routed-car/route/v1/driving/${from.lon},${from.lat};${to.point.lon},${to.point.lat}?steps=true&overview=full&geometries=geojson&alternatives=${if(alternatives)2 else 0}")
         require(root.getString("code")=="Ok")
-        val r=root.getJSONArray("routes").getJSONObject(0)
+        val routes=root.getJSONArray("routes")
+        require(routes.length()>0)
+        val result=mutableListOf(parseOsrm(routes.getJSONObject(0),to))
+        for(i in 1 until minOf(3,routes.length()))runCatching{parseOsrm(routes.getJSONObject(i),to)}.getOrNull()?.let{result.add(it)}
+        return result.distinctBy{it.points}
+    }
+    private fun parseOsrm(r:JSONObject,to:Destination):DrivingRoute{
         val legs=r.getJSONArray("legs");require(legs.length()==1)
         val stepsJson=legs.getJSONObject(0).getJSONArray("steps")
         val points=mutableListOf<Coordinates>();val steps=mutableListOf<RouteStep>()

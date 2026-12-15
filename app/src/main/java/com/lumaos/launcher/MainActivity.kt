@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
@@ -34,15 +35,15 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 class MainActivity:ComponentActivity(){
-    private val vm:LumaViewModel by viewModels()
+    private val vm:LumaViewModel by lazy { NavigationOwner.model(application) }
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){vm.gps.start()}
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent{LumaApp(vm,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
     }
-    override fun onStart(){super.onStart();vm.setForeground(true);vm.gps.start()}
-    override fun onStop(){vm.setForeground(false);vm.gps.stop();super.onStop()}
+    override fun onStart(){super.onStart();vm.setForeground(true)}
+    override fun onStop(){vm.setForeground(false);super.onStop()}
     private fun chooseHome(){
         // Debug builds must not replace the production launcher by accident.
         if(BuildConfig.DEBUG)return
@@ -64,6 +65,16 @@ class MainActivity:ComponentActivity(){
     val native by vm.native.collectAsStateWithLifecycle()
     val recovery by vm.resumeDestination.collectAsStateWithLifecycle()
     val voiceEnabled by vm.voiceEnabled.collectAsStateWithLifecycle()
+    val options by vm.options.collectAsStateWithLifecycle()
+    val preview by vm.preview.collectAsStateWithLifecycle()
+    val pit by vm.pit.collectAsStateWithLifecycle()
+    val original by vm.originalDestination.collectAsStateWithLifecycle()
+    val preferred by vm.preferredProvider.collectAsStateWithLifecycle()
+    val externalActive by GuidanceBus.anyActive.collectAsStateWithLifecycle()
+    val exportBackup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->uri?.let(vm::exportPlaces)}
+    val importBackup=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->uri?.let(vm::importPlaces)}
+    val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){}
+    var showPit by remember{mutableStateOf(false)}
     val connected by vm.connected.collectAsStateWithLifecycle()
     val saved by vm.places.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
@@ -116,7 +127,7 @@ class MainActivity:ComponentActivity(){
                                         item {
                                             JourneyRecoveryCard(
                                                 destination = destination,
-                                                canResume = valid != null && guidance == null,
+                                                canResume = valid != null && !externalActive,
                                                 onResume = { vm.startNative(destination); page = "Map" },
                                                 onDiscard = vm::discardRecovery
                                             )
@@ -129,6 +140,13 @@ class MainActivity:ComponentActivity(){
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 if(native.route!=null||native.busy||native.error!=null)NativeGuidance(native,vm::stopNative)
                                 else guidance?.let{Text(it.provider.label+" · "+it.title);Text("External route geometry unavailable")}
+                                if(native.route!=null&&native.progress?.arrived!=true&&original==null){
+                                    TextButton(onClick={showPit=true},enabled=!native.busy&&native.progress?.remainingM!=null){Text("Find pit stop along route")}
+                                }
+                                original?.let{d->
+                                    Text("Original destination: "+d.name,style=MaterialTheme.typography.labelMedium)
+                                    TextButton(onClick=vm::resumeAfterPit,enabled=valid!=null&&!native.busy&&!externalActive){Text("Resume original destination")}
+                                }
                                 LiveMap(valid,native.route,Modifier.weight(1f).fillMaxWidth()){point->saving=Destination("Map pin","",point)}
                                 Button(onClick={page="Search"}){Text("Find destination")}
                             }
@@ -143,6 +161,7 @@ class MainActivity:ComponentActivity(){
                             }
                             "Saved"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 item{Text("Saved places",style=MaterialTheme.typography.headlineMedium)}
+                                item{BackupActions(onExport={exportBackup.launch("LumaOS-saved-places.json")},onImport={importBackup.launch(arrayOf("application/json","text/plain","application/octet-stream"))})}
                                 item{Button(onClick={valid?.let{saving=Destination("Current location","GPS coordinates",it.point)}},enabled=valid!=null){Text("Save current location")}}
                                 item{OutlinedTextField(savedQuery,{savedQuery=it},Modifier.fillMaxWidth(),label={Text("Search saved places")},singleLine=true)}
                                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){(listOf("All")+saved.map{it.category}.distinct().sorted()).forEach{category->FilterChip(selected=savedCategory==category,onClick={savedCategory=category},label={Text(category)})}}}
@@ -157,6 +176,9 @@ class MainActivity:ComponentActivity(){
                             }
                             else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
+                                item{RoutePreferenceControls(options,vm::setOptions)}
+                                item{ExternalProviderControls(preferred,vm::preferExternal)}
+                                if(android.os.Build.VERSION.SDK_INT>=33)item{TextButton(onClick={notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)}){Text("Allow navigation notification")}}
                                 item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
                                 item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
                                 item{Text("Manufacturer: ${makes[make]}",style=MaterialTheme.typography.titleLarge)}
@@ -183,17 +205,19 @@ class MainActivity:ComponentActivity(){
         }
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
             Text("Choose navigation provider")
-            TextButton(onClick={vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!native.busy&&guidance==null){Text("LumaOS · native route")}
+            TextButton(onClick={vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!native.busy&&!externalActive){Text("LumaOS · native route")}
             if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
                 TextButton(onClick={
                     val lat=d.point.lat;val lon=d.point.lon
                     val uri=when(p){Provider.GOOGLE->Uri.parse("google.navigation:q=$lat,$lon");Provider.WAZE->Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes");else->Uri.parse("geo:$lat,$lon?q=$lat,$lon")}
-                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.stopNative();target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
+                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.stopNative();vm.preferExternal(p);target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
                 }){Text(p.label)}
             }
             if(guidance!=null)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick={target=null}){Text("Close")}})}
+        preview?.let{RouteChoicesDialog(it,vm::dismissPreview,vm::chooseRoute)}
+        if(showPit)PitDialog(pit,vm::searchPit,{d->showPit=false;vm.previewPit(d)},{showPit=false;vm.dismissPit()})
         saving?.let{d->PlaceDialog(d.name,"Personal",{saving=null}){n,c->vm.save(d,n,c);saving=null}}
         editing?.let{p->PlaceDialog(p.name,p.category,{editing=null}){n,c->vm.rename(p,n,c);editing=null}}
         deleting?.let{p->AlertDialog(onDismissRequest={deleting=null},title={Text("Remove ${p.name}?")},confirmButton={TextButton(onClick={vm.delete(p);deleting=null}){Text("Remove")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}

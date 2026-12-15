@@ -1,6 +1,8 @@
 package com.lumaos.launcher
 
 import android.app.Notification
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.lumaos.launcher.core.*
@@ -10,17 +12,25 @@ import kotlinx.coroutines.flow.asStateFlow
 object GuidanceBus {
     private val _guidance=MutableStateFlow<Guidance?>(null)
     val guidance=_guidance.asStateFlow()
+    private val _anyActive=MutableStateFlow(false)
+    val anyActive=_anyActive.asStateFlow()
     private val _connected=MutableStateFlow(false)
     val connected=_connected.asStateFlow()
-    fun connection(connected:Boolean){_connected.value=connected;if(!connected)_guidance.value=null}
-    fun snapshot(samples:List<NotificationSample>){_guidance.value=GuidanceReducer.choose(samples)}
+    fun connection(connected:Boolean){_connected.value=connected;if(!connected){latest=emptyList();_anyActive.value=false;_guidance.value=null}}
+    private var preferred:Provider?=null
+    private var latest:List<NotificationSample> = emptyList()
+    fun prefer(provider:Provider?){preferred=provider;_guidance.value=GuidanceReducer.choose(latest,preferred)}
+    fun snapshot(samples:List<NotificationSample>){latest=samples;_anyActive.value=GuidanceReducer.choose(samples)!=null;_guidance.value=GuidanceReducer.choose(samples,preferred)}
+
 }
 class GuidanceListener:NotificationListenerService(){
-    override fun onListenerConnected(){super.onListenerConnected();GuidanceBus.connection(true);refresh()}
+    private val handler=Handler(Looper.getMainLooper())
+    private val tick=object:Runnable{override fun run(){refresh();handler.postDelayed(this,15000)}}
+    override fun onListenerConnected(){super.onListenerConnected();GuidanceBus.connection(true);handler.removeCallbacks(tick);tick.run()}
     override fun onNotificationPosted(sbn:StatusBarNotification){if(Provider.fromPackage(sbn.packageName)!=null)refresh()}
     override fun onNotificationRemoved(sbn:StatusBarNotification){if(Provider.fromPackage(sbn.packageName)!=null)refresh(sbn.key)}
-    override fun onListenerDisconnected(){GuidanceBus.connection(false);super.onListenerDisconnected()}
-    override fun onDestroy(){GuidanceBus.connection(false);super.onDestroy()}
+    override fun onListenerDisconnected(){handler.removeCallbacks(tick);GuidanceBus.connection(false);super.onListenerDisconnected()}
+    override fun onDestroy(){handler.removeCallbacks(tick);GuidanceBus.connection(false);super.onDestroy()}
     private fun refresh(excluded:String?=null){
         val notifications=runCatching{activeNotifications}.getOrNull()
         if(notifications==null){GuidanceBus.snapshot(emptyList());return}
@@ -29,7 +39,7 @@ class GuidanceListener:NotificationListenerService(){
             NotificationSample(it.packageName,it.key,n.category,n.channelId,
                 n.flags and Notification.FLAG_ONGOING_EVENT !=0,n.flags and Notification.FLAG_GROUP_SUMMARY !=0,
                 e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
-                (e.getCharSequence(Notification.EXTRA_BIG_TEXT)?:e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty(),it.postTime)
+                listOfNotNull(e.getCharSequence(Notification.EXTRA_BIG_TEXT),e.getCharSequence(Notification.EXTRA_TEXT),e.getCharSequence(Notification.EXTRA_SUB_TEXT)).map{it.toString()}.filter{it.isNotBlank()}.distinct().joinToString(" · "),it.postTime)
         })
     }
 }

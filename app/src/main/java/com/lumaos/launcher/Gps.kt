@@ -17,17 +17,21 @@ class Gps(context:Context):LocationListener {
     private val manager=app.getSystemService(LocationManager::class.java)
     private val state=MutableStateFlow<Fix?>(null)
     val fixes=state.asStateFlow()
+    private var running=false
     fun start(){
+        if(running)return
         stop()
         val fine=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
         val coarse=app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
         if(!fine&&!coarse)return
+        running=true
         for(provider in listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)){
             if(provider==LocationManager.GPS_PROVIDER&&!fine)continue
             runCatching{manager?.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}
         }
     }
-    fun stop(){runCatching{manager?.removeUpdates(this)};state.value=null}
+    fun stop(){running=false;runCatching{manager?.removeUpdates(this)};state.value=null}
+    fun recover(){if(running){stop();start()}}
     override fun onLocationChanged(location:Location){
         val point=runCatching{Coordinates(location.latitude,location.longitude)}.getOrNull()?:return
         if(!location.hasAccuracy())return

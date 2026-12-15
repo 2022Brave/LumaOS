@@ -9,11 +9,12 @@ import java.net.URL
 import java.net.URLEncoder
 
 class Photon {
-    suspend fun search(query:String,bias:Coordinates?):List<Destination> = withContext(Dispatchers.IO){
+    suspend fun search(query:String,bias:Coordinates?,osmTag:String?=null):List<Destination> = withContext(Dispatchers.IO){
         require(query.trim().length>=3)
         val q=URLEncoder.encode(query.trim(),"UTF-8")
         val loc=bias?.let{"&lat=${it.lat}&lon=${it.lon}"}?:""
-        val connection=URL("https://photon.komoot.io/api/?q=$q&limit=10$loc").openConnection() as HttpURLConnection
+        val filter=osmTag?.let{"&osm_tag="+URLEncoder.encode(it,"UTF-8")}?:""
+        val connection=URL("https://photon.komoot.io/api/?q=$q&limit=10$loc$filter").openConnection() as HttpURLConnection
         try {
             connection.connectTimeout=10000;connection.readTimeout=12000
             connection.setRequestProperty("User-Agent","LumaOS/2.0 (github.com/2022Brave/LumaOS)")
