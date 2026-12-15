@@ -86,7 +86,7 @@ private fun pointJson(point:Coordinates?):String{
     var firstCamera by remember{mutableStateOf(true)}
     val line=remember(route){routeJson(route)}
     val density=context.resources.displayMetrics.density
-    val richMarker=motion.level>=2||perspective
+    val richMarker=perspective
     val marker=remember(density,routeColor,perspective,richMarker){if(richMarker)vehicleMeshSprite(density,routeColor,perspective) else vehicleSprite(density,routeColor)}
     val latestMarker by rememberUpdatedState(marker)
     DisposableEffect(view,owner){

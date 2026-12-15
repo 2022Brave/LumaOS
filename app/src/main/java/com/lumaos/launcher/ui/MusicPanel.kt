@@ -39,7 +39,7 @@ import kotlin.math.sin
 fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier){
     val baseScheme=MaterialTheme.colorScheme
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
-    val paletteColor by animateColorAsState(artColor?:baseScheme.primary,animationSpec=motionSpec(),label="Artwork accent")
+    val paletteColor = artColor?:baseScheme.primary
     val scheme=baseScheme.copy(primary=paletteColor,onPrimary=Color.Black,primaryContainer=paletteColor.copy(alpha=1f).let{androidx.compose.ui.graphics.lerp(Color.Black,it,0.24f)},onPrimaryContainer=Color.White)
     val motion=LocalMotionBudget.current
     MaterialTheme(colorScheme=scheme){
@@ -75,10 +75,18 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                     message?.let{Text(it,style=MaterialTheme.typography.labelSmall)}
                 }
                 val showArt=style!=MusicStyle.MINIMAL&&!immersive
-                if(compact&&panelHeight<240.dp){
+                if(compact&&panelHeight<100.dp){
+                    Row(Modifier.fillMaxSize().padding(6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        Column(Modifier.weight(.40f)){
+                            Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                        Box(Modifier.weight(.60f)){PlaybackButtons(media,style,false,compactButtons=true){ok->if(!ok)message="Control unavailable"}}
+                    }
+                }else if(compact&&panelHeight<240.dp){
                     Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.Center){
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            if(showArt&&panelHeight>=100.dp&&panelWidth>=150.dp)AlbumArtwork(media,style,false,Modifier.size(if(panelHeight>=145.dp)64.dp else 40.dp))
+                            if(showArt&&panelHeight>=124.dp&&panelWidth>=150.dp)AlbumArtwork(media,style,false,Modifier.size(if(panelHeight>=145.dp)64.dp else 40.dp))
                             Column(Modifier.weight(1f)){
                                 Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 if(panelHeight>=100.dp)Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -91,7 +99,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                     TextButton(onClick={showControls=true},modifier=Modifier.align(Alignment.BottomCenter).padding(16.dp)){Text("Show controls",color=Color.White)}
                 }else if(!compact&&maxWidth>=440.dp&&showArt){
                     Row(Modifier.fillMaxSize().padding(18.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically){
-                        AlbumArtwork(media,style,richMotion,Modifier.weight(0.46f).aspectRatio(1f))
+                        Box(Modifier.weight(0.46f),contentAlignment=Alignment.Center){AlbumArtwork(media,style,richMotion,Modifier.size(minOf(panelWidth*.42f,panelHeight-36.dp).coerceAtLeast(48.dp)))}
                         Column(Modifier.weight(0.54f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.Center){controls()}
                     }
                 }else{

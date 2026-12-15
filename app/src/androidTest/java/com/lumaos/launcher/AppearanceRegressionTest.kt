@@ -14,15 +14,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AppearanceRegressionTest{
     @get:Rule val compose=createEmptyComposeRule()
-    @Test fun parkedAppearanceSelectionAndPersistence(){
+    @Test fun appearanceSelectionWithoutParkedConfirmationAndPersistence(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putInt("palette",0).putString("theme_mode","DARK").commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Appearance",substring=false).performClick()
             compose.onNodeWithTag("page-Settings").assertIsDisplayed()
-            compose.onNodeWithText("Enable parked visual setup").performClick()
-            compose.onNodeWithText("I am safely parked").performClick()
+            compose.onNodeWithText("Enable parked visual setup").assertDoesNotExist()
             compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("palette-1"))
             compose.onNodeWithTag("palette-1").assertIsEnabled().performClick().assertIsSelected()
             compose.runOnIdle{assertEquals(1,prefs.getInt("palette",-1))}
@@ -33,6 +32,17 @@ class AppearanceRegressionTest{
             compose.onNodeWithTag("page-Settings").assertIsDisplayed()
             compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("palette-1"))
             compose.onNodeWithTag("palette-1").assertIsSelected()
+        }
+    }
+    @Test fun landscapeMusicPageHasPanel(){
+        val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
+        prefs.edit().putBoolean("startup_animation",false).commit()
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
+            compose.onNodeWithContentDescription("Music").performClick()
+            compose.onNodeWithTag("full-music-panel").assertIsDisplayed()
+            scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}
+            compose.onNodeWithTag("full-music-panel").assertIsDisplayed()
         }
     }
     @Test fun rapidPageSwitchAndRotateKeepsContent(){

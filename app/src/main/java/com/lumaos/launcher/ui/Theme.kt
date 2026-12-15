@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
@@ -52,7 +53,7 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
     val outline=androidx.compose.ui.graphics.lerp(surface,fg,.40f)
     val lightAccent=darkenForLight(accent)
     val pale=androidx.compose.ui.graphics.lerp(Color.White,accent,.17f)
-    val colors=if(dark)darkColorScheme(
+    val colors=remember(index,dark){if(dark)darkColorScheme(
         primary=accent,onPrimary=contrastInk(accent),primaryContainer=container,onPrimaryContainer=fg,
         secondary=fg,onSecondary=bg,secondaryContainer=high,onSecondaryContainer=fg,
         tertiary=accent,onTertiary=bg,tertiaryContainer=container,onTertiaryContainer=fg,
@@ -68,6 +69,6 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
         surfaceVariant=pale,onSurfaceVariant=Color(0xff39453e),surfaceTint=lightAccent,outline=Color(0xff68756d),outlineVariant=Color(0xffc7d1c9),
         inverseSurface=Color(0xff17211b),inverseOnSurface=Color.White,inversePrimary=accent,
         surfaceBright=Color(0xfffafbf9),surfaceDim=Color(0xffdce3dd),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff5f7f4),surfaceContainer=Color(0xffedf1ed),surfaceContainerHigh=Color(0xffe5ebe6),surfaceContainerHighest=Color(0xffdce5de)
-    )
+    )}
     CompositionLocalProvider(LocalLumaDark provides dark){MaterialTheme(colorScheme=colors,shapes=Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
 }
