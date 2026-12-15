@@ -47,7 +47,8 @@ class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContent{LumaApp(vm,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
+        val devicePerformance=DevicePerformance(this)
+        setContent{LumaApp(vm,devicePerformance,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
     }
     override fun onStart(){super.onStart();vm.setForeground(true)}
     override fun onStop(){vm.setForeground(false);super.onStop()}
@@ -60,12 +61,11 @@ class MainActivity:ComponentActivity(){
     }
 }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun LumaApp(vm:LumaViewModel,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
+@Composable private fun LumaApp(vm:LumaViewModel,performance:DevicePerformance,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
     val context=LocalContext.current
     val prefs=remember{context.getSharedPreferences("luma_ui",0)}
     val legacy=remember{context.getSharedPreferences("launcher",0)}
     val cockpitStore=remember{CockpitPreferences(context)}
-    val performance=remember(context){DevicePerformance(context as android.app.Activity)}
     var performanceMode by remember{mutableStateOf(PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:PerformanceMode.ADAPTIVE)}
     var device by remember{mutableStateOf(performance.snapshot())}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -244,7 +244,8 @@ class MainActivity:ComponentActivity(){
         saving?.let{d->PlaceDialog(d.name,"Personal",{saving=null}){n,c->vm.save(d,n,c);saving=null}}
         editing?.let{p->PlaceDialog(p.name,p.category,{editing=null}){n,c->vm.rename(p,n,c);editing=null}}
         deleting?.let{p->AlertDialog(onDismissRequest={deleting=null},title={Text("Remove ${p.name}?")},confirmButton={TextButton(onClick={vm.delete(p);deleting=null}){Text("Remove")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
-        if(showStartup)androidx.compose.ui.window.Dialog(onDismissRequest={showStartup=false;StartupSession.shown=true},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){StartupReveal({showStartup=false;StartupSession.shown=true})}
+        LaunchedEffect(native.route,native.busy,externalActive,motionBudget.level){if(native.route!=null||native.busy||externalActive||motionBudget.level==0){showStartup=false;StartupSession.shown=true}}
+        if(showStartup&&native.route==null&&!native.busy&&!externalActive&&motionBudget.level>0)androidx.compose.ui.window.Dialog(onDismissRequest={showStartup=false;StartupSession.shown=true},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){StartupReveal({showStartup=false;StartupSession.shown=true})}
     }
     }
 }

@@ -32,8 +32,8 @@ val LocalMotionBudget=staticCompositionLocalOf{MotionBudget(1,60f)}
 @Composable fun StartupReveal(onFinished:()->Unit,modifier:Modifier=Modifier){
     val progress=remember{Animatable(0f)}
     val budget=LocalMotionBudget.current
-    LaunchedEffect(Unit){
-        if(budget.level>0)progress.animateTo(1f,tween(480,easing=FastOutSlowInEasing))
+    LaunchedEffect(budget.level){
+        if(budget.level>0)progress.animateTo(1f,tween(if(budget.level==1)260 else 480,easing=FastOutSlowInEasing))
         onFinished()
     }
     Box(modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center){

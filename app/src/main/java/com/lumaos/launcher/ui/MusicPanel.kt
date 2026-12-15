@@ -36,7 +36,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val baseScheme=MaterialTheme.colorScheme
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
     val paletteColor by animateColorAsState(artColor?:baseScheme.primary,animationSpec=motionSpec(),label="Artwork accent")
-    val scheme=baseScheme.copy(primary=paletteColor,onPrimary=Color.Black,primaryContainer=paletteColor.copy(alpha=1f).let{androidx.compose.ui.graphics.lerp(Color.Black,it,0.24f)})
+    val scheme=baseScheme.copy(primary=paletteColor,onPrimary=Color.Black,primaryContainer=paletteColor.copy(alpha=1f).let{androidx.compose.ui.graphics.lerp(Color.Black,it,0.24f)},onPrimaryContainer=Color.White)
     MaterialTheme(colorScheme=scheme){
     var message by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(message){if(message!=null){delay(2500);message=null}}
