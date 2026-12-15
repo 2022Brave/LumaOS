@@ -64,6 +64,7 @@ class MainActivity:ComponentActivity(){
 @Composable private fun LumaApp(activity:android.app.Activity,vm:LumaViewModel,performance:DevicePerformance,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
     val context=LocalContext.current
     val prefs=remember{context.getSharedPreferences("luma_ui",0)}
+    var themeMode by remember{mutableStateOf(ThemeMode.entries.firstOrNull{it.name==prefs.getString("theme_mode",null)}?:ThemeMode.DARK)}
     var dashboard by remember{mutableStateOf(DashboardSettings(prefs.getBoolean("weather",false),prefs.getInt("speed_correction",0),prefs.getBoolean("overspeed",false),prefs.getInt("warning_kmh",80),prefs.getBoolean("warning_sound",false)).sanitized())}
     fun saveDashboard(next:DashboardSettings){
         dashboard=next.sanitized()
@@ -132,7 +133,9 @@ class MainActivity:ComponentActivity(){
     val snackbar=remember{SnackbarHostState()}
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
     CompositionLocalProvider(LocalMotionBudget provides motionBudget){
-    LumaTheme(palette){
+    val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
+    LumaTheme(palette,dark){
         Scaffold(snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(12.dp)){
                 val wide=maxWidth>=600.dp
@@ -205,6 +208,8 @@ class MainActivity:ComponentActivity(){
                             else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
                                 item{UpdatePanel()}
+                                item{OfflinePanel(canEdit&&native.route==null&&!native.busy)}
+                                item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canEdit)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
                                 item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}
                                 item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
                                 item{BenchmarkPanel(activity,canEdit)}

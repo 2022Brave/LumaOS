@@ -24,7 +24,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var job:Job?=null
     private var lastQueryAt=-3000L
     private val photon=Photon()
-    private val routing=Routing()
+    private val routing=Routing(OfflineAssets.get(app))
     data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null)
     private val _native=MutableStateFlow(NativeState())
     val native=_native.asStateFlow()
@@ -142,7 +142,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                         if(_original.value==null && _resume.value!=null)discardRecovery()
                         if(serviceActive||serviceRequested)disableBackground()
                     }
-                    if((!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute)voice.stop()
+                    if(route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute)voice.stop()
                     else if(voice.available())planner.prompt(progress)?.let(voice::speak)
                     if(_preview.value==null&&!GuidanceBus.anyActive.value&&progress.offRoute&&!progress.arrived&&SystemClock.elapsedRealtime()-lastRouteRequest>=45000L){
                         gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}?.let{requestRoute(it.point,route.destination,true)}

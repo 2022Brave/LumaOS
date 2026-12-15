@@ -8,10 +8,13 @@ import java.net.URL
 import java.net.URLEncoder
 
 // Development endpoints, subject to fair-use limits and provider approval before distribution.
-class Routing {
+class Routing(private val offline:OfflineAssets?=null) {
     private class HttpFailure(val status:Int):Exception("Routing HTTP $status")
     suspend fun route(from:Coordinates,to:Destination,options:RouteOptions=RouteOptions()):DrivingRoute=routes(from,to,options,false).first()
     suspend fun routes(from:Coordinates,to:Destination,options:RouteOptions,alternatives:Boolean=true):List<DrivingRoute> = withContext(Dispatchers.IO){
+        if(offline?.state?.value?.graphEnabled==true){
+            return@withContext listOf(offline.route(from,to,options)?:error("No route within imported graph"))
+        }
         try{valhalla(from,to,options,alternatives)}catch(e:CancellationException){throw e}catch(e:Exception){
             if(e is HttpFailure && e.status in 400..499)throw e
             if(options.avoidTolls||options.avoidHighways)throw e // fallback profile cannot promise equivalent costing

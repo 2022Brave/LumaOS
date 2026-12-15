@@ -9,6 +9,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lumaos.launcher.data.OfflineAssets
+import android.net.Uri
+import java.io.File
 import com.lumaos.launcher.core.*
 import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapView
@@ -39,6 +43,12 @@ private fun pointJson(point:Coordinates?):String{
 }
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
+    val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
+    val localPath=offline.mapPath.takeIf{offline.mapEnabled}
+    key(localPath){LiveMapInstance(fix,route,modifier,onPin,localPath)}
+}
+@Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?){
+    val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val latestPin by rememberUpdatedState(onPin)
     val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
@@ -68,7 +78,8 @@ private fun pointJson(point:Coordinates?):String{
                 map=m
                 m.uiSettings.isCompassEnabled=true
                 m.addOnMapLongClickListener{position->latestPin(Coordinates(position.latitude,position.longitude));true}
-                m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")){style->
+                val builder=if(localPath==null)Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty") else Style.Builder().fromJson(localStyle(localPath))
+                m.setStyle(builder){style->
                     if(!closed){
                         style.addSource(GeoJsonSource("luma-route",routeJson(null)))
                         style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor("#2EAD86"),lineWidth(6f)))
@@ -99,8 +110,24 @@ private fun pointJson(point:Coordinates?):String{
             FilterChip(selected=follow,onClick={follow=!follow},label={Text(if(follow)"Following GPS" else "Free map")})
             FilterChip(selected=headingUp,onClick={headingUp=!headingUp},label={Text(if(headingUp)"Heading up" else "North up")})
         }
-        Text("© OpenStreetMap · OpenFreeMap",style=MaterialTheme.typography.labelSmall)
+        Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "Local map · © OpenStreetMap contributors",style=MaterialTheme.typography.labelSmall)
         if(!ready)Text("Loading map style…",style=MaterialTheme.typography.labelSmall)
         Text("Long press map to save a pin. Turn off follow before exploring.",style=MaterialTheme.typography.labelSmall)
     }
+}
+
+private fun localStyle(path:String):String{
+    val source=JSONObject().put("type","vector").put("url","pmtiles://"+Uri.fromFile(File(path)).toString()).put("attribution","© OpenStreetMap contributors")
+    fun layer(id:String,type:String,sourceLayer:String,color:String,width:Double=1.0):JSONObject{
+        val paint=JSONObject().put(if(type=="fill")"fill-color" else "line-color",color)
+        if(type=="line")paint.put("line-width",width)
+        return JSONObject().put("id",id).put("type",type).put("source","region").put("source-layer",sourceLayer).put("paint",paint)
+    }
+    val layers=JSONArray().put(JSONObject().put("id","background").put("type","background").put("paint",JSONObject().put("background-color","#17221c")))
+        .put(layer("landuse","fill","landuse","#24372d"))
+        .put(layer("water","fill","water","#1c4b60"))
+        .put(layer("buildings","fill","building","#36463e"))
+        .put(layer("roads","line","transportation","#b5c6bd",2.0))
+    // No remote glyphs, sprites or tiles in local style. Text labels omitted.
+    return JSONObject().put("version",8).put("sources",JSONObject().put("region",source)).put("layers",layers).toString()
 }
