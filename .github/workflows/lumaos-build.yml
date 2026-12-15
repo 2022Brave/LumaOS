@@ -38,8 +38,62 @@ jobs:
           name: LumaOS-test-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-  signed-release:
+  android-runtime:
     needs: verify
+    if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run Android instrumentation on API ${{ matrix.api }}
+        shell: bash
+        env:
+          TEST_API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          IMAGE="system-images;android-$TEST_API;google_apis;x86_64"
+          sdkmanager --install "$IMAGE"
+          echo no | avdmanager create avd --force --name luma-ci --package "$IMAGE"
+          emulator -avd luma-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/luma-emulator.log" 2>&1 &
+          EMU_PID=$!
+          trap 'adb emu kill >/dev/null 2>&1 || true; kill "$EMU_PID" 2>/dev/null || true' EXIT
+          timeout 180 adb wait-for-device
+          for i in $(seq 1 120); do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          bash gradlew --no-daemon :app:connectedDebugAndroidTest
+      - name: Preserve Android test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-runtime-api-${{ matrix.api }}
+          path: |
+            app/build/reports/androidTests
+            app/build/outputs/androidTest-results
+            ${{ runner.temp }}/luma-emulator.log
+          if-no-files-found: warn
+  signed-release:
+    needs: [verify, android-runtime]
     if: github.repository == '2022Brave/LumaOS' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -142,6 +196,25 @@ jobs:
             app/build/outputs/apk/release/*.sha256
           if-no-files-found: error
           retention-days: 7
+      - name: Compare candidate with previous stable signed APK
+        if: steps.release_gate.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The existing stable release must be upgrade-compatible before publication.
+          TAG=$(gh release view --json tagName --jq .tagName)
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          OLD="LumaOS-${TAG#v}.apk"
+          DIR="$RUNNER_TEMP/luma-previous"
+          mkdir -p "$DIR"
+          gh release download "$TAG" --pattern "$OLD" --pattern "$OLD.sha256" --dir "$DIR"
+          EXPECTED=$(awk -v name="$OLD" '$2==name && $1 ~ /^[0-9a-fA-F]+$/ && length($1)==64 {print tolower($1)}' "$DIR/$OLD.sha256")
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          ACTUAL=$(sha256sum "$DIR/$OLD" | cut -d' ' -f1)
+          [[ "$ACTUAL" == "$EXPECTED" ]]
+          bash scripts/check-upgrade-apks.sh "$DIR/$OLD" "$APK"
       - name: Publish verified new version
         if: steps.release_gate.outputs.publish == 'true'
         env:

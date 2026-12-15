@@ -35,8 +35,7 @@ abstract class LumaDatabase:RoomDatabase(){
         }
     }
 }
-class PlaceRepository(private val context:Context) {
-    private val db=LumaDatabase.get(context)
+class PlaceRepository(private val context:Context,private val db:LumaDatabase=LumaDatabase.get(context)) {
     val places=db.places().observe()
     suspend fun save(d:Destination, name:String, category:String):Boolean {
         require(name.isNotBlank())

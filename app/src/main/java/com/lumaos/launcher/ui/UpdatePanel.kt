@@ -15,6 +15,7 @@ import kotlinx.coroutines.*
 @Composable fun UpdatePanel(canInstallNow:Boolean){
     val context=LocalContext.current
     val updater=remember{OtaUpdater(context)}
+    val installAllowed by rememberUpdatedState(canInstallNow)
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val scope=rememberCoroutineScope()
     var state by remember{mutableStateOf(OtaState())}
@@ -47,7 +48,12 @@ import kotlinx.coroutines.*
                 "available"->Button(onClick={run{updater.download()}},enabled=!busy&&!BuildConfig.DEBUG){Text("Download update")}
                 "downloaded"->Button(onClick={run{
                     if(!updater.canInstall()){context.startActivity(updater.permissionIntent());state.copy(detail="Allow installation from LumaOS, then return.")}
-                    else{context.startActivity(updater.installIntent());state.copy(detail="Verified APK. Confirm installation in Android.")}
+                    else{
+                        val intent=updater.installIntent()
+                        if(installAllowed&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
+                            context.startActivity(intent);state.copy(detail="Verified APK. Confirm installation in Android.")
+                        }else state.copy(detail="Installation deferred. Return while safely parked with navigation stopped.")
+                    }
                 }},enabled=!busy&&!BuildConfig.DEBUG&&canInstallNow){Text("Verify and install")}
                 "downloading"->Text("You can leave this screen or turn off the display.",style=MaterialTheme.typography.bodySmall)
                 else->OutlinedButton(onClick={run{updater.check()}},enabled=!busy){Text("Check for updates")}
