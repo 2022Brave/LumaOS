@@ -74,10 +74,12 @@ private fun pointJson(point:Coordinates?):String{
     var ready by remember{mutableStateOf(false)}
     var follow by rememberSaveable{mutableStateOf(true)}
     var headingUp by rememberSaveable{mutableStateOf(false)}
+    var perspective by rememberSaveable{mutableStateOf(false)}
     var savedZoom by rememberSaveable{mutableStateOf(15.5)}
     var savedLat by rememberSaveable{mutableStateOf<Double?>(null)}
     var savedLon by rememberSaveable{mutableStateOf<Double?>(null)}
     var savedBearing by rememberSaveable{mutableStateOf(0.0)}
+    var savedTilt by rememberSaveable{mutableStateOf(0.0)}
     var closed by remember{mutableStateOf(false)}
     val cameraTracking=remember{MapTracking()}
     var firstCamera by remember{mutableStateOf(true)}
@@ -104,14 +106,14 @@ private fun pointJson(point:Coordinates?):String{
                 m.uiSettings.isCompassEnabled=true
                 val lat=savedLat;val lon=savedLon
                 if(lat!=null&&lon!=null){
-                    m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(lat,lon)).zoom(savedZoom).bearing(savedBearing).build()))
+                    m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(lat,lon)).zoom(savedZoom).bearing(savedBearing).tilt(savedTilt).build()))
                     firstCamera=false
                 }
                 m.addOnCameraIdleListener{
                     if(!closed){
                         val camera=m.cameraPosition
                         camera.target?.let{savedLat=it.latitude;savedLon=it.longitude}
-                        savedZoom=camera.zoom;savedBearing=camera.bearing
+                        savedZoom=camera.zoom;savedBearing=camera.bearing;savedTilt=camera.tilt
                     }
                 }
                 m.addOnCameraMoveStartedListener{reason->if(!closed&&reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}}
@@ -141,20 +143,29 @@ private fun pointJson(point:Coordinates?):String{
             map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(headingJson(fix))
         }
     }
-    LaunchedEffect(follow,headingUp){cameraTracking.reset()}
-    LaunchedEffect(ready,fix,follow,headingUp){
+    LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
+    LaunchedEffect(ready,fix,follow,headingUp,perspective,motion.level){
         if(!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
         val target=cameraTracking.update(fix,headingUp)?:return@LaunchedEffect
         val zoom=map?.cameraPosition?.zoom?:savedZoom
-        val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(target.point.lat,target.point.lon)).zoom(if(zoom<8)15.5 else zoom).bearing(target.bearing).build())
+        val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(target.point.lat,target.point.lon)).zoom(if(zoom<8)15.5 else zoom).bearing(target.bearing).tilt(preferredMapTilt(perspective)).build())
         if(firstCamera||motion.level==0){map?.moveCamera(update);firstCamera=false}
         else map?.animateCamera(update,if(motion.level==1)220 else 400)
+    }
+    fun togglePerspective(){
+        perspective=!perspective
+        if(!follow||fix==null){
+            val m=map?:return
+            val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).tilt(preferredMapTilt(perspective)).build())
+            if(motion.level==0)m.moveCamera(update)else m.animateCamera(update,220)
+        }
     }
     Box(modifier){
         AndroidView(factory={view},modifier=Modifier.fillMaxSize())
         Column(Modifier.align(Alignment.TopEnd).padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             FilledTonalIconButton(onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
             FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
+            FilledTonalIconButton(onClick={togglePerspective()},modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
         }
         Surface(Modifier.align(Alignment.BottomStart).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)

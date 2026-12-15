@@ -56,7 +56,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
             val panelWidth = maxWidth
             val panelHeight = maxHeight
             if(immersive&&media.artwork!=null){
-                ArtworkTransition(media.artwork,Modifier.fillMaxSize(),null)
+                ArtworkTransition(media.artwork,Modifier.fillMaxSize().artworkRefraction(),null)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha=0.42f),Color.Black.copy(alpha=0.95f)))))
             }
             if(!active){
