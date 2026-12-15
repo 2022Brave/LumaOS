@@ -32,7 +32,7 @@ fun decodePolyline6(encoded:String):List<Coordinates>{
     return buildList{while(index<encoded.length){require(size<300000);lat+=next();lon+=next();add(Coordinates(lat/1e6,lon/1e6))}}
 }
 data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
-                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true)
+                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null)
 private data class Match(val along:Double,val cross:Double)
 class RouteTracker(private val route:DrivingRoute){
     private var along=0.0
@@ -61,7 +61,11 @@ class RouteTracker(private val route:DrivingRoute){
             val high=((hi-route.cumulative[i])/len).coerceIn(0.0,1.0)
             val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(low,high)
             val m=Match(route.cumulative[i]+len*t,hypot(ax+dx*t,ay+dy*t))
-            val cost=m.cross+abs(m.along-along)*0.025
+            val heading=fix.bearing?.takeIf{(fix.speedKmh?:0f)>=15f}
+            val error=heading?.let{angularDifference(it.toDouble(),Math.toDegrees(atan2(dx,dy)))}?:0.0
+            // Strong contrary heading is rejected only while moving and with reliable bearing.
+            if(heading!=null && error>125 && m.cross>8.0)continue
+            val cost=m.cross+abs(m.along-along)*0.025+error/180.0*28
             if(cost<score){score=cost;best=m}
         }
         return best
@@ -94,7 +98,8 @@ class RouteTracker(private val route:DrivingRoute){
         val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
         if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}
         done=arrivalCount>=3&&arrivalSince!=null&&t-arrivalSince!!>=3000
-        val next=route.steps.firstOrNull{route.cumulative[it.pointIndex]>along+8}
+        val nextIndex=route.steps.indexOfFirst{route.cumulative[it.pointIndex]>along+8}.takeIf{it>=0}
+        val next=nextIndex?.let{route.steps[it]}
         val remainingSeconds=route.steps.mapIndexed{i,step->
             val start=route.cumulative[step.pointIndex]
             val end=route.steps.getOrNull(i+1)?.let{route.cumulative[it.pointIndex]}?:route.lengthM
@@ -103,7 +108,9 @@ class RouteTracker(private val route:DrivingRoute){
         progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
             if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
             if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,
-            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false)
+            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false,stepIndex=nextIndex)
         return progress
     }
 }
+
+fun angularDifference(a:Double,b:Double):Double=abs(((a-b)%360+540)%360-180)

@@ -9,7 +9,7 @@ data class Coordinates(val lat: Double, val lon: Double) {
     init { require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) }
 }
 data class Destination(val name: String, val address: String, val point: Coordinates)
-data class Fix(val point: Coordinates, val accuracyM: Float, val speedKmh: Float?, val receivedAtMs: Long) {
+data class Fix(val point: Coordinates, val accuracyM: Float, val speedKmh: Float?, val receivedAtMs: Long, val bearing: Float? = null) {
     fun usable(nowMs: Long) = accuracyM.isFinite() && accuracyM in 0f..50f && nowMs-receivedAtMs in 0..10000L
 }
 data class Guidance(val provider: Provider, val key: String, val title: String, val detail: String, val postedAt: Long)

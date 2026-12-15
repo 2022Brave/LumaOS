@@ -36,7 +36,7 @@ class Gps(context:Context):LocationListener {
         if(now-time !in 0..10000L)return
         val current=state.value
         if(current!=null&&(time<current.receivedAtMs||(current.usable(now)&&location.accuracy>current.accuracyM*2)))return
-        state.value=Fix(point,location.accuracy,location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f),time)
+        state.value=Fix(point,location.accuracy,location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f),time,location.bearing.takeIf{location.hasBearing()&&it.isFinite()&&location.hasBearingAccuracy()&&location.bearingAccuracyDegrees<=35f})
     }
     override fun onProviderDisabled(provider:String){state.value=null}
 }

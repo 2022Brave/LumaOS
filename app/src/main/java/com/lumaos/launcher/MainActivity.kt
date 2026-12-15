@@ -41,8 +41,8 @@ class MainActivity:ComponentActivity(){
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent{LumaApp(vm,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
     }
-    override fun onStart(){super.onStart();vm.gps.start()}
-    override fun onStop(){vm.gps.stop();super.onStop()}
+    override fun onStart(){super.onStart();vm.setForeground(true);vm.gps.start()}
+    override fun onStop(){vm.setForeground(false);vm.gps.stop();super.onStop()}
     private fun chooseHome(){
         // Debug builds must not replace the production launcher by accident.
         if(BuildConfig.DEBUG)return
@@ -62,6 +62,8 @@ class MainActivity:ComponentActivity(){
     val fix by vm.gps.fixes.collectAsStateWithLifecycle()
     val guidance by vm.guidance.collectAsStateWithLifecycle()
     val native by vm.native.collectAsStateWithLifecycle()
+    val recovery by vm.resumeDestination.collectAsStateWithLifecycle()
+    val voiceEnabled by vm.voiceEnabled.collectAsStateWithLifecycle()
     val connected by vm.connected.collectAsStateWithLifecycle()
     val saved by vm.places.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
@@ -109,6 +111,15 @@ class MainActivity:ComponentActivity(){
                                         Button(onClick={page="Search"}){Text("Find destination")}
                                     }
                                 }}
+                                if(native.route==null&&!native.busy)recovery?.let{d->item{Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){
+                                    Text("Resume previous journey",style=MaterialTheme.typography.titleLarge)
+                                    Text(d.name)
+                                    Text("Recalculate from current GPS — old guidance will not be reused.")
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        Button(onClick={vm.startNative(d);page="Map"},enabled=valid!=null&&guidance==null){Text("Resume")}
+                                        TextButton(onClick=vm::discardRecovery){Text("Discard")}
+                                    }
+                                }}}}}
                                 item{OutlinedButton(onClick={page="Map"}){Text("Open live map")}}
                                 items(saved.filter{it.pinned},key={it.id}){p->OutlinedButton(onClick={target=p.destination()}){Text(p.name)}}
                             }
@@ -143,6 +154,8 @@ class MainActivity:ComponentActivity(){
                             }
                             else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
+                                item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
+                                item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
                                 item{Text("Manufacturer: ${makes[make]}",style=MaterialTheme.typography.titleLarge)}
                                 items(makes){name->TextButton(onClick={make=makes.indexOf(name);palette=defaultPalettes[make];prefs.edit().putInt("make",make).putInt("palette",palette).apply()}){Text(name)}}
                                 item{Text("Free palettes",style=MaterialTheme.typography.titleLarge)}
@@ -167,7 +180,7 @@ class MainActivity:ComponentActivity(){
         }
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
             Text("Choose navigation provider")
-            TextButton(onClick={vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!native.busy){Text("LumaOS · native route")}
+            TextButton(onClick={vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!native.busy&&guidance==null){Text("LumaOS · native route")}
             if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
                 TextButton(onClick={

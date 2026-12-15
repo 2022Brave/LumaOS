@@ -16,6 +16,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.CircleLayer
@@ -43,6 +44,7 @@ private fun pointJson(point:Coordinates?):String{
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
     var follow by remember{mutableStateOf(true)}
+    var headingUp by remember{mutableStateOf(false)}
     var closed by remember{mutableStateOf(false)}
     val line=remember(route){routeJson(route)}
     DisposableEffect(view,owner){
@@ -80,13 +82,14 @@ private fun pointJson(point:Coordinates?):String{
         onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
     }
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
-    LaunchedEffect(ready,fix,follow){
+    LaunchedEffect(ready,fix,follow,headingUp){
         if(ready){
             map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point))
             if(follow&&fix!=null){
                 val target=LatLng(fix.point.lat,fix.point.lon)
                 val zoom=map?.cameraPosition?.zoom?:0.0
-                map?.animateCamera(CameraUpdateFactory.newLatLngZoom(target,if(zoom<8)15.5 else zoom),500)
+                val bearing=if(headingUp)fix.bearing?.takeIf{(fix.speedKmh?:0f)>=15f}?.toDouble()?:map?.cameraPosition?.bearing?:0.0 else 0.0
+                map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(target).zoom(if(zoom<8)15.5 else zoom).bearing(bearing).build()),500)
             }
         }
     }
@@ -94,8 +97,9 @@ private fun pointJson(point:Coordinates?):String{
         AndroidView(factory={view},modifier=Modifier.fillMaxWidth().weight(1f))
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             FilterChip(selected=follow,onClick={follow=!follow},label={Text(if(follow)"Following GPS" else "Free map")})
-            Text("© OpenStreetMap · OpenFreeMap",style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(top=12.dp))
+            FilterChip(selected=headingUp,onClick={headingUp=!headingUp},label={Text(if(headingUp)"Heading up" else "North up")})
         }
+        Text("© OpenStreetMap · OpenFreeMap",style=MaterialTheme.typography.labelSmall)
         if(!ready)Text("Loading map style…",style=MaterialTheme.typography.labelSmall)
         Text("Long press map to save a pin. Turn off follow before exploring.",style=MaterialTheme.typography.labelSmall)
     }
