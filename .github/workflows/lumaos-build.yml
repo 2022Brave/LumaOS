@@ -41,7 +41,7 @@ jobs:
   android-runtime:
     needs: verify
     if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -55,6 +55,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Install emulator host runtime dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libegl1 libgles2 libvulkan1 libnss3 libx11-6 libxcb1 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxrender1 libxtst6 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libasound2t64
       - name: Run Android instrumentation on API ${{ matrix.api }}
         shell: bash
         env:
@@ -69,6 +75,13 @@ jobs:
           sdkmanager --install "$IMAGE"
           printf 'no\n' | avdmanager create avd --force --name luma-ci --package "$IMAGE" --device pixel_2
           EMULATOR="$SDK/emulator/emulator"
+          QEMU="$SDK/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          # Report unresolved host libraries before attempting to boot.
+          ldd "$QEMU" | tee "$RUNNER_TEMP/luma-host-libraries.txt"
+          if grep -q 'not found' "$RUNNER_TEMP/luma-host-libraries.txt"; then
+            echo "::error::Missing Android emulator host dependencies"
+            exit 1
+          fi
           "$EMULATOR" -version
           "$EMULATOR" -list-avds
           "$EMULATOR" -accel-check
@@ -120,6 +133,7 @@ jobs:
             app/build/outputs/androidTest-results
             ${{ runner.temp }}/luma-emulator.log
             ${{ runner.temp }}/luma-logcat.txt
+            ${{ runner.temp }}/luma-host-libraries.txt
           if-no-files-found: warn
   signed-release:
     needs: [verify, android-runtime]
