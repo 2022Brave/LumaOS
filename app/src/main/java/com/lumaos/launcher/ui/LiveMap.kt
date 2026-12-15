@@ -69,6 +69,7 @@ private fun pointJson(point:Coordinates?):String{
     val latestPin by rememberUpdatedState(onPin)
     val motion=LocalMotionBudget.current
     val routeColor=MaterialTheme.colorScheme.primary.toArgb()
+    val dark=LocalLumaDark.current
     val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
@@ -122,9 +123,19 @@ private fun pointJson(point:Coordinates?):String{
                 }
                 m.addOnCameraMoveStartedListener{reason->if(!closed&&reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}}
                 m.addOnMapLongClickListener{position->latestPin(Coordinates(position.latitude,position.longitude));true}
-                val builder=if(localPath==null)Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty") else Style.Builder().fromJson(localStyle(localPath))
-                m.setStyle(builder){style->
-                    if(!closed){
+            }
+        }
+        onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
+    }
+    // Reload the basemap in place, not the camera or view. Ignore callbacks from superseded styles.
+    var styleGeneration by remember{mutableIntStateOf(0)}
+    LaunchedEffect(map,dark,localPath){
+        val m=map?:return@LaunchedEffect
+        val generation=++styleGeneration
+        ready=false
+        val builder=if(localPath==null)Style.Builder().fromUri(onlineMapStyle(dark)) else Style.Builder().fromJson(localStyle(localPath,dark))
+        m.setStyle(builder){style->
+            if(!closed&&generation==styleGeneration){
                         style.addSource(GeoJsonSource("luma-route",routeJson(null)))
                         style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f)))
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
@@ -132,12 +143,9 @@ private fun pointJson(point:Coordinates?):String{
                         style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
                         style.addImage("luma-vehicle",latestMarker)
                         style.addLayer(SymbolLayer("luma-heading-arrow","luma-heading").withProperties(iconImage("luma-vehicle"),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
-                        ready=true
-                    }
-                }
+                ready=true
             }
         }
-        onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
     }
     LaunchedEffect(ready,routeColor,marker){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.addImage("luma-vehicle",marker)}}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
@@ -179,18 +187,19 @@ private fun pointJson(point:Coordinates?):String{
     }
 }
 
-private fun localStyle(path:String):String{
+internal fun onlineMapStyle(dark:Boolean)=if(dark)"https://tiles.openfreemap.org/styles/dark" else "https://tiles.openfreemap.org/styles/liberty"
+private fun localStyle(path:String,dark:Boolean):String{
     val source=JSONObject().put("type","vector").put("url","pmtiles://"+Uri.fromFile(File(path)).toString()).put("attribution","© OpenStreetMap contributors")
     fun layer(id:String,type:String,sourceLayer:String,color:String,width:Double=1.0):JSONObject{
         val paint=JSONObject().put(if(type=="fill")"fill-color" else "line-color",color)
         if(type=="line")paint.put("line-width",width)
         return JSONObject().put("id",id).put("type",type).put("source","region").put("source-layer",sourceLayer).put("paint",paint)
     }
-    val layers=JSONArray().put(JSONObject().put("id","background").put("type","background").put("paint",JSONObject().put("background-color","#17221c")))
-        .put(layer("landuse","fill","landuse","#24372d"))
-        .put(layer("water","fill","water","#1c4b60"))
-        .put(layer("buildings","fill","building","#36463e"))
-        .put(layer("roads","line","transportation","#b5c6bd",2.0))
+    val layers=JSONArray().put(JSONObject().put("id","background").put("type","background").put("paint",JSONObject().put("background-color",if(dark)"#17221c" else "#edf1eb")))
+        .put(layer("landuse","fill","landuse",if(dark)"#24372d" else "#d5e6cc"))
+        .put(layer("water","fill","water",if(dark)"#1c4b60" else "#add6ea"))
+        .put(layer("buildings","fill","building",if(dark)"#36463e" else "#c9c4bc"))
+        .put(layer("roads","line","transportation",if(dark)"#b5c6bd" else "#696a64",2.0))
     // No remote glyphs, sprites or tiles in local style. Text labels omitted.
     return JSONObject().put("version",8).put("sources",JSONObject().put("region",source)).put("layers",layers).toString()
 }

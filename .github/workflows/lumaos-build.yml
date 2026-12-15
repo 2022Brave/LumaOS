@@ -175,7 +175,7 @@ jobs:
             exit 1
           fi
           PASSED=$(awk '/^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$/ {n++} END {print n+0}' "$REPORT")
-          [[ "$PASSED" -ge 8 ]] || { echo "::error::Expected at least eight instrumentation tests, got $PASSED"; exit 1; }
+          [[ "$PASSED" -ge 10 ]] || { echo "::error::Expected at least ten instrumentation tests, got $PASSED"; exit 1; }
           echo "Android API $TEST_API: $PASSED instrumentation tests passed" >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve Android test reports
         if: always()

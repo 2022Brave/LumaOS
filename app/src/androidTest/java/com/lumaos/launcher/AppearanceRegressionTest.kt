@@ -1,0 +1,58 @@
+package com.lumaos.launcher
+
+import android.content.pm.ActivityInfo
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class AppearanceRegressionTest{
+    @get:Rule val compose=createEmptyComposeRule()
+    @Test fun parkedAppearanceSelectionAndPersistence(){
+        val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
+        prefs.edit().putBoolean("startup_animation",false).putInt("palette",0).putString("theme_mode","DARK").commit()
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("Appearance",substring=false).performClick()
+            compose.onNodeWithTag("page-Settings").assertIsDisplayed()
+            compose.onNodeWithText("Enable parked visual setup").performClick()
+            compose.onNodeWithText("I am safely parked").performClick()
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("palette-1"))
+            compose.onNodeWithTag("palette-1").assertIsEnabled().performClick().assertIsSelected()
+            compose.runOnIdle{assertEquals(1,prefs.getInt("palette",-1))}
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Light",substring=false))
+            compose.onNodeWithText("Light",substring=false).performClick()
+            compose.runOnIdle{assertEquals("LIGHT",prefs.getString("theme_mode",""))}
+            scenario.recreate()
+            compose.onNodeWithTag("page-Settings").assertIsDisplayed()
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("palette-1"))
+            compose.onNodeWithTag("palette-1").assertIsSelected()
+        }
+    }
+    @Test fun rapidPageSwitchAndRotateKeepsContent(){
+        val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
+        prefs.edit().putBoolean("startup_animation",false).commit()
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            repeat(3){
+                compose.onNodeWithContentDescription("Saved").performClick()
+                compose.onNodeWithText("Saved places",substring=false).assertIsDisplayed()
+                compose.onNodeWithContentDescription("Settings").performClick()
+                compose.onNodeWithText("Appearance",substring=false).assertIsDisplayed()
+                compose.onNodeWithContentDescription("Map").performClick()
+                compose.onNodeWithText("Find destination",substring=false).assertIsDisplayed()
+            }
+            scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
+            compose.onNodeWithText("Find destination",substring=false).assertIsDisplayed()
+            scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}
+            compose.onNodeWithContentDescription("Saved").performClick()
+            compose.onNodeWithText("Saved places",substring=false).assertIsDisplayed()
+            scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED}
+        }
+    }
+}

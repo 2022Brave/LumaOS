@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,5 +37,5 @@ fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.()
                 if(size.width>inset*2&&size.height>inset*2)drawRoundRect(color=Color.White.copy(alpha=.045f),topLeft=Offset(inset,inset),size=Size(size.width-inset*2,size.height-inset*2),cornerRadius=androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()),style=Stroke(1.dp.toPx()))
             }
         }
-    }.border(1.dp,rim,shape),content=content)
+    }.border(1.dp,rim,shape)){CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}}
 }

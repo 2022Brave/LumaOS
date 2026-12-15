@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -28,11 +29,10 @@ fun CockpitScreen(
     onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,onVisualSetup:()->Unit=onCustomize
 ){
     val rich=LocalMotionBudget.current.continuous
-    // Retain one live map and media composition as their parent changes with available space.
-    val latestMap by rememberUpdatedState<@Composable (Modifier)->Unit>({m->LiveMap(fix,native.route,m,onPin)})
-    val latestMedia by rememberUpdatedState<@Composable (Modifier,Boolean)->Unit>({m,compact->MusicPanel(media,config.music,rich,compact,onPermission,m.orientationReflow(horizontal=false))})
-    val retainedMap=remember{movableContentOf<Modifier>{m->latestMap(m)}}
-    val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->latestMedia(m,compact)}}
+    // Persist each pane's saveable state but recreate native views safely when a layout changes.
+    val paneState=rememberSaveableStateHolder()
+    val retainedMap:@Composable (Modifier)->Unit={m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(fix,native.route,m,onPin)}}
+    val retainedMedia:@Composable (Modifier,Boolean)->Unit={m,compact->paneState.SaveableStateProvider("cockpit-media"){MusicPanel(media,config.music,rich,compact,onPermission,m.orientationReflow(horizontal=false))}}
     BoxWithConstraints(modifier.fillMaxSize()){
         val availableHeight=maxHeight
         val geometry=cockpitGeometry(maxWidth.value,availableHeight.value)
@@ -148,7 +148,7 @@ fun CockpitScreen(
                 }
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){
-                Text(speed?.roundToInt()?.toString()?:"—",style=if(tileHeight>=140.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,color=if(warning)accent else MaterialTheme.colorScheme.onSurface)
+                Text(speed?.roundToInt()?.toString()?:"—",style=if(tileHeight>=110.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,color=if(warning)accent else MaterialTheme.colorScheme.onSurface)
                 Text("km/h",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -192,7 +192,7 @@ fun CockpitScreen(
                     else->"Choose a destination"
                 }
                 Text(title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
-                if(hasNative&&!native.busy&&p?.turnDistanceM!=null&&!p.gpsLost&&!p.offRoute&&!p.arrived)Text(distanceLabel(p.turnDistanceM)+" to manoeuvre",style=MaterialTheme.typography.labelMedium)
+                if(hasNative&&!native.busy&&p?.turnDistanceM!=null&&!p.gpsLost&&!p.offRoute&&!p.arrived)Text(distanceLabel(p.turnDistanceM)+" to manoeuvre",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
                 else if(!hasNative)guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)}
                 if(hasNative&&!native.busy) p?.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
                 native.error?.let{Text(it,style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis)}
