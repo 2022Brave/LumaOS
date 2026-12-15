@@ -25,12 +25,12 @@ object GuidanceBus {
 }
 class GuidanceListener:NotificationListenerService(){
     private val handler=Handler(Looper.getMainLooper())
-    private val tick=object:Runnable{override fun run(){refresh();handler.postDelayed(this,15000)}}
-    override fun onListenerConnected(){super.onListenerConnected();GuidanceBus.connection(true);handler.removeCallbacks(tick);tick.run()}
+    private val tick=object:Runnable{override fun run(){refresh();MediaBridge.refresh();handler.postDelayed(this,15000)}}
+    override fun onListenerConnected(){super.onListenerConnected();MediaBridge.connect(this,android.content.ComponentName(this,GuidanceListener::class.java));GuidanceBus.connection(true);handler.removeCallbacks(tick);tick.run()}
     override fun onNotificationPosted(sbn:StatusBarNotification){if(Provider.fromPackage(sbn.packageName)!=null)refresh()}
     override fun onNotificationRemoved(sbn:StatusBarNotification){if(Provider.fromPackage(sbn.packageName)!=null)refresh(sbn.key)}
-    override fun onListenerDisconnected(){handler.removeCallbacks(tick);GuidanceBus.connection(false);super.onListenerDisconnected()}
-    override fun onDestroy(){handler.removeCallbacks(tick);GuidanceBus.connection(false);super.onDestroy()}
+    override fun onListenerDisconnected(){MediaBridge.disconnect();handler.removeCallbacks(tick);GuidanceBus.connection(false);super.onListenerDisconnected()}
+    override fun onDestroy(){MediaBridge.disconnect();handler.removeCallbacks(tick);GuidanceBus.connection(false);super.onDestroy()}
     private fun refresh(excluded:String?=null){
         val notifications=runCatching{activeNotifications}.getOrNull()
         if(notifications==null){GuidanceBus.snapshot(emptyList());return}
