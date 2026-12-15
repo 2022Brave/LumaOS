@@ -75,16 +75,12 @@ jobs:
           sdkmanager --install "$IMAGE"
           printf 'no\n' | avdmanager create avd --force --name luma-ci --package "$IMAGE" --device pixel_2
           EMULATOR="$SDK/emulator/emulator"
-          QEMU="$SDK/emulator/qemu/linux-x86_64/qemu-system-x86_64"
-          # Report unresolved host libraries before attempting to boot.
-          ldd "$QEMU" | tee "$RUNNER_TEMP/luma-host-libraries.txt"
-          if grep -q 'not found' "$RUNNER_TEMP/luma-host-libraries.txt"; then
-            echo "::error::Missing Android emulator host dependencies"
-            exit 1
-          fi
-          "$EMULATOR" -version
-          "$EMULATOR" -list-avds
-          "$EMULATOR" -accel-check
+          # QEMU depends on private libraries shipped in emulator/lib64 and Qt.
+          # Raw ldd without the launcher environment is not a valid readiness gate.
+          # Use the official launcher itself for the mandatory executable checks.
+          "$EMULATOR" -version 2>&1 | tee "$RUNNER_TEMP/luma-emulator-preflight.log"
+          "$EMULATOR" -list-avds | tee -a "$RUNNER_TEMP/luma-emulator-preflight.log"
+          "$EMULATOR" -accel-check 2>&1 | tee -a "$RUNNER_TEMP/luma-emulator-preflight.log"
           adb start-server
           export ANDROID_SERIAL=emulator-5554
           LOG="$RUNNER_TEMP/luma-emulator.log"
@@ -133,7 +129,7 @@ jobs:
             app/build/outputs/androidTest-results
             ${{ runner.temp }}/luma-emulator.log
             ${{ runner.temp }}/luma-logcat.txt
-            ${{ runner.temp }}/luma-host-libraries.txt
+            ${{ runner.temp }}/luma-emulator-preflight.log
           if-no-files-found: warn
   signed-release:
     needs: [verify, android-runtime]
