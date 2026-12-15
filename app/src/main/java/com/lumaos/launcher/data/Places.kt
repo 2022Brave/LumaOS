@@ -19,6 +19,7 @@ data class SavedPlace(
 }
 @Dao interface PlaceDao {
     @Query("SELECT * FROM places ORDER BY pinned DESC, name COLLATE NOCASE, id") fun observe(): Flow<List<SavedPlace>>
+    @Query("SELECT * FROM places ORDER BY id") suspend fun all():List<SavedPlace>
     @Query("SELECT * FROM places WHERE lat=:lat AND lon=:lon LIMIT 1") suspend fun find(lat:Double,lon:Double):SavedPlace?
     @Insert(onConflict=OnConflictStrategy.IGNORE) suspend fun insert(place:SavedPlace):Long
     @Update(onConflict=OnConflictStrategy.ABORT) suspend fun update(place:SavedPlace):Int
@@ -45,6 +46,15 @@ class PlaceRepository(private val context:Context) {
     suspend fun rename(p:SavedPlace,name:String,category:String){require(name.isNotBlank());db.places().update(p.copy(name=name.trim(),category=category.trim().ifBlank{"Personal"}))}
     suspend fun pin(p:SavedPlace){db.places().update(p.copy(pinned=!p.pinned))}
     suspend fun remove(p:SavedPlace){db.places().delete(p)}
+    suspend fun exportJson():String=PlaceBackup.encode(db.places().all())
+    suspend fun importJson(raw:String):Pair<Int,Int>{
+        val records=PlaceBackup.decode(raw)
+        return db.withTransaction{
+            var added=0
+            for(p in records)if(db.places().insert(p)!=-1L)added++
+            added to records.size-added
+        }
+    }
     suspend fun migrateLegacy(){
         val marker=context.getSharedPreferences("luma_migrations",Context.MODE_PRIVATE)
         if(marker.getBoolean("places_v1_imported",false))return

@@ -1,0 +1,36 @@
+package com.lumaos.launcher.core
+import org.junit.Assert.*
+import org.junit.Test
+class RouteTrackerTest{
+    private val points=(0..10).map{Coordinates(30.0+it*0.0005,78.0)}
+    private val route=DrivingRoute(Destination("Test","",points.last()),points,listOf(RouteStep(0,"Depart",25.0),RouteStep(5,"Turn right",25.0),RouteStep(10,"Arrive",0.0)),556.0,50.0,"fixture")
+    private fun fix(i:Int,t:Long,lon:Double=78.0,speed:Float=20f)=Fix(Coordinates(points[i].lat,lon),5f,speed,t)
+    @Test fun progressionAndStale(){
+        val tracker=RouteTracker(route)
+        val a=tracker.update(fix(0,1000),1000)
+        assertEquals("Turn right",a.nextInstruction)
+        val b=tracker.update(fix(1,3000),3000)
+        assertTrue(b.alongM>a.alongM)
+        assertTrue(b.remainingM!!<a.remainingM!!)
+        val c=tracker.update(fix(1,3000),14000)
+        assertTrue(c.gpsLost);assertNull(c.remainingM)
+    }
+    @Test fun offRouteNeedsNewFixes(){
+        val t=RouteTracker(route);t.update(fix(0,1000),1000)
+        val bad=fix(0,2000,78.003)
+        assertFalse(t.update(bad,2000).offRoute)
+        assertFalse(t.update(bad,9000).offRoute)
+        assertFalse(t.update(fix(0,6000,78.003),9000).offRoute)
+        assertTrue(t.update(fix(0,10000,78.003),10000).offRoute)
+    }
+    @Test fun arrivalRequiresProgressAndRepeatedSlowFixes(){
+        val t=RouteTracker(route)
+        assertFalse(t.update(fix(10,1000,speed=0f),1000).arrived)
+        for(i in 0..10)t.update(fix(i,2000+i*4000L),2000+i*4000L)
+        assertFalse(t.update(fix(10,44000,speed=0f),44000).arrived)
+        assertFalse(t.update(fix(10,46000,speed=0f),46000).arrived)
+        assertTrue(t.update(fix(10,48000,speed=0f),48000).arrived)
+    }
+    @Test fun decodeSimplePolyline(){assertEquals(listOf(Coordinates(0.0,0.0),Coordinates(0.000001,-0.000001)),decodePolyline6("??A@"))}
+    @Test(expected=IllegalArgumentException::class) fun rejectsTruncatedPolyline(){decodePolyline6("_")}
+}

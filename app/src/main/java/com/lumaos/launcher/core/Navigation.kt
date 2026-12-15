@@ -9,7 +9,7 @@ data class Coordinates(val lat: Double, val lon: Double) {
     init { require(lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) }
 }
 data class Destination(val name: String, val address: String, val point: Coordinates)
-data class Fix(val point: Coordinates, val accuracyM: Float, val speedKmh: Float?, val receivedAtMs: Long) {
+data class Fix(val point: Coordinates, val accuracyM: Float, val speedKmh: Float?, val receivedAtMs: Long, val bearing: Float? = null) {
     fun usable(nowMs: Long) = accuracyM.isFinite() && accuracyM in 0f..50f && nowMs-receivedAtMs in 0..10000L
 }
 data class Guidance(val provider: Provider, val key: String, val title: String, val detail: String, val postedAt: Long)
@@ -19,7 +19,11 @@ object GuidanceReducer {
         val p = Provider.fromPackage(s.pkg) ?: return null
         if (s.summary || !s.ongoing) return null
         val channel = s.channel.orEmpty().lowercase()
-        if (s.category != "navigation" && !channel.contains("navigation") && !channel.contains("directions")) return null
+        val explicit=s.category=="navigation"||channel.contains("navigation")||channel.contains("directions")
+        val text=s.title+" "+s.detail
+        val turn=Regex("""\b(turn|keep|take|exit|merge|roundabout|continue|u.turn)\b""",RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val distance=Regex("""\b\d+(?:[.,]\d+)?\s*(?:m|km|mi|ft|metres|meters|kilometres|kilometers)\b""",RegexOption.IGNORE_CASE).containsMatchIn(text)
+        if(!explicit && !(s.category in listOf(null,"service","status","progress") && turn && distance))return null
         val title = s.title.trim().take(180)
         val detail = s.detail.trim().take(260)
         if (title.isBlank() && detail.isBlank()) return null
@@ -29,6 +33,6 @@ object GuidanceReducer {
     fun choose(samples: List<NotificationSample>, preferred: Provider? = null): Guidance? {
         val candidates = samples.mapNotNull(::parse)
         return candidates.filter { it.provider == preferred }.maxByOrNull { it.postedAt }
-            ?: candidates.maxByOrNull { it.postedAt }
+            ?: if(preferred==null)candidates.maxByOrNull { it.postedAt } else null
     }
 }
