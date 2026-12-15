@@ -4,6 +4,8 @@ import kotlin.math.*
 /** Presentation-only policy. It never feeds back into GPS, routing, speed or ETA. */
 data class CameraTarget(val point:Coordinates,val bearing:Double)
 fun reliableHeading(fix:Fix?):Double?=fix?.bearing?.toDouble()?.takeIf{it.isFinite()&&(fix.speedKmh?:0f)>=15f}?.let{((it%360)+360)%360}
+// Show a directional vehicle only when heading and position accuracy support it.
+fun vehicleMarkerHeading(fix:Fix?):Double?=fix?.takeIf{it.accuracyM.isFinite()&&it.accuracyM in 0f..25f}?.let(::reliableHeading)
 fun blendHeading(previous:Double,next:Double,amount:Double):Double{
     val delta=((next-previous+540)%360)-180
     return ((previous+delta*amount.coerceIn(0.0,1.0))%360+360)%360
