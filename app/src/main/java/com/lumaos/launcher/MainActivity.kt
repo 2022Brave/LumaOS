@@ -189,6 +189,7 @@ class MainActivity:ComponentActivity(){
                             }
                             else->LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)){
                                 item{Text("Settings",style=MaterialTheme.typography.headlineMedium)}
+                                item{UpdatePanel()}
                                 item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
                                 item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
                                 item{OutlinedButton(onClick={confirmParked=true},enabled=canEdit){Text("Customize cockpit and music")}}
