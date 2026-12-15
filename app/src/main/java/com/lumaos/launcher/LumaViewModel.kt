@@ -23,6 +23,57 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var job:Job?=null
     private var lastQueryAt=-3000L
     private val photon=Photon()
+    private val routing=Routing()
+    data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null)
+    private val _native=MutableStateFlow(NativeState())
+    val native=_native.asStateFlow()
+    private var tracker:RouteTracker?=null
+    private var routeJob:Job?=null
+    private var lastRouteRequest=-60000L
+    private var generation=0L
+    init{
+        viewModelScope.launch{
+            while(isActive){
+                val state=_native.value
+                val route=state.route
+                val current=tracker
+                if(route!=null&&current!=null&&!state.busy){
+                    val progress=current.update(gps.fixes.value,SystemClock.elapsedRealtime())
+                    _native.value=state.copy(progress=progress)
+                    if(progress.offRoute&&!progress.arrived&&SystemClock.elapsedRealtime()-lastRouteRequest>=45000L){
+                        gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}?.let{requestRoute(it.point,route.destination,true)}
+                    }
+                }
+                delay(1000)
+            }
+        }
+    }
+    fun startNative(d:Destination){
+        val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
+        if(fix==null){_message.value="A reliable GPS fix is required to start navigation.";return}
+        if(routeJob?.isActive==true)return
+        if(SystemClock.elapsedRealtime()-lastRouteRequest<3000){_message.value="Please retry in a moment.";return}
+        requestRoute(fix.point,d,false)
+    }
+    private fun requestRoute(from:Coordinates,d:Destination,reroute:Boolean){
+        val token=++generation
+        lastRouteRequest=SystemClock.elapsedRealtime()
+        val previous=_native.value
+        _native.value=if(reroute)previous.copy(busy=true,error=null) else NativeState(busy=true)
+        if(!reroute)tracker=null
+        routeJob=viewModelScope.launch{
+            try{
+                val route=routing.route(from,d)
+                if(token!=generation)return@launch
+                tracker=RouteTracker(route)
+                _native.value=NativeState(route=route,progress=tracker?.update(gps.fixes.value,SystemClock.elapsedRealtime()))
+            }catch(e:CancellationException){throw e}catch(e:Exception){
+                if(token==generation)_native.value=if(reroute)previous.copy(busy=false,error="Reroute unavailable. Waiting to retry.") else NativeState(error="Route unavailable. Check connection or select another provider.")
+            }
+        }
+    }
+    fun stopNative(){generation++;routeJob?.cancel();tracker=null;_native.value=NativeState()}
+
     init { viewModelScope.launch { try{withContext(Dispatchers.IO){repo.migrateLegacy()}}catch(e:Exception){if(e is CancellationException)throw e;_message.value="Saved places migration failed; original records retained."} } }
     fun search(query:String){
         if(query.trim().length<3){_search.value=SearchState(error="Enter at least three characters.");return}

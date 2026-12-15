@@ -1,0 +1,109 @@
+package com.lumaos.launcher.core
+import kotlin.math.*
+
+data class RouteStep(val pointIndex:Int,val instruction:String,val seconds:Double)
+data class DrivingRoute(val destination:Destination,val points:List<Coordinates>,val steps:List<RouteStep>,val distanceM:Double,val durationS:Double,val source:String){
+    init{
+        require(points.size in 2..300000 && steps.isNotEmpty())
+        require(distanceM.isFinite() && distanceM>0 && durationS.isFinite() && durationS>=0)
+        require(steps.first().pointIndex==0 && steps.all{it.pointIndex in points.indices && it.seconds.isFinite() && it.seconds>=0})
+        require(steps.zipWithNext().all{(a,b)->a.pointIndex<=b.pointIndex})
+    }
+    val cumulative:List<Double> = buildList {var d=0.0;add(d);for(i in 1 until points.size){d+=distance(points[i-1],points[i]);add(d)}}
+    val lengthM=cumulative.last()
+}
+fun distance(a:Coordinates,b:Coordinates):Double{
+    val dLat=Math.toRadians(b.lat-a.lat);val dLon=Math.toRadians(b.lon-a.lon)
+    val h=sin(dLat/2).pow(2)+cos(Math.toRadians(a.lat))*cos(Math.toRadians(b.lat))*sin(dLon/2).pow(2)
+    return 12742000.0*asin(sqrt(h.coerceIn(0.0,1.0)))
+}
+fun decodePolyline6(encoded:String):List<Coordinates>{
+    var index=0;var lat=0L;var lon=0L
+    fun next():Long{
+        var value=0L;var shift=0
+        while(true){
+            require(index<encoded.length && shift<=35)
+            val v=encoded[index++].code-63;require(v in 0..63)
+            value=value or ((v and 31).toLong() shl shift)
+            if(v<32)return if((value and 1L)!=0L) (value shr 1).inv() else value shr 1
+            shift+=5
+        }
+    }
+    return buildList{while(index<encoded.length){require(size<300000);lat+=next();lon+=next();add(Coordinates(lat/1e6,lon/1e6))}}
+}
+data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
+                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true)
+private data class Match(val along:Double,val cross:Double)
+class RouteTracker(private val route:DrivingRoute){
+    private var along=0.0
+    private var lastTime:Long?=null
+    private var offSince:Long?=null
+    private var offCount=0
+    private var arrivalSince:Long?=null
+    private var arrivalCount=0
+    private var done=false
+    private var progress=Progress()
+    private fun nearest(fix:Fix, maxForward:Double):Match?{
+        var best:Match?=null
+        var score=Double.MAX_VALUE
+        val lo=(along-35).coerceAtLeast(0.0);val hi=along+maxForward
+        val scale=111195.0*cos(Math.toRadians(fix.point.lat))
+        val begin=route.cumulative.binarySearch(lo).let{if(it>=0)it else -it-2}.coerceIn(0,route.points.lastIndex-1)
+        for(i in begin until route.points.lastIndex){
+            if(route.cumulative[i]>hi)break
+            if(route.cumulative[i+1]<lo)continue
+            val a=route.points[i];val b=route.points[i+1]
+            val ax=(a.lon-fix.point.lon)*scale;val ay=(a.lat-fix.point.lat)*111195.0
+            val dx=(b.lon-a.lon)*scale;val dy=(b.lat-a.lat)*111195.0
+            val len=route.cumulative[i+1]-route.cumulative[i]
+            if(len<0.01)continue
+            val low=((lo-route.cumulative[i])/len).coerceIn(0.0,1.0)
+            val high=((hi-route.cumulative[i])/len).coerceIn(0.0,1.0)
+            val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(low,high)
+            val m=Match(route.cumulative[i]+len*t,hypot(ax+dx*t,ay+dy*t))
+            val cost=m.cross+abs(m.along-along)*0.025
+            if(cost<score){score=cost;best=m}
+        }
+        return best
+    }
+    fun update(fix:Fix?,now:Long):Progress{
+        if(done)return progress
+        if(fix==null||!fix.usable(now)){
+            offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+            progress=progress.copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null)
+            return progress
+        }
+        val t=fix.receivedAtMs;val prev=lastTime
+        if(prev!=null&&t<=prev)return progress
+        val dt=if(prev==null)1.0 else ((t-prev)/1000.0).coerceIn(0.1,10.0)
+        if(prev!=null&&t-prev>10000){offSince=null;offCount=0;arrivalSince=null;arrivalCount=0}
+        lastTime=t
+        val forward=max(70.0,dt*max(18.0,(fix.speedKmh?:0f)/3.6+12)+fix.accuracyM*2)
+        val match=nearest(fix,forward)
+        val acceptable=max(28.0,fix.accuracyM*1.5)
+        if(match==null||match.cross>acceptable){
+            arrivalSince=null;arrivalCount=0
+            if(offSince==null){offSince=t;offCount=0}
+            offCount++
+            progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&t-offSince!!>=8000,turnDistanceM=null,remainingM=null,remainingS=null)
+            return progress
+        }
+        offSince=null;offCount=0
+        along=max(along,match.along).coerceAtMost(route.lengthM)
+        val remaining=(route.lengthM-along).coerceAtLeast(0.0)
+        val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
+        if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}
+        done=arrivalCount>=3&&arrivalSince!=null&&t-arrivalSince!!>=3000
+        val next=route.steps.firstOrNull{route.cumulative[it.pointIndex]>along+8}
+        val remainingSeconds=route.steps.mapIndexed{i,step->
+            val start=route.cumulative[step.pointIndex]
+            val end=route.steps.getOrNull(i+1)?.let{route.cumulative[it.pointIndex]}?:route.lengthM
+            if(end<=start||along>=end)0.0 else step.seconds*((end-max(along,start))/(end-start)).coerceIn(0.0,1.0)
+        }.sum()
+        progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
+            if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
+            if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,
+            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false)
+        return progress
+    }
+}

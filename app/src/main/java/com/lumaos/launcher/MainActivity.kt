@@ -61,6 +61,7 @@ class MainActivity:ComponentActivity(){
     var page by remember{mutableStateOf("Cockpit")}
     val fix by vm.gps.fixes.collectAsStateWithLifecycle()
     val guidance by vm.guidance.collectAsStateWithLifecycle()
+    val native by vm.native.collectAsStateWithLifecycle()
     val connected by vm.connected.collectAsStateWithLifecycle()
     val saved by vm.places.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
@@ -69,6 +70,8 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(Unit){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}
     val valid=fix?.takeIf{it.usable(now)}
     var query by remember{mutableStateOf("")}
+    var savedQuery by remember{mutableStateOf("")}
+    var savedCategory by remember{mutableStateOf("All")}
     var target by remember{mutableStateOf<Destination?>(null)}
     var editing by remember{mutableStateOf<SavedPlace?>(null)}
     var saving by remember{mutableStateOf<Destination?>(null)}
@@ -80,7 +83,7 @@ class MainActivity:ComponentActivity(){
         Scaffold(snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(12.dp)){
                 val wide=maxWidth>=600.dp
-                val pages=listOf("Cockpit","Search","Saved","Settings")
+                val pages=listOf("Cockpit","Map","Search","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
                     AnimatedContent(targetState=page,modifier=modifier,label="Cockpit page"){current->
                         when(current){
@@ -95,15 +98,25 @@ class MainActivity:ComponentActivity(){
                                 }}
                                 item{Card(Modifier.fillMaxWidth().animateContentSize(LumaMotion.spatial())){
                                     Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                        Text(guidance?.provider?.label?:"Navigation",style=MaterialTheme.typography.titleLarge)
-                                        Text(guidance?.title?:"No verified active guidance")
-                                        guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it)}
+                                        if(native.route!=null||native.busy){NativeGuidance(native,vm::stopNative)}
+                                        else{
+                                            Text(guidance?.provider?.label?:"Navigation",style=MaterialTheme.typography.titleLarge)
+                                            Text(guidance?.title?:"No verified active guidance")
+                                            guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it)}
+                                            native.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                                        }
                                         if(!connected)TextButton(onClick=allowNotifications){Text("Enable notification access")}
                                         Button(onClick={page="Search"}){Text("Find destination")}
                                     }
                                 }}
-                                item{Text("Development foundation · native map and turn-by-turn engine not connected yet",style=MaterialTheme.typography.bodySmall)}
+                                item{OutlinedButton(onClick={page="Map"}){Text("Open live map")}}
                                 items(saved.filter{it.pinned},key={it.id}){p->OutlinedButton(onClick={target=p.destination()}){Text(p.name)}}
+                            }
+                            "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                if(native.route!=null||native.busy||native.error!=null)NativeGuidance(native,vm::stopNative)
+                                else guidance?.let{Text(it.provider.label+" · "+it.title);Text("External route geometry unavailable")}
+                                LiveMap(valid,native.route,Modifier.weight(1f).fillMaxWidth()){point->saving=Destination("Map pin","",point)}
+                                Button(onClick={page="Search"}){Text("Find destination")}
                             }
                             "Search"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 item{Text("Find a place",style=MaterialTheme.typography.headlineMedium)}
@@ -117,8 +130,10 @@ class MainActivity:ComponentActivity(){
                             "Saved"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 item{Text("Saved places",style=MaterialTheme.typography.headlineMedium)}
                                 item{Button(onClick={valid?.let{saving=Destination("Current location","GPS coordinates",it.point)}},enabled=valid!=null){Text("Save current location")}}
+                                item{OutlinedTextField(savedQuery,{savedQuery=it},Modifier.fillMaxWidth(),label={Text("Search saved places")},singleLine=true)}
+                                item{FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){(listOf("All")+saved.map{it.category}.distinct().sorted()).forEach{category->FilterChip(selected=savedCategory==category,onClick={savedCategory=category},label={Text(category)})}}}
                                 if(saved.isEmpty())item{Text("No saved places. Search for a destination or save a GPS fix.")}
-                                items(saved,key={it.id}){p->
+                                items(saved.filter{(savedCategory=="All"||it.category==savedCategory)&&(it.name+" "+it.address).contains(savedQuery,ignoreCase=true)},key={it.id}){p->
                                     Card(Modifier.fillMaxWidth().animateContentSize(LumaMotion.spatial())){
                                         Column(Modifier.padding(16.dp)){Text(p.name,style=MaterialTheme.typography.titleLarge);Text(p.category+" · "+p.address);Text("${p.lat}, ${p.lon}",style=MaterialTheme.typography.bodySmall)
                                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){Button(onClick={target=p.destination()}){Text("Navigate")};TextButton(onClick={editing=p}){Text("Edit")};TextButton(onClick={vm.pin(p)}){Text(if(p.pinned)"Unpin" else "Pin")};TextButton(onClick={deleting=p}){Text("Delete")}}
@@ -151,15 +166,17 @@ class MainActivity:ComponentActivity(){
             }
         }
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
-            Text("Navigate with installed app")
+            Text("Choose navigation provider")
+            TextButton(onClick={vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!native.busy){Text("LumaOS · native route")}
+            if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
                 TextButton(onClick={
                     val lat=d.point.lat;val lon=d.point.lon
                     val uri=when(p){Provider.GOOGLE->Uri.parse("google.navigation:q=$lat,$lon");Provider.WAZE->Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes");else->Uri.parse("geo:$lat,$lon?q=$lat,$lon")}
-                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
+                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.stopNative();target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
                 }){Text(p.label)}
             }
-            Text("Native navigation is not available in this foundation build.")
+            if(guidance!=null)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick={target=null}){Text("Close")}})}
         saving?.let{d->PlaceDialog(d.name,"Personal",{saving=null}){n,c->vm.save(d,n,c);saving=null}}
         editing?.let{p->PlaceDialog(p.name,p.category,{editing=null}){n,c->vm.rename(p,n,c);editing=null}}
@@ -171,3 +188,30 @@ class MainActivity:ComponentActivity(){
     var category by remember{mutableStateOf(initialCategory)}
     AlertDialog(onDismissRequest=close,title={Text("Saved place")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedTextField(name,{name=it},label={Text("Name")},singleLine=true);OutlinedTextField(category,{category=it},label={Text("Category")},singleLine=true)}},confirmButton={Button(onClick={save(name,category)},enabled=name.isNotBlank()){Text("Save")}},dismissButton={TextButton(onClick=close){Text("Cancel")}})
 }
+
+@Composable private fun NativeGuidance(state:LumaViewModel.NativeState,stop:()->Unit){
+    val progress=state.progress
+    Text("LumaOS navigation",style=MaterialTheme.typography.titleLarge)
+    if(state.busy){LinearProgressIndicator(Modifier.fillMaxWidth());Text(if(state.route!=null)"Recalculating…" else "Calculating route…")}
+    state.route?.let{Text(it.destination.name+" · "+it.source,style=MaterialTheme.typography.labelMedium)}
+    if(!state.busy){
+        when{
+            progress?.arrived==true->Text("Arrived",style=MaterialTheme.typography.headlineSmall)
+            progress?.gpsLost==true->Text("GPS signal unavailable — guidance paused")
+            progress?.offRoute==true->Text("Off route — waiting to recalculate")
+            progress?.turnDistanceM!=null->{
+                Text(progress.nextInstruction,style=MaterialTheme.typography.headlineSmall)
+                Text(formatDistance(progress.turnDistanceM)+" to next manoeuvre")
+                val remaining=progress.remainingM;val seconds=progress.remainingS
+                if(remaining!=null&&seconds!=null){
+                    Text("Remaining: "+formatDistance(remaining)+" · "+(seconds/60).roundToInt()+" min (estimated)")
+                    Text("Arrival: "+java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(System.currentTimeMillis()+(seconds*1000).toLong())))
+                }
+            }
+            else->Text("Waiting for route match")
+        }
+    }
+    state.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+    TextButton(onClick=stop){Text("Stop navigation")}
+}
+private fun formatDistance(m:Double)=if(m>=1000)String.format(java.util.Locale.getDefault(),"%.1f km",m/1000) else "${m.roundToInt()} m"
