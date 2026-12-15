@@ -3,12 +3,22 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lumaos.launcher.data.OfflineAssets
+import android.net.Uri
+import java.io.File
 import com.lumaos.launcher.core.*
 import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapView
@@ -32,6 +42,19 @@ private fun routeJson(route:DrivingRoute?):String{
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
+private fun headingJson(fix:Fix?):String{
+    val features=JSONArray()
+    val bearing=reliableHeading(fix)
+    if(fix!=null&&bearing!=null){
+        val tip=offsetPoint(fix.point,bearing,42.0)
+        val left=offsetPoint(tip,bearing+150,14.0)
+        val right=offsetPoint(tip,bearing-150,14.0)
+        val positions=JSONArray()
+        listOf(left,tip,right).forEach{positions.put(JSONArray().put(it.lon).put(it.lat))}
+        features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","LineString").put("coordinates",positions)))
+    }
+    return JSONObject().put("type","FeatureCollection").put("features",features).toString()
+}
 private fun pointJson(point:Coordinates?):String{
     val features=JSONArray()
     if(point!=null)features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.lon).put(point.lat))))
@@ -39,13 +62,23 @@ private fun pointJson(point:Coordinates?):String{
 }
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
+    val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
+    val localPath=offline.mapPath.takeIf{offline.mapEnabled}
+    key(localPath){LiveMapInstance(fix,route,modifier,onPin,localPath)}
+}
+@Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?){
+    val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val latestPin by rememberUpdatedState(onPin)
+    val motion=LocalMotionBudget.current
+    val routeColor=MaterialTheme.colorScheme.primary.toArgb()
     val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
     var follow by remember{mutableStateOf(true)}
     var headingUp by remember{mutableStateOf(false)}
     var closed by remember{mutableStateOf(false)}
+    val cameraTracking=remember{MapTracking()}
+    var firstCamera by remember{mutableStateOf(true)}
     val line=remember(route){routeJson(route)}
     DisposableEffect(view,owner){
         var started=false;var resumed=false
@@ -67,13 +100,17 @@ private fun pointJson(point:Coordinates?):String{
             if(!closed){
                 map=m
                 m.uiSettings.isCompassEnabled=true
+                m.addOnCameraMoveStartedListener{reason->if(!closed&&reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}}
                 m.addOnMapLongClickListener{position->latestPin(Coordinates(position.latitude,position.longitude));true}
-                m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")){style->
+                val builder=if(localPath==null)Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty") else Style.Builder().fromJson(localStyle(localPath))
+                m.setStyle(builder){style->
                     if(!closed){
                         style.addSource(GeoJsonSource("luma-route",routeJson(null)))
-                        style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor("#2EAD86"),lineWidth(6f)))
+                        style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f)))
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
-                        style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor("#5EBE97"),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
+                        style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor(routeColor),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
+                        style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
+                        style.addLayer(LineLayer("luma-heading-arrow","luma-heading").withProperties(lineColor(routeColor),lineWidth(3f)))
                         ready=true
                     }
                 }
@@ -81,26 +118,49 @@ private fun pointJson(point:Coordinates?):String{
         }
         onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
     }
+    LaunchedEffect(ready,routeColor){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-heading-arrow")?.setProperties(lineColor(routeColor))}}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
-    LaunchedEffect(ready,fix,follow,headingUp){
+    LaunchedEffect(ready,fix){
         if(ready){
             map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point))
-            if(follow&&fix!=null){
-                val target=LatLng(fix.point.lat,fix.point.lon)
-                val zoom=map?.cameraPosition?.zoom?:0.0
-                val bearing=if(headingUp)fix.bearing?.takeIf{(fix.speedKmh?:0f)>=15f}?.toDouble()?:map?.cameraPosition?.bearing?:0.0 else 0.0
-                map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(target).zoom(if(zoom<8)15.5 else zoom).bearing(bearing).build()),500)
-            }
+            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(headingJson(fix))
         }
     }
-    Column(modifier){
-        AndroidView(factory={view},modifier=Modifier.fillMaxWidth().weight(1f))
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            FilterChip(selected=follow,onClick={follow=!follow},label={Text(if(follow)"Following GPS" else "Free map")})
-            FilterChip(selected=headingUp,onClick={headingUp=!headingUp},label={Text(if(headingUp)"Heading up" else "North up")})
-        }
-        Text("© OpenStreetMap · OpenFreeMap",style=MaterialTheme.typography.labelSmall)
-        if(!ready)Text("Loading map style…",style=MaterialTheme.typography.labelSmall)
-        Text("Long press map to save a pin. Turn off follow before exploring.",style=MaterialTheme.typography.labelSmall)
+    LaunchedEffect(follow,headingUp){cameraTracking.reset()}
+    LaunchedEffect(ready,fix,follow,headingUp){
+        if(!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
+        val target=cameraTracking.update(fix,headingUp)?:return@LaunchedEffect
+        val zoom=map?.cameraPosition?.zoom?:0.0
+        val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(target.point.lat,target.point.lon)).zoom(if(zoom<8)15.5 else zoom).bearing(target.bearing).build())
+        if(firstCamera||motion.level==0){map?.moveCamera(update);firstCamera=false}
+        else map?.animateCamera(update,if(motion.level==1)220 else 400)
     }
+    Box(modifier){
+        AndroidView(factory={view},modifier=Modifier.fillMaxSize())
+        Column(Modifier.align(Alignment.TopEnd).padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            FilledTonalIconButton(onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
+            FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
+        }
+        Surface(Modifier.align(Alignment.BottomStart).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
+            Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
+        }
+        if(ready&&fix==null)Surface(Modifier.align(Alignment.TopStart).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text("Waiting for GPS",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
+        if(!ready)Surface(Modifier.align(Alignment.Center),shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
+    }
+}
+
+private fun localStyle(path:String):String{
+    val source=JSONObject().put("type","vector").put("url","pmtiles://"+Uri.fromFile(File(path)).toString()).put("attribution","© OpenStreetMap contributors")
+    fun layer(id:String,type:String,sourceLayer:String,color:String,width:Double=1.0):JSONObject{
+        val paint=JSONObject().put(if(type=="fill")"fill-color" else "line-color",color)
+        if(type=="line")paint.put("line-width",width)
+        return JSONObject().put("id",id).put("type",type).put("source","region").put("source-layer",sourceLayer).put("paint",paint)
+    }
+    val layers=JSONArray().put(JSONObject().put("id","background").put("type","background").put("paint",JSONObject().put("background-color","#17221c")))
+        .put(layer("landuse","fill","landuse","#24372d"))
+        .put(layer("water","fill","water","#1c4b60"))
+        .put(layer("buildings","fill","building","#36463e"))
+        .put(layer("roads","line","transportation","#b5c6bd",2.0))
+    // No remote glyphs, sprites or tiles in local style. Text labels omitted.
+    return JSONObject().put("version",8).put("sources",JSONObject().put("region",source)).put("layers",layers).toString()
 }

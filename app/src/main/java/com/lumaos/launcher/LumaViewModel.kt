@@ -24,12 +24,13 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var job:Job?=null
     private var lastQueryAt=-3000L
     private val photon=Photon()
-    private val routing=Routing()
+    private val routing=Routing(OfflineAssets.get(app))
     data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null)
     private val _native=MutableStateFlow(NativeState())
     val native=_native.asStateFlow()
     private var tracker:RouteTracker?=null
     private var routeJob:Job?=null
+    private var preparingPreview=false
     private var lastRouteRequest=-60000L
     private var generation=0L
     private val recovery=JourneyRecovery(app)
@@ -138,19 +139,20 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 if(route!=null&&current!=null&&!state.busy){
                     val progress=current.update(gps.fixes.value,SystemClock.elapsedRealtime())
                     _native.value=state.copy(progress=progress)
-                    if(progress.arrived){
-                        if(_original.value==null && _resume.value!=null)discardRecovery()
-                        if(serviceActive||serviceRequested)disableBackground()
-                    }
-                    if((!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute)voice.stop()
+                    if(progress.arrived&&_original.value==null && _resume.value!=null)discardRecovery()
+                    if(route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute||(!progress.arrived&&progress.turnDistanceM==null))voice.stop()
                     else if(voice.available())planner.prompt(progress)?.let(voice::speak)
-                    if(_preview.value==null&&!GuidanceBus.anyActive.value&&progress.offRoute&&!progress.arrived&&SystemClock.elapsedRealtime()-lastRouteRequest>=45000L){
+                    if(progress.arrived&&(serviceActive||serviceRequested)){
+                        // Stop the service at arrival, but allow the short foreground announcement.
+                        disableBackground()
+                    }
+                    if(!preparingPreview&&routeJob?.isActive!=true&&_preview.value==null&&!GuidanceBus.anyActive.value&&progress.offRoute&&!progress.arrived&&SystemClock.elapsedRealtime()-lastRouteRequest>=45000L){
                         gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}?.let{requestRoute(it.point,route.destination,true)}
                     }
                 }
                 if(state.busy || state.route==null || GuidanceBus.anyActive.value)voice.stop()
                 val now=SystemClock.elapsedRealtime()
-                if((foreground||serviceActive)&&state.route!=null&&state.progress?.arrived!=true&&gps.fixes.value?.usable(now)!=true&&now-lastGpsRecovery>=30000){lastGpsRecovery=now;gps.recover()}
+                if((foreground||serviceActive)&&state.progress?.arrived!=true&&gps.fixes.value?.usable(now)!=true&&now-lastGpsRecovery>=30000){lastGpsRecovery=now;gps.recover()}
                 delay(1000)
             }
         }
@@ -165,20 +167,27 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         val token=++generation
         lastRouteRequest=SystemClock.elapsedRealtime()
         val previous=_native.value
+        val requestedAt=SystemClock.elapsedRealtime()
         _preview.value=null
         val opts=if(pit||_original.value!=null)activeOptions else _options.value
-        _native.value=previous.copy(busy=true,error=null)
-        voice.stop()
+        preparingPreview=true
+        // A destination or pit-stop preview is not a replacement for the current journey.
+        // Continue tracking and speaking while the network request runs.
+        if(previous.route==null){_native.value=previous.copy(busy=true,error=null);voice.stop()}
+        else _message.value="Finding route choices. Current guidance continues."
         routeJob=viewModelScope.launch{
             try{
                 val result=routing.routes(fix.point,d,opts)
                 if(token==generation){
-                    _native.value=previous.copy(busy=false)
-                    _preview.value=Preview(result,opts,fix.point,SystemClock.elapsedRealtime(),pit)
+                    if(previous.route==null)_native.value=_native.value.copy(busy=false)
+                    if(!GuidanceBus.anyActive.value)_preview.value=Preview(result,opts,fix.point,requestedAt,pit)
                 }
             }catch(e:CancellationException){throw e}catch(e:Exception){
-                if(token==generation)_native.value=previous.copy(busy=false,error="Route choices unavailable. Existing journey retained.")
-            }
+                if(token==generation){
+                    if(previous.route==null)_native.value=_native.value.copy(busy=false,error="Route choices unavailable.")
+                    else _message.value="Route choices unavailable. Existing journey retained."
+                }
+            }finally{if(token==generation)preparingPreview=false}
         }
     }
     fun chooseRoute(index:Int){
@@ -198,7 +207,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         activeOptions=preview.options
         generation++
         planner.reset();voice.stop()
-        tracker=RouteTracker(selected)
+        tracker=RouteTracker(selected,initialForwardM=distance(fix.point,preview.origin)+fix.accuracyM+30.0)
         rememberJourney(_original.value?:selected.destination)
         _native.value=NativeState(route=selected,progress=tracker?.update(fix,SystemClock.elapsedRealtime()))
         _preview.value=null;dismissPit()
@@ -224,7 +233,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
             }
         }
     }
-    fun stopNative(){generation++;routeJob?.cancel();tracker=null;voice.stop();planner.reset();dismissPreview();dismissPit();_original.value=null;discardRecovery();_native.value=NativeState();disableBackground()}
+    fun stopNative(){generation++;preparingPreview=false;routeJob?.cancel();tracker=null;voice.stop();planner.reset();dismissPreview();dismissPit();_original.value=null;discardRecovery();_native.value=NativeState();disableBackground()}
 
     init { viewModelScope.launch { try{withContext(Dispatchers.IO){repo.migrateLegacy()}}catch(e:Exception){if(e is CancellationException)throw e;_message.value="Saved places migration failed; original records retained."} } }
     fun search(query:String){

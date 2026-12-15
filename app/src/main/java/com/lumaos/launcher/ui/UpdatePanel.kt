@@ -12,7 +12,7 @@ import com.lumaos.launcher.BuildConfig
 import com.lumaos.launcher.data.*
 import kotlinx.coroutines.*
 
-@Composable fun UpdatePanel(){
+@Composable fun UpdatePanel(canInstallNow:Boolean){
     val context=LocalContext.current
     val updater=remember{OtaUpdater(context)}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -48,12 +48,13 @@ import kotlinx.coroutines.*
                 "downloaded"->Button(onClick={run{
                     if(!updater.canInstall()){context.startActivity(updater.permissionIntent());state.copy(detail="Allow installation from LumaOS, then return.")}
                     else{context.startActivity(updater.installIntent());state.copy(detail="Verified APK. Confirm installation in Android.")}
-                }},enabled=!busy&&!BuildConfig.DEBUG){Text("Verify and install")}
+                }},enabled=!busy&&!BuildConfig.DEBUG&&canInstallNow){Text("Verify and install")}
                 "downloading"->Text("You can leave this screen or turn off the display.",style=MaterialTheme.typography.bodySmall)
                 else->OutlinedButton(onClick={run{updater.check()}},enabled=!busy){Text("Check for updates")}
             }
             if(state.phase in listOf("downloading","downloaded","error"))TextButton(onClick={run{updater.cancel();OtaState()}},enabled=!busy){Text("Clear update")}
             if(BuildConfig.DEBUG)Text("Development APK: stable installation disabled.",style=MaterialTheme.typography.bodySmall)
+            else if(!canInstallNow)Text("Install only while safely parked and after ending navigation.",style=MaterialTheme.typography.bodySmall)
             Text("APK checksum, package, version and pinned certificate must match before Android installation.",style=MaterialTheme.typography.bodySmall)
         }
     }

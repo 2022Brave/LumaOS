@@ -31,6 +31,43 @@ class RouteTrackerTest{
         assertFalse(t.update(fix(10,46000,speed=0f),46000).arrived)
         assertTrue(t.update(fix(10,48000,speed=0f),48000).arrived)
     }
+    @Test fun previewCanAcquireNearbyForwardPosition(){
+        val tracker=RouteTracker(route,initialForwardM=160.0)
+        val p=tracker.update(fix(2,1000),1000)
+        assertTrue(p.alongM>100);assertNotNull(p.remainingM);assertFalse(p.arrived)
+    }
+    @Test fun gpsGapCanRecoverWithoutJumpingToEnd(){
+        val tracker=RouteTracker(route)
+        tracker.update(fix(0,1000),1000)
+        assertTrue(tracker.update(null,13000).gpsLost)
+        val p=tracker.update(fix(4,22000,speed=45f).copy(bearing=0f),22000)
+        assertTrue(p.alongM>200);assertFalse(p.gpsLost);assertFalse(p.arrived)
+        assertNotNull(p.remainingM)
+    }
+    @Test fun firstFixStillRejectsDistantDestination(){
+        val tracker=RouteTracker(route,initialForwardM=100000.0)
+        val p=tracker.update(fix(10,1000,speed=0f),1000)
+        assertFalse(p.arrived);assertNull(p.remainingM)
+    }
+    @Test fun retainsTurnUntilPassed(){
+        val t=RouteTracker(route)
+        for(i in 0..4)t.update(fix(i,1000+i*4000L),1000+i*4000L)
+        val near=Fix(Coordinates(points[5].lat-0.00003,78.0),5f,20f,21000)
+        assertEquals("Turn right",t.update(near,21000).nextInstruction)
+        val past=Fix(Coordinates(points[5].lat+0.00009,78.0),5f,20f,25000)
+        assertEquals("Arrive",t.update(past,25000).nextInstruction)
+    }
+    @Test fun contraryHeadingCannotAdvance(){
+        val t=RouteTracker(route)
+        val a=t.update(fix(0,1000),1000)
+        val b=t.update(fix(1,5000).copy(bearing=180f),5000)
+        assertEquals(a.alongM,b.alongM,0.01);assertNull(b.remainingM)
+        val c=t.update(fix(1,7000).copy(bearing=0f),7000)
+        assertTrue(c.alongM>a.alongM)
+    }
+    @Test(expected=IllegalArgumentException::class) fun rejectsZeroGeometry(){
+        DrivingRoute(Destination("Same","",points[0]),listOf(points[0],points[0]),listOf(RouteStep(0,"Start",1.0)),1.0,1.0,"fixture")
+    }
     @Test fun decodeSimplePolyline(){assertEquals(listOf(Coordinates(0.0,0.0),Coordinates(0.000001,-0.000001)),decodePolyline6("??A@"))}
     @Test(expected=IllegalArgumentException::class) fun rejectsTruncatedPolyline(){decodePolyline6("_")}
 }

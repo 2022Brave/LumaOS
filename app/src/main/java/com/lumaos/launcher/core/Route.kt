@@ -11,6 +11,7 @@ data class DrivingRoute(val destination:Destination,val points:List<Coordinates>
     }
     val cumulative:List<Double> = buildList {var d=0.0;add(d);for(i in 1 until points.size){d+=distance(points[i-1],points[i]);add(d)}}
     val lengthM=cumulative.last()
+    init{require(lengthM.isFinite()&&lengthM>0.1)}
 }
 fun distance(a:Coordinates,b:Coordinates):Double{
     val dLat=Math.toRadians(b.lat-a.lat);val dLon=Math.toRadians(b.lon-a.lon)
@@ -34,15 +35,22 @@ fun decodePolyline6(encoded:String):List<Coordinates>{
 data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
                     val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null)
 private data class Match(val along:Double,val cross:Double)
-class RouteTracker(private val route:DrivingRoute){
+class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
+    // A route preview may have been calculated from an earlier position. Bound first acquisition;
+    // never allow an unrestricted search of the entire route or jump to a distant loop.
+    private val initialWindow=initialForwardM.takeIf{it.isFinite()}?.coerceIn(70.0,220.0)?:70.0
     private var along=0.0
     private var lastTime:Long?=null
+    private var lastMatchedTime:Long?=null
     private var offSince:Long?=null
     private var offCount=0
     private var arrivalSince:Long?=null
     private var arrivalCount=0
     private var done=false
     private var progress=Progress()
+    private val stepStarts=route.steps.map{route.cumulative[it.pointIndex]}
+    private val suffixSeconds=DoubleArray(route.steps.size+1).also{a->for(i in route.steps.lastIndex downTo 0){val end=stepStarts.getOrNull(i+1)?:route.lengthM;a[i]=a[i+1]+if(end>stepStarts[i])route.steps[i].seconds else 0.0}}
+    private fun upperBound(value:Double):Int{var lo=0;var hi=stepStarts.size;while(lo<hi){val mid=(lo+hi)/2;if(stepStarts[mid]<=value)lo=mid+1 else hi=mid};return lo}
     private fun nearest(fix:Fix, maxForward:Double):Match?{
         var best:Match?=null
         var score=Double.MAX_VALUE
@@ -61,10 +69,10 @@ class RouteTracker(private val route:DrivingRoute){
             val high=((hi-route.cumulative[i])/len).coerceIn(0.0,1.0)
             val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(low,high)
             val m=Match(route.cumulative[i]+len*t,hypot(ax+dx*t,ay+dy*t))
-            val heading=fix.bearing?.takeIf{(fix.speedKmh?:0f)>=15f}
+            val heading=fix.bearing?.takeIf{it.isFinite()&&(fix.speedKmh?:0f)>=15f}
             val error=heading?.let{angularDifference(it.toDouble(),Math.toDegrees(atan2(dx,dy)))}?:0.0
-            // Strong contrary heading is rejected only while moving and with reliable bearing.
-            if(heading!=null && error>125 && m.cross>8.0)continue
+            // Strong contrary heading is rejected while moving, even directly on the route.
+            if(heading!=null && error>125)continue
             val cost=m.cross+abs(m.along-along)*0.025+error/180.0*28
             if(cost<score){score=cost;best=m}
         }
@@ -82,7 +90,13 @@ class RouteTracker(private val route:DrivingRoute){
         val dt=if(prev==null)1.0 else ((t-prev)/1000.0).coerceIn(0.1,10.0)
         if(prev!=null&&t-prev>10000){offSince=null;offCount=0;arrivalSince=null;arrivalCount=0}
         lastTime=t
-        val forward=max(70.0,dt*max(18.0,(fix.speedKmh?:0f)/3.6+12)+fix.accuracyM*2)
+        val speed=fix.speedKmh?.takeIf{it.isFinite()&&it>=0f}?.div(3.6)?:0.0
+        val sinceMatch=lastMatchedTime?.let{((t-it)/1000.0).coerceIn(dt,60.0)}?:dt
+        // Expand after a genuine gap, using time since the last accepted projection, not
+        // the time since a rejected fix. Bound expansion and keep heading/cross-track tests.
+        val normal=max(70.0,dt*max(18.0,speed+12)+fix.accuracyM*2)
+        val recovery=if(lastMatchedTime!=null&&sinceMatch>10.0)min(500.0,sinceMatch*max(8.0,speed+4)+fix.accuracyM*2)else normal
+        val forward=if(lastMatchedTime==null&&prev==null)max(normal,initialWindow) else max(normal,recovery)
         val match=nearest(fix,forward)
         val acceptable=max(28.0,fix.accuracyM*1.5)
         if(match==null||match.cross>acceptable){
@@ -93,18 +107,21 @@ class RouteTracker(private val route:DrivingRoute){
             return progress
         }
         offSince=null;offCount=0
+        lastMatchedTime=t
         along=max(along,match.along).coerceAtMost(route.lengthM)
         val remaining=(route.lengthM-along).coerceAtLeast(0.0)
         val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
         if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}
         done=arrivalCount>=3&&arrivalSince!=null&&t-arrivalSince!!>=3000
-        val nextIndex=route.steps.indexOfFirst{route.cumulative[it.pointIndex]>along+8}.takeIf{it>=0}
+        // Retain the current turn until the matched position is beyond it, rather than
+        // advancing while still approaching. Never re-announce the departure step.
+        val nextIndex=maxOf(upperBound(0.0),upperBound(along-5.0)).takeIf{it<route.steps.size}
         val next=nextIndex?.let{route.steps[it]}
-        val remainingSeconds=route.steps.mapIndexed{i,step->
-            val start=route.cumulative[step.pointIndex]
-            val end=route.steps.getOrNull(i+1)?.let{route.cumulative[it.pointIndex]}?:route.lengthM
-            if(end<=start||along>=end)0.0 else step.seconds*((end-max(along,start))/(end-start)).coerceIn(0.0,1.0)
-        }.sum()
+        val active=(upperBound(along)-1).coerceAtLeast(0)
+        val start=stepStarts[active]
+        val end=stepStarts.getOrNull(active+1)?:route.lengthM
+        val partial=if(end>start)route.steps[active].seconds*((end-max(along,start))/(end-start)).coerceIn(0.0,1.0)else 0.0
+        val remainingSeconds=partial+suffixSeconds[active+1]
         progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
             if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
             if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,

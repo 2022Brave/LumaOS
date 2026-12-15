@@ -8,3 +8,7 @@ The update client requests public stable release metadata and APK/checksum asset
 The launcher enumerates installed launchable apps and icon packs locally. Bluetooth permission is optional and used for adapter/profile status and paired-device count. USB and battery readings remain local. Frame timing samples stay in memory. LumaOS does not read device contents, vehicle bus data or upload installed-app lists.
 
 Optional online weather is off by default. When enabled, rounded coordinates (0.05-degree grid) are sent to Open-Meteo no more frequently than every 15 minutes in a resumed activity. No weather location history is persisted. Speed warning and display calibration are local.
+
+Offline map and experimental road graph files are explicitly selected by the user and stored privately on the device. Offline graph mode computes locally without online routing requests. The map archive's license and coverage must be verified by the user.
+
+While visible, LumaOS observes system Bluetooth/USB change broadcasts and queries actual connection state. Factory app assignments remain local. Optional device ambient sensor and short diagnostic samples stay in memory. No Bluetooth addresses, raw CANbus data or vehicle commands are collected.

@@ -37,8 +37,11 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
     val paletteColor by animateColorAsState(artColor?:baseScheme.primary,animationSpec=motionSpec(),label="Artwork accent")
     val scheme=baseScheme.copy(primary=paletteColor,onPrimary=Color.Black,primaryContainer=paletteColor.copy(alpha=1f).let{androidx.compose.ui.graphics.lerp(Color.Black,it,0.24f)},onPrimaryContainer=Color.White)
+    val motion=LocalMotionBudget.current
     MaterialTheme(colorScheme=scheme){
     var message by remember{mutableStateOf<String?>(null)}
+    var showControls by remember(style,compact){mutableStateOf(true)}
+    LaunchedEffect(style,compact,media.playing,media.title,motion.level){showControls=true;if(style==MusicStyle.IMMERSIVE&&!compact&&media.playing&&motion.level>=2){delay(5000);showControls=false}}
     LaunchedEffect(message){if(message!=null){delay(2500);message=null}}
     val active=media.packageName!=null
     val immersive=style==MusicStyle.IMMERSIVE
@@ -68,7 +71,21 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                     message?.let{Text(it,style=MaterialTheme.typography.labelSmall)}
                 }
                 val showArt=style!=MusicStyle.MINIMAL&&!immersive
-                if(!compact&&maxWidth>=440.dp&&showArt){
+                if(compact&&panelHeight<240.dp){
+                    Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.Center){
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            if(showArt&&panelHeight>=100.dp&&panelWidth>=150.dp)AlbumArtwork(media,style,false,Modifier.size(if(panelHeight>=145.dp)64.dp else 40.dp))
+                            Column(Modifier.weight(1f)){
+                                Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                if(panelHeight>=100.dp)Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            }
+                        }
+                        if(panelHeight>=145.dp)CompactMediaProgress(media)
+                        PlaybackButtons(media,style,richMotion,compactButtons=true){ok->if(!ok)message="Control unavailable"}
+                    }
+                }else if(immersive&&!compact&&!showControls){
+                    TextButton(onClick={showControls=true},modifier=Modifier.align(Alignment.BottomCenter).padding(16.dp)){Text("Show controls",color=Color.White)}
+                }else if(!compact&&maxWidth>=440.dp&&showArt){
                     Row(Modifier.fillMaxSize().padding(18.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically){
                         AlbumArtwork(media,style,richMotion,Modifier.weight(0.46f).aspectRatio(1f))
                         Column(Modifier.weight(0.54f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.Center){controls()}
@@ -161,13 +178,24 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     }else Text("Playback position unavailable",style=MaterialTheme.typography.labelSmall)
 }
 private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",ms/60000,(ms/1000)%60)
-@Composable private fun PlaybackButtons(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,result:(Boolean)->Unit){
+@Composable private fun PlaybackButtons(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compactButtons:Boolean=false,result:(Boolean)->Unit){
     val shape=if(style==MusicStyle.BENTO)RoundedCornerShape(18.dp)else CircleShape
     val radius by animateDpAsState(if(media.playing)16.dp else 32.dp,animationSpec=motionSpec(),label="Play pause shape")
     val canToggle=if(media.playing)media.supports(PlaybackState.ACTION_PAUSE)||media.supports(PlaybackState.ACTION_PLAY_PAUSE) else media.supports(PlaybackState.ACTION_PLAY)||media.supports(PlaybackState.ACTION_PLAY_PAUSE)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-        FilledTonalButton(onClick={result(MediaBridge.previous())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(52.dp).semantics{contentDescription="Previous track"}){Text("⏮",style=MaterialTheme.typography.titleLarge)}
-        Button(onClick={result(MediaBridge.toggle())},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1.35f).height(60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){Text(if(media.playing)"Ⅱ" else "▶",style=MaterialTheme.typography.headlineSmall)}
-        FilledTonalButton(onClick={result(MediaBridge.next())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(52.dp).semantics{contentDescription="Next track"}){Text("⏭",style=MaterialTheme.typography.titleLarge)}
+        FilledTonalButton(onClick={result(MediaBridge.previous())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){Text("⏮",style=MaterialTheme.typography.titleLarge)}
+        Button(onClick={result(MediaBridge.toggle())},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){Text(if(media.playing)"Ⅱ" else "▶",style=MaterialTheme.typography.headlineSmall)}
+        FilledTonalButton(onClick={result(MediaBridge.next())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){Text("⏭",style=MaterialTheme.typography.titleLarge)}
+    }
+}
+
+@Composable private fun CompactMediaProgress(media:MediaSnapshot){
+    var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
+    LaunchedEffect(media.playing,media.clock){now=SystemClock.elapsedRealtime();while(media.playing){delay(1000);now=SystemClock.elapsedRealtime()}}
+    val c=media.clock
+    val position=c?.positionAt(now)
+    if(c!=null&&c.duration>0&&position!=null){
+        val fraction=(position.toDouble()/c.duration).toFloat().coerceIn(0f,1f)
+        LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth().padding(vertical=5.dp).height(4.dp).clip(CircleShape))
     }
 }
