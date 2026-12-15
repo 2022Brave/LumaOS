@@ -5,7 +5,7 @@ import kotlin.math.*
 
 /** Experimental directed graph. Producers must prevalidate access, geometry and road restrictions.
  * A transition allow-list is mandatory: unspecified turns are forbidden. No straight-line shortcuts. */
-data class RoadEdge(val from:Int,val to:Int,val seconds:Double,val name:String,val toll:Boolean,val highway:Boolean)
+data class RoadEdge(val from:Int,val to:Int,val seconds:Double,val name:String,val toll:Boolean,val highway:Boolean,val mappedLimitKmh:Int?=null)
 class OfflineGraph(val nodes:List<Coordinates>,val edges:List<RoadEdge>,val turns:Map<Int,Set<Int>>){
     init{
         require(nodes.size in 2..50000&&edges.size in 1..120000)
@@ -39,7 +39,7 @@ class OfflineGraph(val nodes:List<Coordinates>,val edges:List<RoadEdge>,val turn
         while(i>=0){chain.add(i);i=prev[i]}
         chain.reverse()
         val points=buildList{add(nodes[start]);chain.forEach{add(nodes[edges[it].to])}}
-        val steps=chain.mapIndexed{index,id->RouteStep(index,"Follow mapped road"+edges[id].name.takeIf{it.isNotBlank()}?.let{" · $it"}.orEmpty(),edges[id].seconds)}+RouteStep(points.lastIndex,"Destination nearby",0.0)
+        val steps=chain.mapIndexed{index,id->RouteStep(index,"Follow mapped road"+edges[id].name.takeIf{it.isNotBlank()}?.let{" · $it"}.orEmpty(),edges[id].seconds,edges[id].mappedLimitKmh)}+RouteStep(points.lastIndex,"Destination nearby",0.0)
         val meters=points.zipWithNext().sumOf{(a,b)->distance(a,b)}
         return DrivingRoute(to,points,steps,meters,best[finish],"Offline graph (experimental)")
     }

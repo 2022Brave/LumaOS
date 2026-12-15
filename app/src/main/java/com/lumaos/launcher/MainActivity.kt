@@ -347,6 +347,7 @@ private object StartupSession{var shown=false}
             progress?.turnDistanceM!=null->{
                 Text(progress.nextInstruction,style=MaterialTheme.typography.headlineSmall)
                 Text(formatDistance(progress.turnDistanceM)+" to next manoeuvre")
+                progress.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall)}
                 val remaining=progress.remainingM;val seconds=progress.remainingS
                 if(remaining!=null&&seconds!=null){
                     Text("Remaining: "+formatDistance(remaining)+" · "+(seconds/60).roundToInt()+" min (estimated)")

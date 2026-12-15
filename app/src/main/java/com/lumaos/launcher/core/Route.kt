@@ -1,7 +1,7 @@
 package com.lumaos.launcher.core
 import kotlin.math.*
 
-data class RouteStep(val pointIndex:Int,val instruction:String,val seconds:Double)
+data class RouteStep(val pointIndex:Int,val instruction:String,val seconds:Double,val mappedLimitKmh:Int?=null)
 data class DrivingRoute(val destination:Destination,val points:List<Coordinates>,val steps:List<RouteStep>,val distanceM:Double,val durationS:Double,val source:String){
     init{
         require(points.size in 2..300000 && steps.isNotEmpty())
@@ -33,7 +33,7 @@ fun decodePolyline6(encoded:String):List<Coordinates>{
     return buildList{while(index<encoded.length){require(size<300000);lat+=next();lon+=next();add(Coordinates(lat/1e6,lon/1e6))}}
 }
 data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
-                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null)
+                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null,val mappedLimitKmh:Int?=null)
 private data class Match(val along:Double,val cross:Double)
 class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     // A route preview may have been calculated from an earlier position. Bound first acquisition;
@@ -82,7 +82,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         if(done)return progress
         if(fix==null||!fix.usable(now)){
             offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
-            progress=progress.copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null)
+            progress=progress.copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
             return progress
         }
         val t=fix.receivedAtMs;val prev=lastTime
@@ -103,7 +103,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             arrivalSince=null;arrivalCount=0
             if(offSince==null){offSince=t;offCount=0}
             offCount++
-            progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&t-offSince!!>=8000,turnDistanceM=null,remainingM=null,remainingS=null)
+            progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&t-offSince!!>=8000,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
             return progress
         }
         offSince=null;offCount=0
@@ -122,10 +122,15 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val end=stepStarts.getOrNull(active+1)?:route.lengthM
         val partial=if(end>start)route.steps[active].seconds*((end-max(along,start))/(end-start)).coerceIn(0.0,1.0)else 0.0
         val remainingSeconds=partial+suffixSeconds[active+1]
+        // Use accepted projection, not monotonic ETA progress; suppress near junctions.
+        val matchedStep=(upperBound(match.along)-1).coerceAtLeast(0)
+        val matchedStart=stepStarts[matchedStep]
+        val matchedEnd=stepStarts.getOrNull(matchedStep+1)?:route.lengthM
+        val mappedLimit=route.steps[matchedStep].mappedLimitKmh?.takeIf{it in 5..200&& !done&&fix.accuracyM<=15f&&match.cross<=12.0&&match.along-matchedStart>=8.0&&matchedEnd-match.along>=8.0}
         progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
             if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
             if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,
-            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false,stepIndex=nextIndex)
+            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false,stepIndex=nextIndex,mappedLimitKmh=mappedLimit)
         return progress
     }
 }

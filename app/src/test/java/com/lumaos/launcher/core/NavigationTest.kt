@@ -10,6 +10,14 @@ class NavigationTest{
         assertNull(GuidanceReducer.parse(sample("com.waze",category=null).copy(title="Traffic update")))
         assertNull(GuidanceReducer.parse(sample("com.waze",category="message")))
     }
+    @Test fun unrelatedCategoryCannotOverrideNavigationChannel(){
+        assertNull(GuidanceReducer.parse(sample(category="message").copy(channel="navigation")))
+    }
+    @Test fun detailOnlyGuidanceHasTitle(){
+        val g=GuidanceReducer.parse(sample().copy(title="",detail="Turn right in 450 m"))!!
+        assertEquals("Turn right in 450 m",g.title)
+        assertEquals("",g.detail)
+    }
     @Test fun explicitProviderDoesNotFallBack(){assertNull(GuidanceReducer.choose(listOf(sample()),Provider.WAZE))}
     @Test fun emptySnapshotClears(){assertNull(GuidanceReducer.choose(emptyList()))}
     @Test fun providersNeverMerged(){val s=listOf(sample(),sample("com.waze",time=2));assertEquals(Provider.WAZE,GuidanceReducer.choose(s)?.provider);assertEquals(Provider.GOOGLE,GuidanceReducer.choose(s,Provider.GOOGLE)?.provider)}

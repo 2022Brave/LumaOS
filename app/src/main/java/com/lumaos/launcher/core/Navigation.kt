@@ -17,15 +17,15 @@ data class NotificationSample(val pkg: String, val key: String, val category: St
 object GuidanceReducer {
     fun parse(s: NotificationSample): Guidance? {
         val p = Provider.fromPackage(s.pkg) ?: return null
-        if (s.summary || !s.ongoing) return null
+        if (s.summary || !s.ongoing || s.category in listOf("message","promo","recommendation","social","email","call")) return null
         val channel = s.channel.orEmpty().lowercase()
         val explicit=s.category=="navigation"||channel.contains("navigation")||channel.contains("directions")
         val text=s.title+" "+s.detail
         val turn=Regex("""\b(turn|keep|take|exit|merge|roundabout|continue|u.turn)\b""",RegexOption.IGNORE_CASE).containsMatchIn(text)
         val distance=Regex("""\b\d+(?:[.,]\d+)?\s*(?:m|km|mi|ft|metres|meters|kilometres|kilometers)\b""",RegexOption.IGNORE_CASE).containsMatchIn(text)
         if(!explicit && !(s.category in listOf(null,"service","status","progress") && turn && distance))return null
-        val title = s.title.trim().take(180)
-        val detail = s.detail.trim().take(260)
+        val title = s.title.trim().ifBlank{s.detail.trim()}.take(180)
+        val detail = s.detail.trim().take(260).takeUnless{it==title}.orEmpty()
         if (title.isBlank() && detail.isBlank()) return null
         return Guidance(p,s.key,title,detail,s.postedAt)
     }
