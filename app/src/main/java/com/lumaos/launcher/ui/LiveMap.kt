@@ -30,6 +30,8 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,14 +46,9 @@ private fun routeJson(route:DrivingRoute?):String{
 }
 private fun headingJson(fix:Fix?):String{
     val features=JSONArray()
-    val bearing=reliableHeading(fix)
+    val bearing=vehicleMarkerHeading(fix)
     if(fix!=null&&bearing!=null){
-        val tip=offsetPoint(fix.point,bearing,42.0)
-        val left=offsetPoint(tip,bearing+150,14.0)
-        val right=offsetPoint(tip,bearing-150,14.0)
-        val positions=JSONArray()
-        listOf(left,tip,right).forEach{positions.put(JSONArray().put(it.lon).put(it.lat))}
-        features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","LineString").put("coordinates",positions)))
+        features.put(JSONObject().put("type","Feature").put("properties",JSONObject().put("bearing",bearing)).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(fix.point.lon).put(fix.point.lat))))
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
@@ -110,7 +107,8 @@ private fun pointJson(point:Coordinates?):String{
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
                         style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor(routeColor),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
                         style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
-                        style.addLayer(LineLayer("luma-heading-arrow","luma-heading").withProperties(lineColor(routeColor),lineWidth(3f)))
+                        style.addImage("luma-vehicle",vehicleSprite(context.resources.displayMetrics.density,routeColor))
+                        style.addLayer(SymbolLayer("luma-heading-arrow","luma-heading").withProperties(iconImage("luma-vehicle"),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconAllowOverlap(true),iconIgnorePlacement(true)))
                         ready=true
                     }
                 }
@@ -118,11 +116,11 @@ private fun pointJson(point:Coordinates?):String{
         }
         onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
     }
-    LaunchedEffect(ready,routeColor){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-heading-arrow")?.setProperties(lineColor(routeColor))}}
+    LaunchedEffect(ready,routeColor){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.addImage("luma-vehicle",vehicleSprite(context.resources.displayMetrics.density,routeColor))}}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
     LaunchedEffect(ready,fix){
         if(ready){
-            map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point))
+            map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point?.takeIf{vehicleMarkerHeading(fix)==null}))
             map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(headingJson(fix))
         }
     }

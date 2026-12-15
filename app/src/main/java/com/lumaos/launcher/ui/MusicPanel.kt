@@ -3,6 +3,10 @@ package com.lumaos.launcher.ui
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -52,7 +56,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
             val panelWidth = maxWidth
             val panelHeight = maxHeight
             if(immersive&&media.artwork!=null){
-                Image(media.artwork.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                ArtworkTransition(media.artwork,Modifier.fillMaxSize(),null)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha=0.42f),Color.Black.copy(alpha=0.95f)))))
             }
             if(!active){
@@ -130,14 +134,20 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val shape=if(vinyl)CircleShape else RoundedCornerShape(if(style==MusicStyle.BENTO)16.dp else 28.dp)
     Box(modifier.clip(shape).background(surface),contentAlignment=Alignment.Center){
         val image=media.artwork
-        if(image!=null)Image(image.asImageBitmap(),"Album artwork",Modifier.fillMaxSize().rotate(if(vinyl)spin.value else 0f).clip(shape),contentScale=ContentScale.Crop)
-        else Text("♪",style=MaterialTheme.typography.displayMedium,color=primary)
+        ArtworkTransition(image,Modifier.fillMaxSize().rotate(if(vinyl)spin.value else 0f).clip(shape),"Album artwork")
         if(vinyl){
             Canvas(Modifier.fillMaxSize()){
                 repeat(6){i->drawCircle(primary.copy(alpha=0.28f),radius=size.minDimension*(0.48f-i*0.055f),style=Stroke(width=1.dp.toPx()))}
                 drawCircle(surface,radius=size.minDimension*0.075f)
             }
         }
+    }
+}
+@Composable private fun ArtworkTransition(artwork:android.graphics.Bitmap?,modifier:Modifier,description:String?){
+    val level=LocalMotionBudget.current.level
+    Crossfade(targetState=artwork,modifier=modifier,animationSpec=if(level>=2)tween(240) else snap(),label="Artwork transition"){bitmap->
+        if(bitmap!=null)Image(bitmap.asImageBitmap(),description,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+        else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("♪",style=MaterialTheme.typography.displayMedium,color=MaterialTheme.colorScheme.primary)}
     }
 }
 @Composable private fun MediaProgress(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,onError:()->Unit){
@@ -173,7 +183,11 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                 }
             }
         }
-        Slider(value=fraction,onValueChange={dragging=it},onValueChangeFinished={val target=dragging;dragging=null;if(target!=null&&!MediaBridge.seek((target*duration).toLong()))onError()},enabled=media.supports(PlaybackState.ACTION_SEEK_TO),modifier=Modifier.fillMaxWidth().heightIn(min=44.dp))
+        val interaction=remember{MutableInteractionSource()}
+        val isDragged by interaction.collectIsDraggedAsState()
+        val level=LocalMotionBudget.current.level
+        val stretch by animateFloatAsState(if(isDragged&&level>=2)1.14f else 1f,animationSpec=motionSpec(),label="Seek elasticity")
+        Slider(value=fraction,onValueChange={dragging=it},onValueChangeFinished={val target=dragging;dragging=null;if(target!=null&&!MediaBridge.seek((target*duration).toLong()))onError()},enabled=media.supports(PlaybackState.ACTION_SEEK_TO),interactionSource=interaction,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).graphicsLayer{scaleY=stretch})
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(time((fraction*duration).toLong()),style=MaterialTheme.typography.labelSmall);Text(time(duration),style=MaterialTheme.typography.labelSmall)}
     }else Text("Playback position unavailable",style=MaterialTheme.typography.labelSmall)
 }
