@@ -75,7 +75,12 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                     message?.let{Text(it,style=MaterialTheme.typography.labelSmall)}
                 }
                 val showArt=style!=MusicStyle.MINIMAL&&!immersive
-                if(compact&&panelHeight<100.dp){
+                if(compact&&panelHeight<100.dp&&panelWidth<310.dp){
+                    Column(Modifier.fillMaxSize().padding(4.dp),verticalArrangement=Arrangement.Center){
+                        Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        PlaybackButtons(media,style,false,compactButtons=true){ok->if(!ok)message="Control unavailable"}
+                    }
+                }else if(compact&&panelHeight<100.dp){
                     Row(Modifier.fillMaxSize().padding(6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         Column(Modifier.weight(.40f)){
                             Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)

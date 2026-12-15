@@ -188,17 +188,15 @@ class MainActivity:ComponentActivity(){
                                 TextButton(onClick={requestVisualSetup(SettingsSection.MUSIC)}){Text("Change music style")}
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                if(native.route!=null||native.busy||native.error!=null)NativeGuidance(native,vm::stopNative)
-                                else guidance?.let{Text(it.provider.label+" · "+it.title);Text("External route geometry unavailable")}
-                                if(native.route!=null&&native.progress?.arrived!=true&&original==null){
-                                    TextButton(onClick={showPit=true},enabled=!native.busy&&native.progress?.remainingM!=null){Text("Find pit stop along route")}
-                                }
-                                original?.let{d->
-                                    Text("Original destination: "+d.name,style=MaterialTheme.typography.labelMedium)
-                                    TextButton(onClick=vm::resumeAfterPit,enabled=valid!=null&&!native.busy&&!externalActive){Text("Resume original destination")}
+                                if(native.route!=null||native.busy||native.error!=null||guidance!=null){
+                                    NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true)
+                                    if(native.route==null&&guidance!=null)Text("External route geometry unavailable",style=MaterialTheme.typography.labelSmall)
                                 }
                                 LiveMap(valid,native.route,Modifier.weight(1f).fillMaxWidth()){point->saving=Destination("Map pin","",point)}
-                                Button(onClick={page="Search"}){Text("Find destination")}
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    if(native.route!=null)CompactJourney(native,Modifier.weight(1f).height(46.dp))
+                                    Button(onClick={page="Search"}){Text("Find destination")}
+                                }
                             }
                             "Search"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 item{Text("Find a place",style=MaterialTheme.typography.headlineMedium)}
