@@ -25,11 +25,12 @@ class Gps(context:Context):LocationListener {
         val fine=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
         val coarse=app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
         if(!fine&&!coarse)return
-        running=true
+        var registered=false
         for(provider in listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)){
             if(provider==LocationManager.GPS_PROVIDER&&!fine)continue
-            runCatching{manager?.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}
+            if(manager!=null&&runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}.isSuccess)registered=true
         }
+        running=registered
     }
     fun stop(){running=false;sourceProvider=null;runCatching{manager?.removeUpdates(this)};state.value=null}
     fun recover(){stop();start()}

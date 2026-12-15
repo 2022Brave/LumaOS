@@ -1,6 +1,7 @@
 package com.lumaos.launcher.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -163,6 +164,7 @@ import kotlin.math.roundToInt
 @Composable private fun SportDial(speed:Float?,warning:Boolean,orbital:Boolean,modifier:Modifier=Modifier){
     val colors=MaterialTheme.colorScheme
     val accent=if(warning)colors.error else colors.primary
+    val arc by animateFloatAsState((speed?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Instrument arc")
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
             val tileHeight=maxHeight
@@ -176,7 +178,7 @@ import kotlin.math.roundToInt
                 val start=if(orbital)112f else 140f
                 val sweep=if(orbital)316f else 260f
                 drawArc(colors.outlineVariant,start,sweep,false,top,bounds,style=Stroke(if(orbital)3.dp.toPx() else 8.dp.toPx(),cap=StrokeCap.Round))
-                if(speed!=null)drawArc(accent,start,sweep*(speed/180f).coerceIn(0f,1f),false,top,bounds,style=Stroke(if(orbital)5.dp.toPx() else 8.dp.toPx(),cap=StrokeCap.Round))
+                if(speed!=null)drawArc(accent,start,sweep*arc,false,top,bounds,style=Stroke(if(orbital)5.dp.toPx() else 8.dp.toPx(),cap=StrokeCap.Round))
                 if(orbital)drawCircle(colors.outlineVariant.copy(alpha=.6f),radius=r*.76f,center=center,style=Stroke(1.dp.toPx()))
                 for(i in 0..12){
                     val a=(start+sweep*i/12)*Math.PI/180

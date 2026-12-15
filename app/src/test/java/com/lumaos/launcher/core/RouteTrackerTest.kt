@@ -31,6 +31,24 @@ class RouteTrackerTest{
         assertFalse(t.update(fix(10,46000,speed=0f),46000).arrived)
         assertTrue(t.update(fix(10,48000,speed=0f),48000).arrived)
     }
+    @Test fun previewCanAcquireNearbyForwardPosition(){
+        val tracker=RouteTracker(route,initialForwardM=160.0)
+        val p=tracker.update(fix(2,1000),1000)
+        assertTrue(p.alongM>100);assertNotNull(p.remainingM);assertFalse(p.arrived)
+    }
+    @Test fun gpsGapCanRecoverWithoutJumpingToEnd(){
+        val tracker=RouteTracker(route)
+        tracker.update(fix(0,1000),1000)
+        assertTrue(tracker.update(null,13000).gpsLost)
+        val p=tracker.update(fix(4,22000,speed=45f).copy(bearing=0f),22000)
+        assertTrue(p.alongM>200);assertFalse(p.gpsLost);assertFalse(p.arrived)
+        assertNotNull(p.remainingM)
+    }
+    @Test fun firstFixStillRejectsDistantDestination(){
+        val tracker=RouteTracker(route,initialForwardM=100000.0)
+        val p=tracker.update(fix(10,1000,speed=0f),1000)
+        assertFalse(p.arrived);assertNull(p.remainingM)
+    }
     @Test fun contraryHeadingCannotAdvance(){
         val t=RouteTracker(route)
         val a=t.update(fix(0,1000),1000)

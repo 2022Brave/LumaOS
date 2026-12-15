@@ -1,5 +1,6 @@
 package com.lumaos.launcher.ui
 import androidx.compose.foundation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -133,6 +134,7 @@ fun CockpitScreen(
 @Composable internal fun SignatureSpeed(speed:Float?,warning:Boolean,modifier:Modifier=Modifier){
     val accent=if(warning)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val track=MaterialTheme.colorScheme.outlineVariant
+    val arc by animateFloatAsState((speed?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Speed arc")
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
             val tileHeight=maxHeight
@@ -142,7 +144,7 @@ fun CockpitScreen(
                     val top=androidx.compose.ui.geometry.Offset((size.width-d)/2,(size.height-d)/2)
                     val bounds=androidx.compose.ui.geometry.Size(d,d)
                     drawArc(track,135f,270f,false,top,bounds,style=Stroke(7.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round))
-                    if(speed!=null)drawArc(accent,135f,270f*(speed/180f).coerceIn(0f,1f),false,top,bounds,style=Stroke(7.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round))
+                    if(speed!=null)drawArc(accent,135f,270f*arc,false,top,bounds,style=Stroke(7.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round))
                 }
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){

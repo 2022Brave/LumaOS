@@ -35,9 +35,13 @@ fun decodePolyline6(encoded:String):List<Coordinates>{
 data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
                     val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null)
 private data class Match(val along:Double,val cross:Double)
-class RouteTracker(private val route:DrivingRoute){
+class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
+    // A route preview may have been calculated from an earlier position. Bound first acquisition;
+    // never allow an unrestricted search of the entire route or jump to a distant loop.
+    private val initialWindow=initialForwardM.takeIf{it.isFinite()}?.coerceIn(70.0,220.0)?:70.0
     private var along=0.0
     private var lastTime:Long?=null
+    private var lastMatchedTime:Long?=null
     private var offSince:Long?=null
     private var offCount=0
     private var arrivalSince:Long?=null
@@ -86,7 +90,13 @@ class RouteTracker(private val route:DrivingRoute){
         val dt=if(prev==null)1.0 else ((t-prev)/1000.0).coerceIn(0.1,10.0)
         if(prev!=null&&t-prev>10000){offSince=null;offCount=0;arrivalSince=null;arrivalCount=0}
         lastTime=t
-        val forward=max(70.0,dt*max(18.0,(fix.speedKmh?:0f)/3.6+12)+fix.accuracyM*2)
+        val speed=fix.speedKmh?.takeIf{it.isFinite()&&it>=0f}?.div(3.6)?:0.0
+        val sinceMatch=lastMatchedTime?.let{((t-it)/1000.0).coerceIn(dt,60.0)}?:dt
+        // Expand after a genuine gap, using time since the last accepted projection, not
+        // the time since a rejected fix. Bound expansion and keep heading/cross-track tests.
+        val normal=max(70.0,dt*max(18.0,speed+12)+fix.accuracyM*2)
+        val recovery=if(lastMatchedTime!=null&&sinceMatch>10.0)min(500.0,sinceMatch*max(8.0,speed+4)+fix.accuracyM*2)else normal
+        val forward=if(lastMatchedTime==null&&prev==null)max(normal,initialWindow) else max(normal,recovery)
         val match=nearest(fix,forward)
         val acceptable=max(28.0,fix.accuracyM*1.5)
         if(match==null||match.cross>acceptable){
@@ -97,6 +107,7 @@ class RouteTracker(private val route:DrivingRoute){
             return progress
         }
         offSince=null;offCount=0
+        lastMatchedTime=t
         along=max(along,match.along).coerceAtMost(route.lengthM)
         val remaining=(route.lengthM-along).coerceAtLeast(0.0)
         val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
