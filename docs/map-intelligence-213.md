@@ -7,3 +7,6 @@ Based on the 2.1.2 release candidate. Keep this branch separate until the produc
 - Expose actual road name/reference supplied by routing responses or imported graph only, with a conservative matched-position gate and no stale metadata. A reference chip is text, not an official shield asset. Valhalla manoeuvre street names and OSRM step names may describe only the named step, not every intervening road. Online speed limits are not inferred.
 - Detect competing close-scoring projections at distinct along-route positions. Pause guidance until subsequent fixes resolve ambiguity instead of advancing or rerouting on an ambiguous projection. This detects loops/overlaps on the planned route, not all parallel roads or grade-separated flyovers.
 - Tests cover remaining geometry, quantization, road metadata and ambiguous projections. No physical performance measurements yet.
+
+- Pause music position refresh when the activity is not resumed. Observe playback state changes from non-selected active sessions and attach session revisions to visible media commands, rejecting outdated commands after handover. This is Android MediaSession integration; real music app compatibility remains to be tested.
+- Coalesce sub-1.25 m / sub-1.5 degree camera changes against the last native target while preserving forced resize/initial updates. No frame rate claim.

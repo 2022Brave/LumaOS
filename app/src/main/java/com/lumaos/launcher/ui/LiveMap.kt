@@ -78,7 +78,10 @@ val LocalImmersiveMap=compositionLocalOf{false}
 val LocalExperimentalMapEffects=compositionLocalOf{false}
 val LocalMapTextureSurface=compositionLocalOf{false}
 
-@Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,progress:Progress?=null,onPin:(Coordinates)->Unit){
+@Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
+    LiveMap(fix,route,modifier,progress=null,onPin=onPin)
+}
+@Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,progress:Progress?,onPin:(Coordinates)->Unit){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
     val localPath=offline.mapPath.takeIf{offline.mapEnabled}
@@ -262,6 +265,10 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     // remaining section on a background dispatcher at 25 m progress intervals.
     LaunchedEffect(ready,styleGeneration,route){
         if(!closed&&ready){
+            // Remove stale route geometry immediately on cancellation/replacement.
+            val empty=routeJson(emptyList())
+            if(sourceUpdates.changed("route-history",empty))map?.style?.getSourceAs<GeoJsonSource>("luma-route-history")?.setGeoJson(empty)
+            if(sourceUpdates.changed("route",empty))map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(empty)
             val json=withContext(Dispatchers.Default){routeJson(route?.points.orEmpty())}
             if(!closed&&ready&&sourceUpdates.changed("route-history",json))map?.style?.getSourceAs<GeoJsonSource>("luma-route-history")?.setGeoJson(json)
         }
