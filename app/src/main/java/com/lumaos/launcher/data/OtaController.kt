@@ -15,9 +15,10 @@ class OtaController private constructor(context:Context){
     val state=mutableState.asStateFlow()
     private val mutableBusy=MutableStateFlow(false)
     val busy=mutableBusy.asStateFlow()
-    suspend fun perform(action:suspend OtaUpdater.()->OtaState){
-        if(!gate.tryLock())return
-        mutableBusy.value=true
+    suspend fun perform(showBusy:Boolean=true,action:suspend OtaUpdater.()->OtaState){
+        // Manual commands wait for a brief progress poll; polls never queue behind verification.
+        if(showBusy)gate.lock() else if(!gate.tryLock())return
+        if(showBusy)mutableBusy.value=true
         try{mutableState.value=updater.action()}
         catch(e:CancellationException){throw e}
         catch(e:Exception){mutableState.value=OtaState("error","Update unavailable or security validation failed. No APK installed.")}

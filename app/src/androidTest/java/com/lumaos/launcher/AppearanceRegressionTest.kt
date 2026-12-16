@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.lumaos.launcher.ui.LiveMapIdentity
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -82,6 +83,29 @@ class AppearanceRegressionTest{
         }finally{
             cockpit.edit().putString("family",original).putString("layout",originalLayout).commit()
         }
+    }
+    @Test fun cockpitAndMapShareNativeView(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("luma_ui",0).edit()
+            .putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true)
+            .putBoolean("auto_immersive",false).commit()
+        val prefs=context.getSharedPreferences("luma_cockpit",0)
+        val family=prefs.getString("family",null)
+        val layout=prefs.getString("layout",null)
+        try{
+            prefs.edit().putString("family","SIGNATURE").putString("layout","SPLIT").commit()
+            ActivityScenario.launch(MainActivity::class.java).use{
+                fun identity():Int=compose.onNodeWithTag("live-map",useUnmergedTree=true)
+                    .assertIsDisplayed().fetchSemanticsNode().config[LiveMapIdentity]
+                val initial=identity()
+                repeat(2){
+                    compose.onNodeWithContentDescription("Map").performClick()
+                    assertEquals(initial,identity())
+                    compose.onNodeWithContentDescription("Cockpit").performClick()
+                    assertEquals(initial,identity())
+                }
+            }
+        }finally{prefs.edit().putString("family",family).putString("layout",layout).commit()}
     }
     @Test fun rapidPageSwitchAndRotateKeepsContent(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)

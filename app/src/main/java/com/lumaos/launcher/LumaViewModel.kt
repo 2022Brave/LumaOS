@@ -135,6 +135,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     init{
         viewModelScope.launch{
             while(isActive){
+                gps.refresh()
                 val state=_native.value
                 val route=state.route
                 val current=tracker
