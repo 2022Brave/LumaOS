@@ -21,7 +21,7 @@ class Gps(context:Context):LocationListener {
     private val arbitration=FixArbitration()
     private val registered=mutableSetOf<String>()
     private val observations=mutableMapOf<String,ProviderObservation>()
-    private val courseHistory=mutableMapOf<String,Fix>()
+    private val courseHistory=mutableMapOf<String,CourseHistory>()
     private val diagnosticState=MutableStateFlow(GpsDiagnostics())
     val diagnostics=diagnosticState.asStateFlow()
     private val providers=listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER,"fused")
@@ -93,9 +93,8 @@ class Gps(context:Context):LocationListener {
         val speed=location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f)
         val rawBearing=location.bearing.takeIf{location.hasBearing()&&it.isFinite()&&location.hasBearingAccuracy()&&location.bearingAccuracyDegrees in 0f..35f}
         val raw=Fix(point,requireNotNull(accuracy),speed,time,rawBearing)
-        val old=courseHistory[provider]
-        val fix=if(rawBearing==null)raw.copy(bearing=measuredCourse(old,raw)) else raw
-        if(old==null||time>old.receivedAtMs)courseHistory[provider]=raw
+        val history=courseHistory.getOrPut(provider){CourseHistory()}
+        val fix=history.accept(raw)
         arbitration.offer(provider,fix,now)
         publish(now)
     }

@@ -18,6 +18,15 @@ class GpsContinuityTest{
         assertNull(measuredCourse(old,next.copy(accuracyM=30f)))
         assertNull(measuredCourse(old,next.copy(speedKmh=0f)))
     }
+    @Test fun courseHistoryCanUseLongerPreciseBaseline(){
+        val history=CourseHistory()
+        val samples=(0..5).map{i->Fix(offsetPoint(point,90.0,i*6.0),3f,21.6f,1000L+i*1000)}
+        assertNull(history.accept(samples[0]).bearing)
+        assertNull(history.accept(samples[1]).bearing)
+        val result=samples.drop(2).map(history::accept).last()
+        assertEquals(90f,result.bearing!!,1f)
+        assertNull(history.accept(result.copy(receivedAtMs=8000L,speedKmh=0f,bearing=null)).bearing)
+    }
     @Test fun longGapRecoveryRequiresTwoConsistentPreciseFixes(){
         val points=(0..50).map{offsetPoint(point,0.0,it*40.0)}
         val route=DrivingRoute(Destination("End","",points.last()),points,listOf(RouteStep(0,"Depart",120.0),RouteStep(50,"Arrive",0.0)),2000.0,120.0,"fixture")

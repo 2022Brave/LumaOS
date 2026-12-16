@@ -21,3 +21,19 @@ data class ProviderObservation(val name:String,val accuracyM:Float?,val measured
 data class GpsDiagnostics(val running:Boolean=false,val precisePermission:Boolean=false,val locationEnabled:Boolean=false,
     val registered:List<String> = emptyList(),val selected:String?=null,val fixAgeMs:Long?=null,val accuracyM:Float?=null,
     val courseAvailable:Boolean=false,val observations:List<ProviderObservation> = emptyList(),val now:Long=0L)
+
+/** A bounded per-provider window allows slow-but-real displacement to exceed noise.
+ * Prefer the most recent qualifying baseline and never reuse a previous heading. */
+class CourseHistory{
+    private val recent=ArrayDeque<Fix>()
+    fun accept(raw:Fix):Fix{
+        val last=recent.lastOrNull()
+        if(last!=null&&raw.receivedAtMs<=last.receivedAtMs)return raw
+        while(recent.isNotEmpty()&&raw.receivedAtMs-recent.first().receivedAtMs>8000L)recent.removeFirst()
+        if(raw.speedKmh?.let{it.isFinite()&&it>=15f}!=true)recent.clear()
+        val course=raw.bearing?:recent.asReversed().firstNotNullOfOrNull{measuredCourse(it,raw)}
+        recent.addLast(raw)
+        while(recent.size>10)recent.removeFirst()
+        return raw.copy(bearing=course)
+    }
+}
