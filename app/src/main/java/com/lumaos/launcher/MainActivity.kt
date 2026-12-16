@@ -123,7 +123,7 @@ class MainActivity:ComponentActivity(){
     val search by vm.search.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
-    LaunchedEffect(Unit){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}
+    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}}
     val valid=fix?.takeIf{it.usable(now)}
     // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
     val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
@@ -135,8 +135,10 @@ class MainActivity:ComponentActivity(){
     val canStyle=true
     val dashboardInfo=rememberDashboardInfo(dashboard,fix,native.route!=null||native.busy,externalActive)
     val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,canEdit)
-    LaunchedEffect(motionBudget,lifecycle){
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){performance.apply(motionBudget);kotlinx.coroutines.awaitCancellation()}
+    // Motion-only budget changes must not rewrite display attributes.
+    val latestBudget by rememberUpdatedState(motionBudget)
+    LaunchedEffect(motionBudget.refreshHz,lifecycle){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){performance.apply(latestBudget);kotlinx.coroutines.awaitCancellation()}
     }
     LaunchedEffect(canEdit){if(!canEdit){confirmParked=false;resizeCockpit=false}}
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}

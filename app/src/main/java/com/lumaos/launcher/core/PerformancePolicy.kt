@@ -1,7 +1,7 @@
 package com.lumaos.launcher.core
 
 enum class PerformanceMode(val label:String){ECO("Eco"),BALANCED("Balanced"),PERFORMANCE("Performance"),ULTRA("Ultra"),ADAPTIVE("Adaptive")}
-data class DeviceBudget(val memoryMb:Long,val lowRam:Boolean,val powerSave:Boolean,val thermal:Int,val refreshRates:List<Float>,val systemAnimations:Boolean=true)
+data class DeviceBudget(val memoryMb:Long,val lowRam:Boolean,val powerSave:Boolean,val thermal:Int,val refreshRates:List<Float>,val systemAnimations:Boolean=true,val reportedThermal:Int=thermal,val currentRefreshHz:Float?=null)
 data class MotionBudget(val level:Int,val refreshHz:Float){
     val durationMs:Int get()=when(level){0->0;1->140;2->240;else->420}
     val continuous:Boolean get()=level>=3
@@ -28,4 +28,27 @@ object PerformancePolicy{
         }
         return MotionBudget(minOf(requested,cap),refresh)
     }
+}
+
+/** Escalate immediately, but recover only after continuous cooling. No wall-clock dependency. */
+class ThermalRecovery(private val recoveryMs:Long=30000L){
+    private var effective:Int?=null
+    private var coolerSince:Long?=null
+    private var candidate:Int?=null
+    fun update(reported:Int,nowMs:Long):Int{
+        val current=effective
+        if(current==null||reported>=current){
+            effective=reported;coolerSince=null;candidate=null
+        }else{
+            val since=coolerSince
+            if(since==null||candidate!=reported||nowMs<since){
+                coolerSince=nowMs;candidate=reported
+            }else if(nowMs-since>=recoveryMs){
+                effective=reported;coolerSince=null;candidate=null
+            }
+        }
+        return requireNotNull(effective)
+    }
+    /** A gap in observation does not count as continuous cooling. */
+    fun interrupt(){coolerSince=null;candidate=null}
 }
