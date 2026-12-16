@@ -229,7 +229,7 @@ class MainActivity:ComponentActivity(){
         if(fullScreen)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides motionBudget,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport){
+    CompositionLocalProvider(LocalMotionBudget provides motionBudget,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
     SideEffect{

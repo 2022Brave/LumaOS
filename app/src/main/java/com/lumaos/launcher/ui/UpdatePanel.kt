@@ -23,7 +23,6 @@ import kotlinx.coroutines.*
     val context=LocalContext.current
     val updater=controller.updater
     val currentBlock by rememberUpdatedState(installBlock)
-    var verifiedIntent by remember{mutableStateOf<Intent?>(null)}
     var confirmInstall by remember{mutableStateOf(false)}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val scope=rememberCoroutineScope()
@@ -41,12 +40,12 @@ import kotlinx.coroutines.*
                         CircularProgressIndicator(Modifier.fillMaxSize().padding(4.dp),strokeWidth=4.dp)
                     }else{
                         CircularProgressIndicator(progress={animatedProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxSize().padding(4.dp),strokeWidth=4.dp)
-                        Text(if(state.phase=="downloaded")"100%" else if(state.phase=="downloading")"${((state.fraction?:0f)*100).roundToInt()}%" else "↓",style=MaterialTheme.typography.titleMedium)
+                        Text(if(state.phase=="downloaded"||state.phase=="verified")"100%" else if(state.phase=="downloading")"${((state.fraction?:0f)*100).roundToInt()}%" else "↓",style=MaterialTheme.typography.titleMedium)
                     }
                 }
                 Column(Modifier.weight(1f)){
                     AnimatedContent(if(busy&&state.phase!="downloading")"Working…" else when(state.phase){
-                        "downloading"->"Downloading";"downloaded"->"Ready to verify";"available"->"Update available";"current"->"Up to date";"error"->"Update needs attention";else->"Software updates"
+                        "downloading"->"Downloading";"downloaded"->"Ready to verify";"verified"->"Verified · ready to install";"available"->"Update available";"current"->"Up to date";"error"->"Update needs attention";else->"Software updates"
                     },label="OTA status"){label->Text(label,style=MaterialTheme.typography.titleMedium)}
                     if(state.version.isNotBlank())Text("Release "+state.version,style=MaterialTheme.typography.labelMedium)
                     Text(state.detail.ifBlank{"Check for a newer signed stable release."},style=MaterialTheme.typography.bodySmall)
@@ -55,25 +54,28 @@ import kotlinx.coroutines.*
             when(state.phase){
                 "available"->Button(onClick={run{updater.download()}},enabled=!busy&&!BuildConfig.DEBUG){Text("Download update")}
                 "downloaded"->Button(onClick={run{
-                    verifiedIntent=updater.installIntent()
+                    updater.installIntent()
                     if(currentBlock==null)confirmInstall=true
-                    state.copy(detail=if(currentBlock==null)"Security checks passed. Confirm installation." else "Security checks passed. "+currentBlock)
+                    state.copy(phase="verified",detail="Checksum, package and certificate verified.")
                 }},enabled=!busy&&!BuildConfig.DEBUG){Text("Verify and install")}
+                "verified"->{
+                    Button(onClick={confirmInstall=true},enabled=!busy&&!BuildConfig.DEBUG&&currentBlock==null){Text("Install verified update")}
+                    if(currentBlock!=null)Text("Update ready. Install when safely stationary and navigation has ended.",style=MaterialTheme.typography.bodySmall)
+                }
                 "downloading"->Text("You can leave this screen or turn off the display.",style=MaterialTheme.typography.bodySmall)
                 else->OutlinedButton(onClick={run{updater.check()}},enabled=!busy){Text("Check for updates")}
             }
-            if(state.phase in listOf("downloading","downloaded","error"))TextButton(onClick={run{verifiedIntent=null;confirmInstall=false;updater.cancel();OtaState()}},enabled=!busy){Text("Clear update")}
+            if(state.phase in listOf("downloading","downloaded","verified","error"))TextButton(onClick={run{confirmInstall=false;updater.cancel();OtaState()}},enabled=!busy){Text("Clear update")}
             if(BuildConfig.DEBUG)Text("Development APK: stable installation disabled.",style=MaterialTheme.typography.bodySmall)
             else {
                 installBlock?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
                 if(installBlock!=null&&onStopNative!=null)OutlinedButton(onClick=onStopNative){Text("Stop LumaOS navigation")}
-                if(verifiedIntent!=null&&installBlock==null&&state.phase=="downloaded")TextButton(onClick={confirmInstall=true},enabled=!busy){Text("Install verified update")}
                 Text("No GPS fix is required. Confirm you are safely stationary before installing.",style=MaterialTheme.typography.bodySmall)
             }
             Text("APK checksum, package, version and pinned certificate must match before Android installation.",style=MaterialTheme.typography.bodySmall)
         }
     }
-    if(confirmInstall&&verifiedIntent!=null)AlertDialog(
+    if(confirmInstall&&state.phase=="verified")AlertDialog(
         onDismissRequest={confirmInstall=false},
         title={Text("Install verified update?")},
         text={Text(currentBlock?:"Confirm that you are safely stationary and not driving. Android will ask you to approve the installation.")},

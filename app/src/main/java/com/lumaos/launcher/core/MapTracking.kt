@@ -64,3 +64,20 @@ class MapViewportMemory{
     fun initial(fix:Fix?,route:DrivingRoute?):MapViewport?=
         last?:fix?.let{MapViewport(it.point,15.5)}?:route?.points?.firstOrNull()?.let{MapViewport(it,13.0)}
 }
+
+/** Camera framing only: the GPS marker and route coordinates remain at their measured positions. */
+fun forwardCameraPoint(target:CameraTarget,fix:Fix?,headingUp:Boolean,zoom:Double,viewportHeightPx:Int):Coordinates{
+    val bearing=reliableHeading(fix)?:return target.point
+    if(!headingUp||!zoom.isFinite()||zoom<12.0||viewportHeightPx<160)return target.point
+    val metersPerPixel=156543.03392*cos(Math.toRadians(target.point.lat))/2.0.pow(zoom.coerceIn(12.0,22.0))
+    val ahead=(metersPerPixel*viewportHeightPx*.17).coerceIn(0.0,150.0)
+    return offsetPoint(target.point,bearing,ahead)
+}
+/** Style identifiers vary between OpenFreeMap releases. Only recolor actual road line layers. */
+fun readableRoadColor(id:String):String?{
+    val name=id.lowercase(java.util.Locale.ROOT)
+    if(!listOf("highway","road","street","motorway","transportation").any{name.contains(it)})return null
+    if(listOf("label","name","rail","path","pedestrian","cycle","track","construction","ferry").any{name.contains(it)})return null
+    if(name.contains("casing")||name.contains("outline"))return "#29343D"
+    return if(listOf("motorway","trunk","primary","major").any{name.contains(it)})"#8B969E" else "#58666F"
+}
