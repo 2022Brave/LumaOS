@@ -1,7 +1,7 @@
 package com.lumaos.launcher.core
 import kotlin.math.*
 
-data class RouteStep(val pointIndex:Int,val instruction:String,val seconds:Double,val mappedLimitKmh:Int?=null)
+data class RouteStep(val pointIndex:Int,val instruction:String,val seconds:Double,val mappedLimitKmh:Int?=null,val roadName:String?=null,val roadRef:String?=null)
 data class DrivingRoute(val destination:Destination,val points:List<Coordinates>,val steps:List<RouteStep>,val distanceM:Double,val durationS:Double,val source:String){
     init{
         require(points.size in 2..300000 && steps.isNotEmpty())
@@ -33,8 +33,8 @@ fun decodePolyline6(encoded:String):List<Coordinates>{
     return buildList{while(index<encoded.length){require(size<300000);lat+=next();lon+=next();add(Coordinates(lat/1e6,lon/1e6))}}
 }
 data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
-                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null,val mappedLimitKmh:Int?=null)
-private data class Match(val along:Double,val cross:Double)
+                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null,val mappedLimitKmh:Int?=null,val roadName:String?=null,val roadRef:String?=null,val matchAmbiguous:Boolean=false)
+private data class Match(val along:Double,val cross:Double,val ambiguous:Boolean=false)
 class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     // A route preview may have been calculated from an earlier position. Bound first acquisition;
     // never allow an unrestricted search of the entire route or jump to a distant loop.
@@ -56,6 +56,9 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     private fun nearest(fix:Fix, maxForward:Double):Match?{
         var best:Match?=null
         var score=Double.MAX_VALUE
+        // The search is bounded by route distance, not by all nearby map roads.
+        // Keep competing projections to detect loops and overlapping route branches.
+        val candidates=mutableListOf<Pair<Match,Double>>()
         val lo=(along-35).coerceAtLeast(0.0);val hi=along+maxForward
         val scale=111195.0*cos(Math.toRadians(fix.point.lat))
         val begin=route.cumulative.binarySearch(lo).let{if(it>=0)it else -it-2}.coerceIn(0,route.points.lastIndex-1)
@@ -76,16 +79,22 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             // Strong contrary heading is rejected while moving, even directly on the route.
             if(heading!=null && error>125)continue
             val cost=m.cross+abs(m.along-along)*0.025+error/180.0*28
+            if(m.cross<=max(28.0,fix.accuracyM*1.5))candidates.add(m to cost)
             if(cost<score){score=cost;best=m}
         }
-        return best
+        val selected=best?:return null
+        val ambiguous=candidates.any{(other,cost)->
+            abs(other.along-selected.along)>=65.0&&
+                other.cross<=selected.cross+max(4.0,fix.accuracyM*.4)&&cost<=score+6.0
+        }
+        return selected.copy(ambiguous=ambiguous)
     }
     fun update(fix:Fix?,now:Long):Progress{
         if(done)return progress
         if(fix==null||!fix.usable(now)){
             offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
             recoveryCandidate=null;recoveryCandidateTime=null
-            progress=progress.copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
+            progress=progress.copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false)
             return progress
         }
         val t=fix.receivedAtMs;val prev=lastTime
@@ -108,7 +117,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         if((match==null||match.cross>acceptable)&&lastMatchedTime!=null&&sinceMatch>=15.0&&fix.accuracyM<=15f&&reliableHeading(fix)!=null){
             val elapsed=((t-lastMatchedTime!!)/1000.0).coerceIn(15.0,90.0)
             val extended=min(1400.0,elapsed*max(12.0,speed+8.0)+fix.accuracyM*2)
-            val candidate=if(extended>forward)nearest(fix,extended)?.takeIf{it.cross<=max(12.0,fix.accuracyM.toDouble())&&it.along>along+forward} else null
+            val candidate=if(extended>forward)nearest(fix,extended)?.takeIf{!it.ambiguous&&it.cross<=max(12.0,fix.accuracyM.toDouble())&&it.along>along+forward} else null
             if(candidate!=null){
                 val old=recoveryCandidate
                 val gap=recoveryCandidateTime?.let{(t-it)/1000.0}
@@ -117,18 +126,26 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
                 }else{
                     recoveryCandidate=candidate;recoveryCandidateTime=t
                     offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
-                    progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
+                    progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false)
                     return progress
                 }
             }
         }
         recoveryCandidate=null;recoveryCandidateTime=null
+        if(match?.ambiguous==true&&match.cross<=acceptable){
+            // A second nearby projection on a different part of this route is not
+            // proof of departure. Hold the last confirmed progress; suppress voice,
+            // road identity and ETA until a later measurement resolves the ambiguity.
+            offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+            progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=true)
+            return progress
+        }
         if(match==null||match.cross>acceptable){
             arrivalSince=null;arrivalCount=0
             // Low-quality fixes may pause guidance but cannot independently trigger rerouting.
             if(fix.accuracyM>35f){offSince=null;offCount=0}
             else {if(offSince==null){offSince=t;offCount=0};offCount++}
-            progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&offSince?.let{t-it>=8000}==true,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
+            progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&offSince?.let{t-it>=8000}==true,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false)
             return progress
         }
         offSince=null;offCount=0
@@ -152,10 +169,11 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val matchedStart=stepStarts[matchedStep]
         val matchedEnd=stepStarts.getOrNull(matchedStep+1)?:route.lengthM
         val mappedLimit=route.steps[matchedStep].mappedLimitKmh?.takeIf{it in 5..200&& !done&&fix.accuracyM<=15f&&match.cross<=12.0&&match.along-matchedStart>=8.0&&matchedEnd-match.along>=8.0}
+        val road=route.steps[matchedStep].takeIf{!done&&fix.accuracyM<=25f&&match.cross<=max(12.0,fix.accuracyM.toDouble())&&match.along-matchedStart>=8.0&&matchedEnd-match.along>=8.0}
         progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
             if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
             if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,
-            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false,stepIndex=nextIndex,mappedLimitKmh=mappedLimit)
+            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false,stepIndex=nextIndex,mappedLimitKmh=mappedLimit,roadName=road?.roadName,roadRef=road?.roadRef)
         return progress
     }
 }

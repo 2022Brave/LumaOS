@@ -194,7 +194,7 @@ class MainActivity:ComponentActivity(){
     val valid by remember{derivedStateOf{currentDisplayFix(fix,now,SystemClock.elapsedRealtime())}}
     // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
     val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
-        rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null))
+        rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false))
         else rawNative
     // Visual preferences do not depend on GPS, speed or navigation state.
     fun requestVisualSetup(section:SettingsSection){page="Settings";settingsSectionName=section.name}
@@ -233,8 +233,9 @@ class MainActivity:ComponentActivity(){
     // deliberately release the surface instead of running an invisible GPU renderer.
     val mapFix by rememberUpdatedState(valid)
     val mapRoute by rememberUpdatedState(native.route)
+    val mapProgress by rememberUpdatedState(native.progress)
     val mapPin by rememberUpdatedState<(Coordinates)->Unit>({point->saving=Destination("Map pin","",point)})
-    val sharedMap=remember{movableContentOf<Modifier>{m->LiveMap(mapFix,mapRoute,m,mapPin)}}
+    val sharedMap=remember{movableContentOf<Modifier>{m->LiveMap(mapFix,mapRoute,m,progress=mapProgress,onPin=mapPin)}}
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
