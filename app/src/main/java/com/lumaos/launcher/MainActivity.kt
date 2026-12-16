@@ -30,6 +30,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -122,6 +123,13 @@ class MainActivity:ComponentActivity(){
         true
     }
     var autoImmersive by remember{mutableStateOf(prefs.getBoolean("auto_immersive",true))}
+    // 2.0.9 baseline is the conservative renderer; don't carry the old experiment into the stability test.
+    remember{
+        if(!prefs.getBoolean("stable_renderer_209",false)){
+            prefs.edit().putBoolean("experimental_map_optics",false).putBoolean("stable_renderer_209",true).apply()
+        }
+        true
+    }
     var experimentalOptics by remember{mutableStateOf(prefs.getBoolean("experimental_map_optics",false))}
     val ota=remember{OtaController.get(context)}
     LaunchedEffect(lifecycle,autoDownload){
@@ -297,7 +305,7 @@ class MainActivity:ComponentActivity(){
                             "Apps"->AppDrawer(launcherCatalog,true)
                             "Control"->ControlCentre(activity,valid,true,automotiveStatus,launcherCatalog)
                             "Music"->Box(Modifier.fillMaxSize()){
-                                MusicPanel(media,cockpit.music,motionBudget.continuous,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
+                                MusicPanel(media,cockpit.music,uiMotion.continuous,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(native.route!=null||native.busy||native.error!=null||guidance!=null){
@@ -395,8 +403,8 @@ class MainActivity:ComponentActivity(){
                                     SettingsSection.PERFORMANCE->{
                                         item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
                                         item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Experimental texture renderer");Text("Live mesh and map readback. Off by default; unavailable on constrained devices.",style=MaterialTheme.typography.bodySmall)}
-                                            Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("experimental_map_optics",it).apply()},enabled=device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=33)
+                                            Column(Modifier.weight(1f)){Text("Experimental texture renderer");Text("Optional TextureView renderer, applied on next map creation. Default uses the lightweight SurfaceView. Optical effects are paused for stability testing.",style=MaterialTheme.typography.bodySmall)}
+                                            Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("experimental_map_optics",it).apply()},enabled=device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)
                                         }}
                                         item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
                                     }

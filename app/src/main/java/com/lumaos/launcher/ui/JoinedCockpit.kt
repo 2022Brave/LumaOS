@@ -27,7 +27,7 @@ import com.lumaos.launcher.core.*
         val end=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
         val both=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         val gap=2.dp
-        val rail=(maxHeight*.33f).coerceIn(90.dp,160.dp)
+        val rail=(maxHeight*.36f).coerceIn(108.dp,160.dp)
         val mini=cockpitMediaHeight(maxHeight.value).dp
         if(wide){
             when(family){
@@ -79,7 +79,9 @@ import com.lumaos.launcher.core.*
             }
         }else{
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
-                if(family!=VisualFamily.CONTINUUM){
+                if(family==VisualFamily.MERIDIAN){
+                    Box(Modifier.fillMaxWidth().then(both)){navigation()}
+                }else if(family==VisualFamily.MONOLITH){
                     Row(Modifier.fillMaxWidth().then(both).height(86.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                         SignatureSpeed(speed,warning,Modifier.weight(.30f).fillMaxHeight())
                         Box(Modifier.weight(.70f).fillMaxHeight()){navigation()}
@@ -92,7 +94,12 @@ import com.lumaos.launcher.core.*
                         Box(Modifier.weight(.70f).fillMaxHeight()){navigation()}
                     }
                 }
-                CompactJourney(native,Modifier.fillMaxWidth().then(both).height(48.dp))
+                if(family==VisualFamily.MERIDIAN){
+                    Row(Modifier.fillMaxWidth().then(both).height(86.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        SignatureSpeed(speed,warning,Modifier.weight(.33f).fillMaxHeight())
+                        CompactJourney(native,Modifier.weight(.67f).fillMaxHeight())
+                    }
+                }else CompactJourney(native,Modifier.fillMaxWidth().then(both).height(48.dp))
                 media(Modifier.fillMaxWidth().then(both).height(mini))
             }
         }
