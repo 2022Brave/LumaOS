@@ -1,0 +1,42 @@
+package com.lumaos.launcher.core
+import org.junit.Assert.*
+import org.junit.Test
+class GpsContinuityTest{
+    private val point=Coordinates(30.0,78.0)
+    @Test fun incomingFixCanBeNewerThanUiTickButNotActualClock(){
+        val fresh=Fix(point,5f,20f,1500,0f)
+        assertEquals(fresh,currentDisplayFix(fresh,1000,1600))
+        assertNull(currentDisplayFix(fresh,1000,1400))
+        assertNull(currentDisplayFix(fresh,12000,12000))
+        assertNull(currentDisplayFix(fresh.copy(accuracyM=51f),1000,1600))
+    }
+    @Test fun measuredCourseNeedsRealDisplacementBeyondUncertainty(){
+        val old=Fix(point,3f,36f,1000)
+        val next=Fix(offsetPoint(point,90.0,30.0),3f,36f,4000)
+        assertEquals(90f,measuredCourse(old,next)!!,1f)
+        assertNull(measuredCourse(old,next.copy(point=offsetPoint(point,90.0,2.0))))
+        assertNull(measuredCourse(old,next.copy(accuracyM=30f)))
+        assertNull(measuredCourse(old,next.copy(speedKmh=0f)))
+    }
+    @Test fun longGapRecoveryRequiresTwoConsistentPreciseFixes(){
+        val points=(0..50).map{offsetPoint(point,0.0,it*40.0)}
+        val route=DrivingRoute(Destination("End","",points.last()),points,listOf(RouteStep(0,"Depart",120.0),RouteStep(50,"Arrive",0.0)),2000.0,120.0,"fixture")
+        val tracker=RouteTracker(route)
+        tracker.update(Fix(point,5f,80f,1000,0f),1000)
+        tracker.update(null,12000)
+        val a=tracker.update(Fix(points[20],5f,80f,41000,0f),41000)
+        assertNull(a.remainingM);assertFalse(a.offRoute)
+        val b=tracker.update(Fix(points[21],5f,80f,43000,0f),43000)
+        assertNotNull(b.remainingM);assertTrue(b.alongM>800);assertFalse(b.arrived)
+    }
+    @Test fun lowQualityFixesCannotTriggerReroute(){
+        val points=listOf(point,offsetPoint(point,0.0,500.0))
+        val route=DrivingRoute(Destination("End","",points.last()),points,listOf(RouteStep(0,"Depart",60.0)),500.0,60.0,"fixture")
+        val tracker=RouteTracker(route)
+        tracker.update(Fix(point,5f,20f,1000),1000)
+        for(t in listOf(2000L,6000L,11000L)){
+            val p=tracker.update(Fix(offsetPoint(point,90.0,250.0),45f,20f,t),t)
+            assertFalse(p.offRoute);assertNull(p.remainingM)
+        }
+    }
+}

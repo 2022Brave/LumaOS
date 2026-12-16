@@ -62,17 +62,12 @@ private fun routeJson(route:DrivingRoute?):String{
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
-private fun headingJson(fix:Fix?,displayBearing:Double?=vehicleMarkerHeading(fix)):String{
+private fun markerJson(point:Coordinates?,bearing:Double?):String{
     val features=JSONArray()
-    val bearing=displayBearing?.takeIf{vehicleMarkerHeading(fix)!=null}
-    if(fix!=null&&bearing!=null){
-        features.put(JSONObject().put("type","Feature").put("properties",JSONObject().put("bearing",bearing)).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(fix.point.lon).put(fix.point.lat))))
+    if(point!=null){
+        val properties=JSONObject().put("bearing",bearing?:0.0).put("sprite",if(bearing==null)"luma-neutral-arrow" else "luma-vehicle")
+        features.put(JSONObject().put("type","Feature").put("properties",properties).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.lon).put(point.lat))))
     }
-    return JSONObject().put("type","FeatureCollection").put("features",features).toString()
-}
-private fun pointJson(point:Coordinates?):String{
-    val features=JSONArray()
-    if(point!=null)features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.lon).put(point.lat))))
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
 val LiveMapIdentity=SemanticsPropertyKey<Int>("LiveMapIdentity")
@@ -140,7 +135,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     val density=context.resources.displayMetrics.density
     val richMarker=perspective
     val marker=remember(density,routeColor,perspective,richMarker){if(richMarker)vehicleMeshSprite(density,routeColor,perspective) else navigationArrowSprite(density,routeColor,true)}
-    val neutralMarker=remember(density,routeColor){navigationArrowSprite(density,routeColor,false)}
+    val neutralMarker=remember(density,routeColor){neutralPositionSprite(density,routeColor)}
     val latestNeutralMarker by rememberUpdatedState(neutralMarker)
     val latestMarker by rememberUpdatedState(marker)
     fun applyViewport(m:MapLibreMap,v:MapViewport){
@@ -241,12 +236,11 @@ val LocalMapTextureSurface=compositionLocalOf{false}
                         style.addLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(if(dark)"#071014" else "#FFFFFF"),lineWidth(11f),lineCap("round"),lineJoin("round")))
                         style.addLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(routeColor),lineOpacity(.28f),lineWidth(9f),lineCap("round"),lineJoin("round")))
                         style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f),lineCap("round"),lineJoin("round")))
-                        style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
+                        // One feature/source: switching course quality cannot leave the previous marker behind.
+                        style.addSource(GeoJsonSource("luma-position",markerJson(null,null)))
                         style.addImage("luma-neutral-arrow",latestNeutralMarker)
-                        style.addLayer(SymbolLayer("luma-gps-arrow","luma-gps").withProperties(iconImage("luma-neutral-arrow"),iconRotationAlignment("viewport"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
-                        style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
                         style.addImage("luma-vehicle",latestMarker)
-                        style.addLayer(SymbolLayer("luma-heading-arrow","luma-heading").withProperties(iconImage("luma-vehicle"),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
+                        style.addLayer(SymbolLayer("luma-position-marker","luma-position").withProperties(iconImage(Expression.get("sprite")),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
                 // Some styles initialize the camera at world scale; restore presentation only.
                 if(m.cameraPosition.zoom<3.0)viewport.initial(latestFix,latestRoute)?.let{applyViewport(m,it)}
                 ready=true
@@ -261,13 +255,12 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     LaunchedEffect(ready,fix,liveMesh){
         if(!closed&&ready){
             val shown=markerTracking.update(fix)
-            val point=pointJson(shown?.takeIf{vehicleMarkerHeading(fix)==null})
-            if(sourceUpdates.changed("gps",point))map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(point)
             val measured=vehicleMarkerHeading(fix)
             displayBearing=measured?.let{next->displayBearing?.let{blendHeading(it,next,.70)}?:next}
             map?.let(::updateMeshPose)
-            val direction=if(liveMesh&&meshPose.value!=null)headingJson(null) else headingJson(fix?.let{f->shown?.let{f.copy(point=it)}},displayBearing)
-            if(sourceUpdates.changed("heading",direction))map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(direction)
+            val position=if(liveMesh&&meshPose.value!=null)null else shown
+            val json=markerJson(position,displayBearing)
+            if(sourceUpdates.changed("position",json))map?.style?.getSourceAs<GeoJsonSource>("luma-position")?.setGeoJson(json)
         }
     }
     LaunchedEffect(ready,glassAllowed,idleRevision,viewportWidth,viewportHeight,immersive){

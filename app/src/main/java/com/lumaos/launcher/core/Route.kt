@@ -42,6 +42,8 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     private var along=0.0
     private var lastTime:Long?=null
     private var lastMatchedTime:Long?=null
+    private var recoveryCandidate:Match?=null
+    private var recoveryCandidateTime:Long?=null
     private var offSince:Long?=null
     private var offCount=0
     private var arrivalSince:Long?=null
@@ -82,6 +84,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         if(done)return progress
         if(fix==null||!fix.usable(now)){
             offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+            recoveryCandidate=null;recoveryCandidateTime=null
             progress=progress.copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
             return progress
         }
@@ -97,13 +100,35 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val normal=max(70.0,dt*max(18.0,speed+12)+fix.accuracyM*2)
         val recovery=if(lastMatchedTime!=null&&sinceMatch>10.0)min(500.0,sinceMatch*max(8.0,speed+4)+fix.accuracyM*2)else normal
         val forward=if(lastMatchedTime==null&&prev==null)max(normal,initialWindow) else max(normal,recovery)
-        val match=nearest(fix,forward)
+        var match=nearest(fix,forward)
         val acceptable=max(28.0,fix.accuracyM*1.5)
+        // After a genuine prolonged outage, a moving car may be beyond the usual
+        // recovery window. Require precise position AND reliable course, and confirm
+        // a consistent nearby projection on a second distinct measurement before jumping.
+        if((match==null||match.cross>acceptable)&&lastMatchedTime!=null&&sinceMatch>=15.0&&fix.accuracyM<=15f&&reliableHeading(fix)!=null){
+            val elapsed=((t-lastMatchedTime!!)/1000.0).coerceIn(15.0,90.0)
+            val extended=min(1400.0,elapsed*max(12.0,speed+8.0)+fix.accuracyM*2)
+            val candidate=if(extended>forward)nearest(fix,extended)?.takeIf{it.cross<=max(12.0,fix.accuracyM.toDouble())&&it.along>along+forward} else null
+            if(candidate!=null){
+                val old=recoveryCandidate
+                val gap=recoveryCandidateTime?.let{(t-it)/1000.0}
+                if(old!=null&&gap!=null&&gap in 0.5..6.0&&candidate.along>=old.along-8.0&&candidate.along-old.along<=gap*max(18.0,speed+10)+25.0){
+                    match=candidate
+                }else{
+                    recoveryCandidate=candidate;recoveryCandidateTime=t
+                    offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+                    progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
+                    return progress
+                }
+            }
+        }
+        recoveryCandidate=null;recoveryCandidateTime=null
         if(match==null||match.cross>acceptable){
             arrivalSince=null;arrivalCount=0
-            if(offSince==null){offSince=t;offCount=0}
-            offCount++
-            progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&t-offSince!!>=8000,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
+            // Low-quality fixes may pause guidance but cannot independently trigger rerouting.
+            if(fix.accuracyM>35f){offSince=null;offCount=0}
+            else {if(offSince==null){offSince=t;offCount=0};offCount++}
+            progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&offSince?.let{t-it>=8000}==true,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null)
             return progress
         }
         offSince=null;offCount=0
