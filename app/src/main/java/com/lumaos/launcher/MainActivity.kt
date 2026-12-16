@@ -187,12 +187,8 @@ class MainActivity:ComponentActivity(){
                             }
                             "Apps"->AppDrawer(launcherCatalog,canEdit)
                             "Control"->ControlCentre(activity,valid,canEdit,automotiveStatus,launcherCatalog)
-                            "Music"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                if(!wide)NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit)
-                                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
-                                    MusicPanel(media,cockpit.music,motionBudget.continuous,maxHeight<240.dp,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"))
-                                }
-                                TextButton(onClick={requestVisualSetup(SettingsSection.MUSIC)}){Text("Change music style")}
+                            "Music"->Box(Modifier.fillMaxSize()){
+                                MusicPanel(media,cockpit.music,motionBudget.continuous,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings={requestVisualSetup(SettingsSection.MUSIC)})
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 if(native.route!=null||native.busy||native.error!=null||guidance!=null){
