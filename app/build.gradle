@@ -12,8 +12,8 @@ android {
         applicationId 'com.lumaos.launcher'
         minSdk 30
         targetSdk 35
-        versionCode 7
-        versionName '2.0.4'
+        versionCode 8
+        versionName '2.0.5'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     signingConfigs {
@@ -70,4 +70,5 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation platform('androidx.compose:compose-bom:2025.10.01')
     androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
