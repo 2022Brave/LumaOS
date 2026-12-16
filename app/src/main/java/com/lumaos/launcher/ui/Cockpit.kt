@@ -52,31 +52,35 @@ fun CockpitScreen(
         var localFraction by remember(config.mapFraction){mutableFloatStateOf(config.mapFraction)}
         val widthPx=with(LocalDensity.current){maxWidth.toPx()}.coerceAtLeast(1f)
         val nav: @Composable () -> Unit = {
-            NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=true)
+            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=true)}
         }
         val speedTile: @Composable (Modifier) -> Unit = {m->SignatureSpeed(speed,dashboardInfo.overspeed,m)}
         val mediaTile: @Composable (Modifier) -> Unit = {m->retainedMedia(m.testTag("cockpit-music-panel"),true)}
+        // Protect only the edge with interactive content. Map canvases keep the full available width.
+        val safeStart=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+        val safeEnd=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+        val safeBoth=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(if(short)4.dp else 8.dp)){
             // Only show an editing affordance while resizing; layout and style live in Settings.
-            if(editEnabled)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick=onFinishEdit){Text("Done resizing")}}
-            if(dashboardInfo.overspeed)Text("Personal speed threshold exceeded: ${dashboard.warningKmh} km/h",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.error)
+            if(editEnabled)Row(Modifier.fillMaxWidth().then(safeBoth),horizontalArrangement=Arrangement.End){TextButton(onClick=onFinishEdit){Text("Done resizing")}}
+            if(dashboardInfo.overspeed)Text("Personal speed threshold exceeded: ${dashboard.warningKmh} km/h",modifier=safeBoth,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.error)
             if(recovery!=null&&native.route==null&&!native.busy){
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Row(Modifier.fillMaxWidth().then(safeBoth),verticalAlignment=Alignment.CenterVertically){
                     Text("Resume "+recovery.name,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
                     TextButton(onClick=onRecover,enabled=fix!=null){Text("Resume")}
                     TextButton(onClick=onDiscard){Text("Discard")}
                 }
             }
             when(config.layout){
-                CockpitLayout.MAP->{Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){nav()};Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}}
-                CockpitLayout.MUSIC->{nav();Box(Modifier.weight(1f).fillMaxWidth()){retainedMedia(Modifier.fillMaxSize(),false)}}
-                CockpitLayout.INSTRUMENTS->{nav();InstrumentPanel(fix,native,Modifier.weight(1f).fillMaxWidth(),dashboard,dashboardInfo.overspeed)}
+                CockpitLayout.MAP->{nav();Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}}
+                CockpitLayout.MUSIC->{nav();Box(Modifier.weight(1f).fillMaxWidth().then(safeBoth)){retainedMedia(Modifier.fillMaxSize(),false)}}
+                CockpitLayout.INSTRUMENTS->{nav();InstrumentPanel(fix,native,Modifier.weight(1f).fillMaxWidth().then(safeBoth),dashboard,dashboardInfo.overspeed)}
                 CockpitLayout.SPLIT->{
                     if(config.family!=VisualFamily.SIGNATURE){
                         FamilyCockpit(config.family,geometry,native,speed,dashboardInfo.overspeed,nav,{m->retainedMap(m)},mediaTile,pinnedName,onPinned,Modifier.weight(1f).fillMaxWidth())
                     }else if(geometry==CockpitGeometry.WIDE){
                         Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            Column(Modifier.weight(.24f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Column(Modifier.weight(.24f).fillMaxHeight().then(safeStart),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 nav()
                                 speedTile(Modifier.weight(1f).fillMaxWidth())
                                 if(pinnedName!=null&&native.route==null&&guidance==null)TextButton(onClick=onPinned){Text("★ "+pinnedName,maxLines=1,overflow=TextOverflow.Ellipsis)}
@@ -87,7 +91,7 @@ fun CockpitScreen(
                             if(config.mapFirst)Box(Modifier.weight(mapWeight).fillMaxHeight()){retainedMap(Modifier.fillMaxSize())}
                             else Column(Modifier.weight(musicWeight).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(6.dp)){mediaTile(Modifier.weight(1f).fillMaxWidth());CompactJourney(native,Modifier.fillMaxWidth().height(48.dp))}
                             if(editEnabled)Box(Modifier.width(24.dp).fillMaxHeight().draggable(rememberDraggableState{delta->localFraction=(localFraction+(if(config.mapFirst)delta else -delta)/widthPx).coerceIn(.50f,.73f)},Orientation.Horizontal,onDragStopped={onChange(config.copy(mapFraction=localFraction))}),contentAlignment=Alignment.Center){Surface(Modifier.width(4.dp).height(44.dp),shape=RoundedCornerShape(4.dp),color=MaterialTheme.colorScheme.primary){}}
-                            if(config.mapFirst)Column(Modifier.weight(musicWeight).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(6.dp)){mediaTile(Modifier.weight(1f).fillMaxWidth());CompactJourney(native,Modifier.fillMaxWidth().height(48.dp))}
+                            if(config.mapFirst)Column(Modifier.weight(musicWeight).fillMaxHeight().then(safeEnd),verticalArrangement=Arrangement.spacedBy(6.dp)){mediaTile(Modifier.weight(1f).fillMaxWidth());CompactJourney(native,Modifier.fillMaxWidth().height(48.dp))}
                             else Box(Modifier.weight(mapWeight).fillMaxHeight()){retainedMap(Modifier.fillMaxSize())}
                         }
                     }else if(wide){
@@ -95,7 +99,7 @@ fun CockpitScreen(
                             val mapWeight=compactMapFraction(localFraction)
                             val mapPane: @Composable () -> Unit = {Box(Modifier.fillMaxSize()){retainedMap(Modifier.fillMaxSize())}}
                             val infoPane: @Composable () -> Unit = {
-                                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                Column(Modifier.fillMaxSize().then(if(config.mapFirst)safeEnd else safeStart),verticalArrangement=Arrangement.spacedBy(4.dp)){
                                     nav()
                                     Row(Modifier.fillMaxWidth().weight(.85f),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                                         speedTile(Modifier.weight(.48f).fillMaxHeight())
@@ -109,13 +113,13 @@ fun CockpitScreen(
                             Box(Modifier.weight(if(config.mapFirst)1-mapWeight else mapWeight).fillMaxHeight()){if(config.mapFirst)infoPane()else mapPane()}
                         }
                     }else{
-                        Row(Modifier.fillMaxWidth().heightIn(min=72.dp),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+                        Row(Modifier.fillMaxWidth().then(safeBoth).heightIn(min=72.dp),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
                             speedTile(Modifier.width(96.dp).height(80.dp))
                             Column(Modifier.weight(1f)){nav()}
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}
-                        CompactJourney(native,Modifier.fillMaxWidth().height(46.dp))
-                        mediaTile(Modifier.fillMaxWidth().height(cockpitMediaHeight(availableHeight.value).dp))
+                        CompactJourney(native,Modifier.fillMaxWidth().then(safeBoth).height(46.dp))
+                        mediaTile(Modifier.fillMaxWidth().then(safeBoth).height(cockpitMediaHeight(availableHeight.value).dp))
                     }
                 }
             }

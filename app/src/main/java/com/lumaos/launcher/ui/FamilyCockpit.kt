@@ -40,13 +40,16 @@ import kotlin.math.roundToInt
         val short=compact||height<340.dp
         val miniHeight=cockpitMediaHeight(height.value).dp
         val gap=if(short)4.dp else 8.dp
+        val startSafe=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+        val endSafe=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+        val bothSafe=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         when(family){
             VisualFamily.SIGNATURE->map(Modifier.fillMaxSize())
             VisualFamily.HORIZON->{
                 if(wide&&compactHorizonSplit(width.value,height.value)){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                         map(Modifier.weight(.57f).fillMaxHeight())
-                        Column(Modifier.weight(.43f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        Column(Modifier.weight(.43f).fillMaxHeight().then(endSafe),verticalArrangement=Arrangement.spacedBy(gap)){
                             navigation()
                             Row(Modifier.fillMaxWidth().weight(.85f),horizontalArrangement=Arrangement.spacedBy(gap)){
                                 SignatureSpeed(speed,warning,Modifier.weight(.48f).fillMaxHeight())
@@ -57,19 +60,19 @@ import kotlin.math.roundToInt
                     }
                 }else Box(Modifier.fillMaxSize()){
                     map(Modifier.fillMaxSize())
-                    Column(Modifier.align(Alignment.TopStart).width(if(wide)minOf(width*.56f,360.dp) else (width-64.dp).coerceAtLeast(100.dp)),verticalArrangement=Arrangement.spacedBy(gap)){
+                    Column(Modifier.align(Alignment.TopStart).then(startSafe).width(if(wide)minOf(width*.56f,360.dp) else (width-64.dp).coerceAtLeast(100.dp)),verticalArrangement=Arrangement.spacedBy(gap)){
                         navigation()
                         SignatureSpeed(speed,warning,Modifier.width(if(short)82.dp else 110.dp).height(if(short)64.dp else 92.dp))
                     }
                     if(wide){
-                        Column(Modifier.align(Alignment.BottomEnd).width((width*.44f).coerceIn(150.dp,340.dp)).padding(bottom=22.dp),verticalArrangement=Arrangement.spacedBy(gap)){
+                        Column(Modifier.align(Alignment.BottomEnd).then(endSafe).width((width*.44f).coerceIn(150.dp,340.dp)).padding(bottom=22.dp),verticalArrangement=Arrangement.spacedBy(gap)){
                             CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
-                            media(Modifier.fillMaxWidth().height(miniHeight))
+                            media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
                         }
                     }else{
-                        Column(Modifier.align(Alignment.BottomCenter).padding(start=6.dp,end=6.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(gap)){
+                        Column(Modifier.align(Alignment.BottomCenter).then(bothSafe).padding(start=6.dp,end=6.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(gap)){
                             CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
-                            media(Modifier.fillMaxWidth().height(miniHeight))
+                            media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
                         }
                     }
                 }
@@ -77,69 +80,69 @@ import kotlin.math.roundToInt
             VisualFamily.CRIMSON->{
                 if(wide){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
-                        Column(Modifier.weight(.40f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        Column(Modifier.weight(.40f).fillMaxHeight().then(startSafe),verticalArrangement=Arrangement.spacedBy(gap)){
                             navigation()
                             SportDial(speed,warning,false,Modifier.fillMaxWidth().weight(1f))
                             CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
                         }
                         Column(Modifier.weight(.60f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
                             map(Modifier.fillMaxWidth().weight(1.9f))
-                            media(Modifier.fillMaxWidth().weight(1f))
+                            media(Modifier.fillMaxWidth().weight(1f).then(endSafe))
                         }
                     }
                 }else{
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
                         navigation()
-                        Row(Modifier.fillMaxWidth().height(if(short)100.dp else 146.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        Row(Modifier.fillMaxWidth().then(bothSafe).height(if(short)100.dp else 146.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SportDial(speed,warning,false,Modifier.weight(1f).fillMaxHeight())
                             JourneyMetrics(native,Modifier.weight(1f).fillMaxHeight())
                         }
                         map(Modifier.fillMaxWidth().weight(1f))
-                        media(Modifier.fillMaxWidth().height(miniHeight))
+                        media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
                     }
                 }
             }
             VisualFamily.ORBITAL->{
                 if(wide){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
-                        Column(Modifier.weight(.46f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        Column(Modifier.weight(.46f).fillMaxHeight().then(startSafe),verticalArrangement=Arrangement.spacedBy(gap)){
                             SportDial(speed,warning,true,Modifier.fillMaxWidth().weight(1.2f))
                             media(Modifier.fillMaxWidth().weight(1f))
                         }
                         Column(Modifier.weight(.54f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
                             navigation()
                             map(Modifier.fillMaxWidth().weight(1f))
-                            CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
+                            CompactJourney(native,Modifier.fillMaxWidth().then(endSafe).height(44.dp))
                         }
                     }
                 }else{
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
-                        SportDial(speed,warning,true,Modifier.fillMaxWidth().height(if(short)108.dp else minOf(height*.26f,186.dp)))
+                        SportDial(speed,warning,true,Modifier.fillMaxWidth().then(bothSafe).height(if(short)108.dp else minOf(height*.26f,186.dp)))
                         navigation()
                         map(Modifier.fillMaxWidth().weight(1f))
                         CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
-                        media(Modifier.fillMaxWidth().height(miniHeight))
+                        media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
                     }
                 }
             }
             VisualFamily.TRACKLINE->{
                 Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
                     if(wide){
-                        Row(Modifier.fillMaxWidth().height(if(short)116.dp else 142.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        Row(Modifier.fillMaxWidth().then(bothSafe).height(if(short)116.dp else 142.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SportDial(speed,warning,false,Modifier.weight(.20f).fillMaxHeight())
-                            Column(Modifier.weight(.42f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            Column(Modifier.weight(.42f).fillMaxHeight().then(endSafe),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 navigation()
                                 CompactJourney(native,Modifier.fillMaxWidth().weight(1f))
                             }
                             media(Modifier.weight(.38f).fillMaxHeight())
                         }
                     }else{
-                        Row(Modifier.fillMaxWidth().height(74.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        Row(Modifier.fillMaxWidth().then(bothSafe).height(74.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SignatureSpeed(speed,warning,Modifier.weight(.30f).fillMaxHeight())
                             CompactJourney(native,Modifier.weight(.70f).fillMaxHeight())
                         }
                         navigation()
-                        media(Modifier.fillMaxWidth().height(miniHeight))
+                        media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
                     }
                     map(Modifier.fillMaxWidth().weight(1f))
                 }
@@ -164,11 +167,11 @@ import kotlin.math.roundToInt
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
                         navigation()
                         map(Modifier.fillMaxWidth().weight(1f))
-                        Row(Modifier.fillMaxWidth().height(76.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        Row(Modifier.fillMaxWidth().then(bothSafe).height(76.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SignatureSpeed(speed,warning,Modifier.weight(.28f).fillMaxHeight())
                             CompactJourney(native,Modifier.weight(.72f).fillMaxHeight())
                         }
-                        media(Modifier.fillMaxWidth().height(miniHeight))
+                        media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
                         if(!short&&pinnedName!=null&&native.route==null)OutlinedButton(onClick=onPinned,modifier=Modifier.fillMaxWidth()){Text(pinnedName,maxLines=1,overflow=TextOverflow.Ellipsis)}
                     }
                 }

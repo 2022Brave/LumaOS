@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,17 +26,20 @@ import java.util.Locale
     val controls=remember(activity){VehicleCapabilities(activity)}
     var state by remember{mutableStateOf(controls.snapshot())}
     var volume by remember{mutableFloatStateOf(controls.volume().toFloat())}
+    val volumeInteraction=remember{androidx.compose.foundation.interaction.MutableInteractionSource()}
+    val draggingVolume by volumeInteraction.collectIsDraggedAsState()
     var brightness by remember{mutableFloatStateOf(controls.brightness().takeIf{it>=0}?:0.5f)}
     var message by remember{mutableStateOf<String?>(null)}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val bluetooth=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){state=controls.snapshot()}
-    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){state=controls.snapshot();volume=controls.volume().toFloat();delay(3000)}}}
+    val currentDrag by rememberUpdatedState(draggingVolume)
+    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){state=controls.snapshot();if(!currentDrag)volume=controls.volume().toFloat();delay(3000)}}}
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text("Control centre",style=MaterialTheme.typography.headlineMedium)
         Card(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.extraLarge){
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Media volume",style=MaterialTheme.typography.titleMedium)
-                Slider(volume,{volume=it;controls.setVolume(it.toInt())},valueRange=0f..controls.maxVolume().coerceAtLeast(1).toFloat())
+                Slider(volume,{volume=it;controls.setVolume(it.toInt())},interactionSource=volumeInteraction,valueRange=0f..controls.maxVolume().coerceAtLeast(1).toFloat())
                 Text("Display brightness · LumaOS only",style=MaterialTheme.typography.titleMedium)
                 Slider(brightness,{brightness=it;controls.setBrightness(it)},valueRange=0.05f..1f)
                 TextButton(onClick={controls.resetBrightness();brightness=.5f}){Text("Use system brightness")}

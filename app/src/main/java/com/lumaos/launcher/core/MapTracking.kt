@@ -81,3 +81,16 @@ fun readableRoadColor(id:String):String?{
     if(name.contains("casing")||name.contains("outline"))return "#29343D"
     return if(listOf("motorway","trunk","primary","major").any{name.contains(it)})"#8B969E" else "#58666F"
 }
+
+/** Presentation-only stationary jitter filter. Loss of a valid fix clears immediately. */
+class MarkerTracking{
+    private var previous:Coordinates?=null
+    fun update(fix:Fix?):Coordinates?{
+        if(fix==null){previous=null;return null}
+        val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
+        val old=previous
+        val next=if(old!=null&&stationary&&distance(old,fix.point)<=min(8.0,max(2.0,fix.accuracyM.toDouble()*.35)))old else fix.point
+        previous=next
+        return next
+    }
+}

@@ -76,6 +76,7 @@ private fun pointJson(point:Coordinates?):String{
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
 val LocalImmersiveMap=compositionLocalOf{false}
 val LocalExperimentalMapEffects=compositionLocalOf{false}
+val LocalMapTextureSurface=compositionLocalOf{false}
 
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
@@ -94,7 +95,10 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
     val currentMotion by rememberUpdatedState(motion.level)
     val routeColor=MaterialTheme.colorScheme.primary.toArgb()
     val dark=LocalLumaDark.current
-    val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
+    val texture=LocalMapTextureSurface.current
+    // Choose once per native view. TextureView integrates with Compose overlays on capable phones;
+    // retain the less expensive SurfaceView on the Android 11 / 4GB head unit.
+    val view=remember(context){MapLibre.getInstance(context);MapView(context,org.maplibre.android.maps.MapLibreMapOptions().textureMode(texture)).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
     var follow by rememberSaveable{mutableStateOf(true)}
@@ -112,6 +116,7 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
     var viewportWidth by remember{mutableIntStateOf(0)}
     var displayBearing by remember{mutableStateOf<Double?>(null)}
     val meshPose=remember{mutableStateOf<MeshPose?>(null)}
+    val markerTracking=remember{MarkerTracking()}
     val hardware=LocalView.current.isHardwareAccelerated
     val experimental=LocalExperimentalMapEffects.current
     val liveMesh=experimental&&perspective&&Build.VERSION.SDK_INT>=33&&hardware&&motion.level>=2
@@ -222,11 +227,12 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
     LaunchedEffect(ready,fix,liveMesh){
         if(ready){
-            map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point?.takeIf{vehicleMarkerHeading(fix)==null}))
+            val shown=markerTracking.update(fix)
+            map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(shown?.takeIf{vehicleMarkerHeading(fix)==null}))
             val measured=vehicleMarkerHeading(fix)
             displayBearing=measured?.let{next->displayBearing?.let{blendHeading(it,next,.70)}?:next}
             map?.let(::updateMeshPose)
-            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(if(liveMesh&&meshPose.value!=null)headingJson(null) else headingJson(fix,displayBearing))
+            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(if(liveMesh&&meshPose.value!=null)headingJson(null) else headingJson(fix?.let{f->shown?.let{f.copy(point=it)}},displayBearing))
         }
     }
     LaunchedEffect(ready,glassAllowed,idleRevision,viewportWidth,viewportHeight,immersive){

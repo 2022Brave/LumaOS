@@ -197,7 +197,10 @@ class MainActivity:ComponentActivity(){
     // System owns the display mode; no automatic preferredDisplayModeId writes during use.
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
     var query by rememberSaveable{mutableStateOf("")}
-    val region=remember{java.util.Locale.getDefault().country.uppercase(java.util.Locale.ROOT).takeIf{validSearchCountry(it)}}
+    val region=remember{
+        val network=runCatching{context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso}.getOrNull()
+        listOfNotNull(network,java.util.Locale.getDefault().country).map{it.uppercase(java.util.Locale.ROOT)}.firstOrNull(::validSearchCountry)
+    }
     var worldwide by rememberSaveable{mutableStateOf(false)}
     val country=region?.takeUnless{worldwide}
     LaunchedEffect(page,query,country){if(page=="Search")vm.search(query,automatic=true,country=country)else vm.cancelSearch()}
@@ -245,13 +248,14 @@ class MainActivity:ComponentActivity(){
     }
     androidx.activity.compose.BackHandler(fullScreen){immersive=false;revealEpoch++}
     val barController=remember(activity){androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)}
-    LaunchedEffect(fullScreen,overlayMap){
+    val hideSystemBars=fullScreen||overlayMap
+    LaunchedEffect(hideSystemBars){
         barController.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         // After the first Map fullscreen entry, subsequent dock reveals are overlays.
-        if(fullScreen||overlayMap)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
+        if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&!device.powerSave&&device.thermal<2)){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&!device.powerSave&&device.thermal<2),LocalMapTextureSurface provides (device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
     LaunchedEffect(dark,barController){
@@ -266,8 +270,8 @@ class MainActivity:ComponentActivity(){
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
                     // Let map content use the cutout-side canvas; keep interactive settings and music inside safe bounds.
-                    val geometry=cockpitGeometry(maxWidth.value,maxHeight.value)
-                    val mapEdge=if(page=="Map")MapCanvasEdge.BOTH else if(page=="Cockpit")cockpitMapCanvasEdge(cockpit.layout,cockpit.family,geometry,cockpit.mapFirst) else MapCanvasEdge.NONE
+                    // Cockpit owns per-pane insets, so the backgrounds fill both sides of the display.
+                    val mapEdge=if(page=="Map"||page=="Cockpit")MapCanvasEdge.BOTH else MapCanvasEdge.NONE
                     val safeSides=when(mapEdge){
                         MapCanvasEdge.BOTH->null
                         MapCanvasEdge.START->WindowInsetsSides.End
@@ -316,13 +320,10 @@ class MainActivity:ComponentActivity(){
                                     }
                                     }
                                 }
-                                if(overlayMap&&!fullScreen){
-                                    // Search remains available from the map control overlay, without reserving a new row.
-                                }
-                            }
+                             }
                             "Search"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 item{Text("Find a place",style=MaterialTheme.typography.headlineMedium)}
-                                item{OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Destination")},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={vm.search(query)}))}
+                                item{OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Destination")},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={vm.search(query,country=country)}))}
                                 item{
                                     if(region!=null)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         FilterChip(!worldwide,{worldwide=false},{Text("Region: "+java.util.Locale("",region).getDisplayCountry())})
@@ -330,7 +331,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                     Button(onClick={vm.search(query,country=country)},enabled=query.trim().length>=3){Text("Search")}
                                     val current=search.matches(query,country)
-                                    Text(if(search.busy||!current&&query.trim().length>=3)"Updating results…" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.bodySmall)
+                                    Text(if(search.busy)"Updating results…" else if(!current&&query.trim().length>=3)"Previous results — search to refresh" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.bodySmall)
                                     Box(Modifier.fillMaxWidth().height(4.dp)){if(search.busy)LinearProgressIndicator(Modifier.fillMaxWidth())}
                                 }
                                 search.error?.let{item{Text(it,color=MaterialTheme.colorScheme.error)}}
@@ -433,12 +434,18 @@ class MainActivity:ComponentActivity(){
                 val dockReserve=if(fullScreen||overlayMap)0.dp else if(side)74.dp else dockHeight+6.dp
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 Box(Modifier.fillMaxSize().testTag(if(fullScreen)"immersive-active" else "immersive-controls")){
-                    val dockCutout=if(side&&!fullScreen&&!overlayMap)Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(if(cockpit.dock==DockSide.LEFT)WindowInsetsSides.Start else WindowInsetsSides.End)) else Modifier
-                    content(Modifier.fillMaxSize().then(dockCutout).padding(
-                        start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve else 0.dp,
-                        end=if(side&&cockpit.dock==DockSide.RIGHT)dockReserve else 0.dp,
+                    val cutout=WindowInsets.displayCutout.asPaddingValues()
+                    val direction=androidx.compose.ui.platform.LocalLayoutDirection.current
+                    val startCutout=cutout.calculateStartPadding(direction)
+                    val endCutout=cutout.calculateEndPadding(direction)
+                    content(Modifier.fillMaxSize().padding(
+                        start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve+if(dockReserve>0.dp)startCutout else 0.dp else 0.dp,
+                        end=if(side&&cockpit.dock==DockSide.RIGHT)dockReserve+if(dockReserve>0.dp)endCutout else 0.dp else 0.dp,
                         bottom=if(side)0.dp else dockReserve
-                    ))
+                    ).consumeWindowInsets(PaddingValues(
+                        start=if(side&&cockpit.dock==DockSide.LEFT&&dockReserve>0.dp)startCutout else 0.dp,
+                        end=if(side&&cockpit.dock==DockSide.RIGHT&&dockReserve>0.dp)endCutout else 0.dp
+                    )))
                     if(side){
                         val left=cockpit.dock==DockSide.LEFT
                         AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd),
