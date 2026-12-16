@@ -85,7 +85,7 @@ fun CockpitScreen(
                         }
                     }else if(wide){
                         Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            val mapWeight=localFraction.coerceIn(.50f,.60f)
+                            val mapWeight=compactMapFraction(localFraction)
                             val mapPane: @Composable () -> Unit = {Box(Modifier.fillMaxSize()){retainedMap(Modifier.fillMaxSize())}}
                             val infoPane: @Composable () -> Unit = {
                                 Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -98,7 +98,7 @@ fun CockpitScreen(
                                 }
                             }
                             Box(Modifier.weight(if(config.mapFirst)mapWeight else 1-mapWeight).fillMaxHeight()){if(config.mapFirst)mapPane()else infoPane()}
-                            if(editEnabled)Box(Modifier.width(24.dp).fillMaxHeight().draggable(rememberDraggableState{delta->localFraction=(localFraction+(if(config.mapFirst)delta else -delta)/widthPx).coerceIn(.52f,.70f)},Orientation.Horizontal,onDragStopped={onChange(config.copy(mapFraction=localFraction))}),contentAlignment=Alignment.Center){Surface(Modifier.width(4.dp).height(40.dp),shape=RoundedCornerShape(4.dp),color=MaterialTheme.colorScheme.primary){}}
+                            if(editEnabled)Box(Modifier.width(24.dp).fillMaxHeight().draggable(rememberDraggableState{delta->localFraction=(localFraction+(if(config.mapFirst)delta else -delta)/widthPx).coerceIn(.50f,.73f)},Orientation.Horizontal,onDragStopped={onChange(config.copy(mapFraction=localFraction))}),contentAlignment=Alignment.Center){Surface(Modifier.width(4.dp).height(40.dp),shape=RoundedCornerShape(4.dp),color=MaterialTheme.colorScheme.primary){}}
                             Box(Modifier.weight(if(config.mapFirst)1-mapWeight else mapWeight).fillMaxHeight()){if(config.mapFirst)infoPane()else mapPane()}
                         }
                     }else{
@@ -108,7 +108,7 @@ fun CockpitScreen(
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}
                         CompactJourney(native,Modifier.fillMaxWidth().height(46.dp))
-                        mediaTile(Modifier.fillMaxWidth().height(if(availableHeight>=650.dp)148.dp else 118.dp))
+                        mediaTile(Modifier.fillMaxWidth().height(cockpitMediaHeight(availableHeight.value).dp))
                     }
                 }
             }
@@ -173,7 +173,7 @@ fun CockpitScreen(
             val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)manoeuvreGlyph(p.nextInstruction) else if(!hasNative&&guidance!=null)manoeuvreGlyph(guidance.title) else ManoeuvreGlyph.UNKNOWN
             if(hint!=ManoeuvreGlyph.UNKNOWN)ManoeuvreIcon(hint)
             Column(Modifier.weight(1f)){
-                if(!compact)Text(if(hasNative)"LumaOS navigation" else guidance?.provider?.label?:"Navigation",style=MaterialTheme.typography.labelMedium)
+                if(!compact||(!hasNative&&guidance!=null))Text(if(hasNative)"LumaOS navigation" else guidance?.provider?.let{it.label+" · instructions only"}?:"Navigation",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                 val title=when{
                     native.busy->"Calculating route…"
                     p?.arrived==true->"Arrived"

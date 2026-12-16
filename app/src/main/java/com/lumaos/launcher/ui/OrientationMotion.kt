@@ -33,7 +33,8 @@ fun rememberOrientationProgress(budget:MotionBudget):State<Float>{
             progress.snapTo(1f)
         }else if(changed){
             // Rapid reverse rotations cancel the previous job and begin a fresh short settle.
-            progress.snapTo(0f)
+            // A second rotation during the settle retargets from the current value.
+            if(progress.value>=.999f)progress.snapTo(0f)
             progress.animateTo(1f,tween(duration,easing=CubicBezierEasing(0.22f,1f,0.36f,1f)))
         }else if(progress.value<1f){
             progress.animateTo(1f,tween(duration,easing=CubicBezierEasing(0.22f,1f,0.36f,1f)))

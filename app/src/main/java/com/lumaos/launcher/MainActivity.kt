@@ -153,7 +153,8 @@ class MainActivity:ComponentActivity(){
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
     val rotationProgress=rememberOrientationProgress(motionBudget)
     val pageState=rememberSaveableStateHolder()
-    CompositionLocalProvider(LocalMotionBudget provides motionBudget,LocalOrientationProgress provides rotationProgress){
+    val mapViewport=remember{MapViewportMemory()}
+    CompositionLocalProvider(LocalMotionBudget provides motionBudget,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
     SideEffect{

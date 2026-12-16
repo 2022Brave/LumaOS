@@ -21,6 +21,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -39,8 +46,10 @@ import kotlin.math.sin
 fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier){
     val baseScheme=MaterialTheme.colorScheme
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
-    val paletteColor = artColor?:baseScheme.primary
-    val scheme=baseScheme.copy(primary=paletteColor,onPrimary=Color.Black,primaryContainer=paletteColor.copy(alpha=1f).let{androidx.compose.ui.graphics.lerp(Color.Black,it,0.24f)},onPrimaryContainer=Color.White)
+    // Preserve the OEM identity; album artwork adds a controlled secondary influence.
+    val paletteColor = artColor?.let{lerp(baseScheme.primary,it,.32f)}?:baseScheme.primary
+    val ink=if(paletteColor.luminance()>.179f)Color.Black else Color.White
+    val scheme=remember(baseScheme,paletteColor,ink){baseScheme.copy(primary=paletteColor,onPrimary=ink,primaryContainer=lerp(baseScheme.surface,paletteColor,.22f),onPrimaryContainer=baseScheme.onSurface)}
     val motion=LocalMotionBudget.current
     MaterialTheme(colorScheme=scheme){
     var message by remember{mutableStateOf<String?>(null)}
@@ -55,6 +64,9 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
         BoxWithConstraints(Modifier.fillMaxSize()){
             val panelWidth = maxWidth
             val panelHeight = maxHeight
+            if(!immersive&&style!=MusicStyle.MINIMAL){
+                Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(lerp(background,paletteColor,.14f),background,lerp(background,paletteColor,.06f)))))
+            }
             if(immersive&&media.artwork!=null){
                 ArtworkTransition(media.artwork,Modifier.fillMaxSize().artworkRefraction(),null)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha=0.42f),Color.Black.copy(alpha=0.95f)))))
@@ -87,6 +99,16 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                             Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                         Box(Modifier.weight(.60f)){PlaybackButtons(media,style,false,compactButtons=true){ok->if(!ok)message="Control unavailable"}}
+                    }
+                }else if(compact&&panelHeight>=150.dp&&panelWidth>=340.dp&&showArt){
+                    Row(Modifier.fillMaxSize().padding(10.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                        AlbumArtwork(media,style,false,Modifier.size(minOf(panelHeight-20.dp,panelWidth*.33f,144.dp)))
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            MediaProgress(media,style,richMotion,showTimes=panelHeight>=180.dp){message="Seek unavailable"}
+                            PlaybackButtons(media,style,richMotion,compactButtons=true){ok->if(!ok)message="Control unavailable"}
+                        }
                     }
                 }else if(compact&&panelHeight<240.dp){
                     Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.Center){
@@ -163,7 +185,8 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("♪",style=MaterialTheme.typography.displayMedium,color=MaterialTheme.colorScheme.primary)}
     }
 }
-@Composable private fun MediaProgress(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,onError:()->Unit){
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun MediaProgress(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,showTimes:Boolean=true,onError:()->Unit){
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
     LaunchedEffect(media.playing,media.clock){now=SystemClock.elapsedRealtime();while(media.playing){delay(1000);now=SystemClock.elapsedRealtime()}}
     val clock=media.clock
@@ -171,37 +194,39 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val position=clock?.positionAt(now)
     var dragging by remember(media.packageName,media.title){mutableStateOf<Float?>(null)}
     val fraction=dragging?:if(duration>0&&position!=null)(position.toDouble()/duration).toFloat().coerceIn(0f,1f)else 0f
-    val animated by animateFloatAsState(fraction,animationSpec=motionSpec(),label="Media progress")
     if(duration>0&&position!=null){
-        if(style==MusicStyle.PULSE||style==MusicStyle.EXPRESSIVE){
-            val primary=MaterialTheme.colorScheme.primary
-            val muted=MaterialTheme.colorScheme.surfaceVariant
-            Canvas(Modifier.fillMaxWidth().height(24.dp).semantics{contentDescription="Decorative playback progress, not an audio waveform"}){
-                if(style==MusicStyle.PULSE){
-                    val count=36
-                    for(i in 0 until count){
-                        val x=(i+0.5f)*size.width/count
-                        val h=size.height*(0.24f+0.67f*kotlin.math.abs(sin(i*1.71f)))
-                        drawLine(if(i.toFloat()/count<=animated)primary else muted,androidx.compose.ui.geometry.Offset(x,(size.height-h)/2),androidx.compose.ui.geometry.Offset(x,(size.height+h)/2),strokeWidth=(size.width/count*0.52f).coerceAtLeast(1f),cap=androidx.compose.ui.graphics.StrokeCap.Round)
-                    }
-                }else{
-                    val path=androidx.compose.ui.graphics.Path()
-                    for(i in 0..80){
-                        val x=i*size.width/80
-                        val y=size.height/2+sin(i*0.52f)*size.height*0.23f
-                        if(i==0)path.moveTo(x,y)else path.lineTo(x,y)
-                    }
-                    drawPath(path,muted,style=Stroke(width=3.dp.toPx()))
-                    clipRect(right=size.width*animated){drawPath(path,primary,style=Stroke(width=3.dp.toPx()))}
-                }
-            }
-        }
         val interaction=remember{MutableInteractionSource()}
         val isDragged by interaction.collectIsDraggedAsState()
         val level=LocalMotionBudget.current.level
-        val stretch by animateFloatAsState(if(isDragged&&level>=2)1.14f else 1f,animationSpec=motionSpec(),label="Seek elasticity")
-        Slider(value=fraction,onValueChange={dragging=it},onValueChangeFinished={val target=dragging;dragging=null;if(target!=null&&!MediaBridge.seek((target*duration).toLong()))onError()},enabled=media.supports(PlaybackState.ACTION_SEEK_TO),interactionSource=interaction,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).graphicsLayer{scaleY=stretch})
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(time((fraction*duration).toLong()),style=MaterialTheme.typography.labelSmall);Text(time(duration),style=MaterialTheme.typography.labelSmall)}
+        val elastic by animateFloatAsState(if(isDragged&&level>=1)1f else 0f,animationSpec=motionSpec(),label="Seek elasticity")
+        val enabled=media.supports(PlaybackState.ACTION_SEEK_TO)
+        val primary=MaterialTheme.colorScheme.primary
+        val muted=MaterialTheme.colorScheme.onSurface.copy(alpha=.22f)
+        val wave=style==MusicStyle.PULSE||style==MusicStyle.EXPRESSIVE
+        Slider(value=fraction,onValueChange={dragging=it},onValueChangeFinished={
+            val target=dragging;dragging=null
+            if(target!=null&&!MediaBridge.seek((target*duration).toLong()))onError()
+        },enabled=enabled,interactionSource=interaction,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),
+            thumb={_->Box(Modifier.size(if(isDragged)18.dp else 14.dp).background(if(enabled)primary else muted,CircleShape))},
+            track={sliderState->
+                Canvas(Modifier.fillMaxWidth().height(20.dp)){
+                    val f=sliderState.value.coerceIn(0f,1f)
+                    val rtl=layoutDirection==LayoutDirection.Rtl
+                    val path=Path()
+                    fun x(t:Float)=if(rtl)size.width*(1f-t) else size.width*t
+                    val amplitude=if(wave)2.dp.toPx() else 0f
+                    for(i in 0..48){
+                        val t=i/48f
+                        val y=size.height/2+seekTrackOffset(t,f,elastic,amplitude,4.dp.toPx())
+                        if(i==0)path.moveTo(x(t),y)else path.lineTo(x(t),y)
+                    }
+                    drawPath(path,muted,style=Stroke(4.dp.toPx(),cap=StrokeCap.Round))
+                    clipRect(left=if(rtl)size.width*(1f-f) else 0f,right=if(rtl)size.width else size.width*f){
+                        drawPath(path,if(enabled)primary else primary.copy(alpha=.45f),style=Stroke(4.dp.toPx(),cap=StrokeCap.Round))
+                    }
+                }
+            })
+        if(showTimes)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(time((fraction*duration).toLong()),style=MaterialTheme.typography.labelSmall);Text(time(duration),style=MaterialTheme.typography.labelSmall)}
     }else Text("Playback position unavailable",style=MaterialTheme.typography.labelSmall)
 }
 private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",ms/60000,(ms/1000)%60)
@@ -210,9 +235,9 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
     val radius by animateDpAsState(if(media.playing)16.dp else 32.dp,animationSpec=motionSpec(),label="Play pause shape")
     val canToggle=if(media.playing)media.supports(PlaybackState.ACTION_PAUSE)||media.supports(PlaybackState.ACTION_PLAY_PAUSE) else media.supports(PlaybackState.ACTION_PLAY)||media.supports(PlaybackState.ACTION_PLAY_PAUSE)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-        FilledTonalButton(onClick={result(MediaBridge.previous())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){Text("⏮",style=MaterialTheme.typography.titleLarge)}
-        Button(onClick={result(MediaBridge.toggle())},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){Text(if(media.playing)"Ⅱ" else "▶",style=MaterialTheme.typography.headlineSmall)}
-        FilledTonalButton(onClick={result(MediaBridge.next())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){Text("⏭",style=MaterialTheme.typography.titleLarge)}
+        FilledTonalButton(onClick={result(MediaBridge.previous())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false)}
+        Button(onClick={result(MediaBridge.toggle())},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
+        FilledTonalButton(onClick={result(MediaBridge.next())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){PlaybackGlyph(1,false)}
     }
 }
 
@@ -224,5 +249,24 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
     if(c!=null&&c.duration>0&&position!=null){
         val fraction=(position.toDouble()/c.duration).toFloat().coerceIn(0f,1f)
         LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth().padding(vertical=5.dp).height(4.dp).clip(CircleShape))
+    }
+}
+
+/** Native vector symbols: no font-dependent emoji or external assets. */
+@Composable private fun PlaybackGlyph(direction:Int,playing:Boolean){
+    val color=LocalContentColor.current
+    Canvas(Modifier.size(24.dp)){
+        val w=size.width;val h=size.height
+        if(direction==0&&playing){
+            drawLine(color,Offset(w*.36f,h*.22f),Offset(w*.36f,h*.78f),w*.16f,cap=StrokeCap.Round)
+            drawLine(color,Offset(w*.64f,h*.22f),Offset(w*.64f,h*.78f),w*.16f,cap=StrokeCap.Round)
+        }else{
+            val backwards=direction<0
+            val tip=if(backwards).25f else .75f
+            val edge=if(backwards).72f else .28f
+            val p=Path().apply{moveTo(edge*w,h*.18f);lineTo(tip*w,h*.5f);lineTo(edge*w,h*.82f);close()}
+            drawPath(p,color)
+            if(direction!=0){val x=if(backwards).16f else .84f;drawLine(color,Offset(w*x,h*.20f),Offset(w*x,h*.80f),w*.10f,cap=StrokeCap.Round)}
+        }
     }
 }

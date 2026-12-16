@@ -9,6 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -34,12 +38,24 @@ import kotlin.math.roundToInt
         val height=maxHeight
         val width=maxWidth
         val short=compact||height<340.dp
-        val miniHeight=if(short)96.dp else 124.dp
+        val miniHeight=cockpitMediaHeight(height.value).dp
         val gap=if(short)4.dp else 8.dp
         when(family){
             VisualFamily.SIGNATURE->map(Modifier.fillMaxSize())
             VisualFamily.HORIZON->{
-                Box(Modifier.fillMaxSize()){
+                if(wide&&compactHorizonSplit(width.value,height.value)){
+                    Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        map(Modifier.weight(.57f).fillMaxHeight())
+                        Column(Modifier.weight(.43f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
+                            navigation()
+                            Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(gap)){
+                                SignatureSpeed(speed,warning,Modifier.weight(.4f).fillMaxHeight())
+                                CompactJourney(native,Modifier.weight(.6f).fillMaxHeight())
+                            }
+                            media(Modifier.fillMaxWidth().weight(1.15f))
+                        }
+                    }
+                }else Box(Modifier.fillMaxSize()){
                     map(Modifier.fillMaxSize())
                     Column(Modifier.align(Alignment.TopStart).width(if(wide)minOf(width*.56f,360.dp) else (width-64.dp).coerceAtLeast(100.dp)),verticalArrangement=Arrangement.spacedBy(gap)){
                         navigation()
@@ -165,13 +181,14 @@ import kotlin.math.roundToInt
 @Composable private fun SportDial(speed:Float?,warning:Boolean,orbital:Boolean,modifier:Modifier=Modifier){
     val colors=MaterialTheme.colorScheme
     val accent=if(warning)colors.error else colors.primary
-    val arc by animateFloatAsState((speed?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Instrument arc")
+    val reading=speed?.takeIf{it.isFinite()&&it>=0f}
+    val arc by animateFloatAsState((reading?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Instrument arc")
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
             val tileHeight=maxHeight
             val tileWidth=maxWidth
             Canvas(Modifier.fillMaxSize().padding(8.dp)){
-                val d=size.minDimension*.86f
+                val d=size.minDimension*.82f
                 val center=Offset(size.width/2,size.height/2)
                 val r=d/2
                 val top=Offset(center.x-r,center.y-r)
@@ -179,8 +196,20 @@ import kotlin.math.roundToInt
                 val start=if(orbital)112f else 140f
                 val sweep=if(orbital)316f else 260f
                 drawArc(colors.outlineVariant,start,sweep,false,top,bounds,style=Stroke(if(orbital)3.dp.toPx() else 8.dp.toPx(),cap=StrokeCap.Round))
-                if(speed!=null)drawArc(accent,start,sweep*arc,false,top,bounds,style=Stroke(if(orbital)5.dp.toPx() else 8.dp.toPx(),cap=StrokeCap.Round))
-                if(orbital)drawCircle(colors.outlineVariant.copy(alpha=.6f),radius=r*.76f,center=center,style=Stroke(1.dp.toPx()))
+                if(reading!=null&&arc>0f){
+                    val thickness=if(orbital)5.dp.toPx() else 8.dp.toPx()
+                    drawArc(accent.copy(alpha=.13f),start,sweep*arc,false,top,bounds,style=Stroke(thickness+5.dp.toPx(),cap=StrokeCap.Round))
+                    drawArc(brush=Brush.linearGradient(listOf(accent,lerp(accent,Color.White,.35f)),start=Offset(0f,size.height),end=Offset(size.width,0f)),startAngle=start,sweepAngle=sweep*arc,useCenter=false,topLeft=top,size=bounds,style=Stroke(thickness,cap=StrokeCap.Round))
+                }
+                if(orbital){
+                    drawCircle(colors.outlineVariant.copy(alpha=.65f),radius=r*.76f,center=center,style=Stroke(1.dp.toPx()))
+                    drawArc(accent.copy(alpha=.25f),start,sweep,false,Offset(center.x-r*.91f,center.y-r*.91f),Size(d*.91f,d*.91f),style=Stroke(1.dp.toPx()))
+                }
+                if(r>=45.dp.toPx()&&reading!=null){
+                    val angle=(start+sweep*arc)*Math.PI/180
+                    val dx=cos(angle).toFloat();val dy=sin(angle).toFloat()
+                    drawLine(accent,Offset(center.x+dx*r*.70f,center.y+dy*r*.70f),Offset(center.x+dx*r*.94f,center.y+dy*r*.94f),strokeWidth=2.5.dp.toPx(),cap=StrokeCap.Round)
+                }
                 for(i in 0..12){
                     val a=(start+sweep*i/12)*Math.PI/180
                     val inner=r*(if(i%3==0).77f else .84f)
@@ -192,7 +221,7 @@ import kotlin.math.roundToInt
                 }
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){
-                Text(speed?.roundToInt()?.toString()?:"—",style=if(minOf(tileHeight,tileWidth)>=130.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,color=if(warning)accent else colors.onSurface,maxLines=1)
+                Text(reading?.roundToInt()?.toString()?:"—",style=if(minOf(tileHeight,tileWidth)>=130.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold,color=if(warning)accent else colors.onSurface,maxLines=1)
                 Text("km/h",style=MaterialTheme.typography.labelSmall)
             }
         }
