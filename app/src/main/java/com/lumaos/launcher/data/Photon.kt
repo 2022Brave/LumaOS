@@ -9,12 +9,13 @@ import java.net.URL
 import java.net.URLEncoder
 
 class Photon {
-    suspend fun search(query:String,bias:Coordinates?,osmTag:String?=null):List<Destination> = withContext(Dispatchers.IO){
+    suspend fun search(query:String,bias:Coordinates?,osmTag:String?=null,country:String?=null):List<Destination> = withContext(Dispatchers.IO){
         require(query.trim().length>=3)
         val q=URLEncoder.encode(query.trim(),"UTF-8")
-        val loc=bias?.let{"&lat=${it.lat}&lon=${it.lon}"}?:""
+        val loc=bias?.let{"&lat=${it.lat}&lon=${it.lon}&zoom=9&location_bias_scale=0.35"}?:""
+        val region=country?.takeIf(::validSearchCountry)?.let{"&countrycode="+it.lowercase(java.util.Locale.ROOT)}?:""
         val filter=osmTag?.let{"&osm_tag="+URLEncoder.encode(it,"UTF-8")}?:""
-        val connection=URL("https://photon.komoot.io/api/?q=$q&limit=10$loc$filter").openConnection() as HttpURLConnection
+        val connection=URL("https://photon.komoot.io/api/?q=$q&limit=15$loc$filter$region").openConnection() as HttpURLConnection
         try {
             connection.connectTimeout=10000;connection.readTimeout=12000
             connection.setRequestProperty("User-Agent","LumaOS/2.0 (github.com/2022Brave/LumaOS)")
@@ -30,7 +31,7 @@ class Photon {
                     val address=listOf("housenumber","street","district","city","state","country").map{p.optString(it)}.filter{it.isNotBlank()&&it!=name}.distinct().joinToString(", ")
                     add(Destination(name,address,point))
                 }
-            }.distinctBy{it.point}
+            }.distinctBy{it.point}.let{if(osmTag==null)rankSearchResults(query,it,bias)else it}
         }finally{connection.disconnect()}
     }
 }

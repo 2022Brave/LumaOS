@@ -48,7 +48,7 @@ private fun createLens(width:Int,height:Int):RenderEffect?=runCatching{
     val level=LocalMotionBudget.current.level
     val view=LocalView.current
     var dimensions by remember{mutableStateOf(IntSize.Zero)}
-    val enabled=artworkRefractionAllowed(Build.VERSION.SDK_INT,level,dimensions.width,dimensions.height,view.isHardwareAccelerated)
+    val enabled=LocalExperimentalMapEffects.current&&artworkRefractionAllowed(Build.VERSION.SDK_INT,level,dimensions.width,dimensions.height,view.isHardwareAccelerated)
     val effect=remember(enabled,dimensions){
         if(enabled&&Build.VERSION.SDK_INT>=33)createLens(dimensions.width,dimensions.height) else null
     }

@@ -76,6 +76,7 @@ private fun pointJson(point:Coordinates?):String{
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
 val LocalImmersiveMap=compositionLocalOf{false}
 val LocalExperimentalMapEffects=compositionLocalOf{false}
+val LocalMapTextureSurface=compositionLocalOf{false}
 
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
@@ -94,7 +95,10 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
     val currentMotion by rememberUpdatedState(motion.level)
     val routeColor=MaterialTheme.colorScheme.primary.toArgb()
     val dark=LocalLumaDark.current
-    val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
+    val texture=LocalMapTextureSurface.current
+    // Choose once per native view. TextureView integrates with Compose overlays on capable phones;
+    // retain the less expensive SurfaceView on the Android 11 / 4GB head unit.
+    val view=remember(context){MapLibre.getInstance(context);MapView(context,org.maplibre.android.maps.MapLibreMapOptions().textureMode(texture)).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
     var follow by rememberSaveable{mutableStateOf(true)}
@@ -112,6 +116,7 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
     var viewportWidth by remember{mutableIntStateOf(0)}
     var displayBearing by remember{mutableStateOf<Double?>(null)}
     val meshPose=remember{mutableStateOf<MeshPose?>(null)}
+    val markerTracking=remember{MarkerTracking()}
     val hardware=LocalView.current.isHardwareAccelerated
     val experimental=LocalExperimentalMapEffects.current
     val liveMesh=experimental&&perspective&&Build.VERSION.SDK_INT>=33&&hardware&&motion.level>=2
@@ -120,7 +125,7 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
     var idleRevision by remember{mutableIntStateOf(0)}
     var mapGlass by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
     var capturePending by remember{mutableStateOf(false)}
-    val glassAllowed=experimental&&mapGlassCaptureAllowed(Build.VERSION.SDK_INT,motion.level,viewportWidth,viewportHeight,hardware,cameraMoving)
+    val glassAllowed=experimental&&route==null&&mapGlassCaptureAllowed(Build.VERSION.SDK_INT,motion.level,viewportWidth,viewportHeight,hardware,cameraMoving)
     val latestGlassAllowed by rememberUpdatedState(glassAllowed)
     val immersive=LocalImmersiveMap.current
     val line=remember(route){routeJson(route)}
@@ -169,6 +174,9 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
             if(!closed){
                 map=m
                 m.uiSettings.isCompassEnabled=true
+                // Keep the SDK attribution dialog, but separate its button from the copyright label.
+                m.uiSettings.setAttributionGravity(android.view.Gravity.BOTTOM or android.view.Gravity.RIGHT)
+                m.uiSettings.setLogoEnabled(false)
                 val lat=savedLat;val lon=savedLon
                 val restored=viewport.last?:if(lat!=null&&lon!=null&&savedZoom>=3.0)MapViewport(Coordinates(lat,lon),savedZoom,savedBearing,savedTilt) else viewport.initial(latestFix,latestRoute)
                 if(restored!=null){applyViewport(m,restored);firstCamera=false}
@@ -219,11 +227,12 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
     LaunchedEffect(ready,fix,liveMesh){
         if(ready){
-            map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point?.takeIf{vehicleMarkerHeading(fix)==null}))
+            val shown=markerTracking.update(fix)
+            map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(shown?.takeIf{vehicleMarkerHeading(fix)==null}))
             val measured=vehicleMarkerHeading(fix)
             displayBearing=measured?.let{next->displayBearing?.let{blendHeading(it,next,.70)}?:next}
             map?.let(::updateMeshPose)
-            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(if(liveMesh&&meshPose.value!=null)headingJson(null) else headingJson(fix,displayBearing))
+            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(if(liveMesh&&meshPose.value!=null)headingJson(null) else headingJson(fix?.let{f->shown?.let{f.copy(point=it)}},displayBearing))
         }
     }
     LaunchedEffect(ready,glassAllowed,idleRevision,viewportWidth,viewportHeight,immersive){
@@ -256,7 +265,7 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
         val effectiveZoom=if(zoom<8)15.5 else zoom
         val point=forwardCameraPoint(target,fix,headingUp,effectiveZoom,viewportHeight)
         val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.lat,point.lon)).zoom(effectiveZoom).bearing(target.bearing).tilt(preferredMapTilt(perspective)).build())
-        if(firstCamera||currentMotion==0){map?.moveCamera(update);firstCamera=false}
+        if(firstCamera||currentMotion==0||resized){map?.moveCamera(update);firstCamera=false}
         else map?.animateCamera(update,if(currentMotion==1)220 else 400)
     }
     fun togglePerspective(){
@@ -272,7 +281,7 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width})
         if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())
         AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)),
-            enter=fadeIn(tween(if(motion.level==0)0 else 180)),exit=fadeOut(tween(if(motion.level==0)0 else 180))){
+            enter=fadeIn(tween(0)),exit=fadeOut(tween(0))){
         Box(Modifier.clip(RoundedCornerShape(22.dp))){
         val backdrop=mapGlass
         if(backdrop!=null&&glassAllowed){
