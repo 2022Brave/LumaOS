@@ -190,9 +190,8 @@ class MainActivity:ComponentActivity(){
     val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,native.route==null&&!externalActive)
     // Never change layer topology simply because a GPS speed reading oscillates at rest.
     val uiMotion=when{
-        page=="Settings"||page=="Search"||page=="Saved"||page=="Control"||page=="Apps"->motionBudget.copy(level=0)
-        (page=="Cockpit"||page=="Map")&&!experimentalOptics->motionBudget.copy(level=minOf(1,motionBudget.level))
-        else->motionBudget
+        page=="Cockpit"||page=="Map"||page=="Settings"||page=="Search"||page=="Saved"||page=="Control"||page=="Apps"->motionBudget.copy(level=0)
+        else->motionBudget.copy(level=minOf(1,motionBudget.level))
     }
     // System owns the display mode; no automatic preferredDisplayModeId writes during use.
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
@@ -219,8 +218,8 @@ class MainActivity:ComponentActivity(){
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
-    var expandedMap by remember{mutableStateOf(false)}
-    LaunchedEffect(page,immersiveEligible){expandedMap=false}
+    // Reset synchronously only on actual page/eligibility changes, never on touch or GPS updates.
+    var expandedMap by remember(page,immersiveEligible){mutableStateOf(false)}
     var revealEpoch by remember{mutableIntStateOf(0)}
     val fullScreen=immersive&&immersiveEligible
     val overlayMap=immersiveEligible&&immersiveOverlayPage(page)&&expandedMap
@@ -255,7 +254,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&!device.powerSave&&device.thermal<2),LocalMapTextureSurface provides (device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
     LaunchedEffect(dark,barController){
@@ -265,7 +264,7 @@ class MainActivity:ComponentActivity(){
     LumaTheme(palette,dark){
         Scaffold(containerColor=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground,
             contentWindowInsets=WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),snackbarHost={SnackbarHost(snackbar)}){inset->
-            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).consumeWindowInsets(inset).padding(vertical=4.dp)){
+            BoxWithConstraints(Modifier.fillMaxSize().background(if(immersivePage(page))MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background).padding(inset).consumeWindowInsets(inset)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
@@ -281,7 +280,7 @@ class MainActivity:ComponentActivity(){
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
                     Box(modifier.then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
-                            "Cockpit"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            "Cockpit"->Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,dashboard=dashboard,dashboardInfo=dashboardInfo,
                                 canEdit=true,editEnabled=resizeCockpit,
@@ -300,19 +299,19 @@ class MainActivity:ComponentActivity(){
                             "Music"->Box(Modifier.fillMaxSize()){
                                 MusicPanel(media,cockpit.music,motionBudget.continuous,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
                             }
-                            "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(native.route!=null||native.busy||native.error!=null||guidance!=null){
                                     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){
                                         NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true)
-                                        if(native.route==null&&guidance!=null)Text("External route geometry unavailable",style=MaterialTheme.typography.labelSmall)
+                                        if(native.route==null&&guidance!=null)Text("External instructions only · route line unavailable",style=MaterialTheme.typography.labelSmall,maxLines=1)
                                     }
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()){
                                     LiveMap(valid,native.route,Modifier.fillMaxSize()){point->saving=Destination("Map pin","",point)}
-                                    if(overlayMap&&!fullScreen)FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=6.dp)){Text("Find destination")}
+                                    if(!fullScreen&&(overlayMap||native.route==null))FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=4.dp)){Text("Find destination")}
                                 }
                                 // Keep the journey row measured throughout map control reveals.
-                                if(!overlayMap||native.route!=null){
+                                if(native.route!=null){
                                     Box(Modifier.fillMaxWidth()){
                                     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                         if(native.route!=null)CompactJourney(native,Modifier.weight(1f).height(46.dp))
@@ -396,7 +395,7 @@ class MainActivity:ComponentActivity(){
                                     SettingsSection.PERFORMANCE->{
                                         item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
                                         item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Experimental map optics");Text("Live mesh and map readback. Off by default; unavailable on constrained devices.",style=MaterialTheme.typography.bodySmall)}
+                                            Column(Modifier.weight(1f)){Text("Experimental texture renderer");Text("Live mesh and map readback. Off by default; unavailable on constrained devices.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("experimental_map_optics",it).apply()},enabled=device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=33)
                                         }}
                                         item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
@@ -451,13 +450,13 @@ class MainActivity:ComponentActivity(){
                         AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd),
                             enter=slideInHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeIn(tween(duration)),
                             exit=slideOutHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeOut(tween(duration))){
-                            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage)}
+                            Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage)}
                         }
                     }else{
                         AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
+                            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }
                 }

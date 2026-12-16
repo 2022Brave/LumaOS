@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -18,10 +19,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 
+/** Joined panels use one continuous matte surface, without large clipped corners or shader layers. */
+val LocalJoinedCockpit=compositionLocalOf{false}
+
 /** Cached optical highlights. No framebuffer sampling or true refraction. */
 @Composable
 fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.() -> Unit){
     val c=MaterialTheme.colorScheme
+    if(LocalJoinedCockpit.current){
+        val shape=RoundedCornerShape(8.dp)
+        Box(modifier.background(c.surfaceContainer,shape).border(0.5.dp,c.outlineVariant,shape)){
+            CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
+        }
+        return
+    }
     val shape=RoundedCornerShape(22.dp)
     // Static finish must not change when GPS/thermal policy changes animation budget.
     val level=2

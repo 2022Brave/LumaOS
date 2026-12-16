@@ -1,6 +1,8 @@
 package com.lumaos.launcher.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -39,11 +41,14 @@ import kotlin.math.roundToInt
         val width=maxWidth
         val short=compact||height<340.dp
         val miniHeight=cockpitMediaHeight(height.value).dp
-        val gap=if(short)4.dp else 8.dp
-        val startSafe=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
-        val endSafe=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
-        val bothSafe=Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        val gap=2.dp
+        val panel=MaterialTheme.colorScheme.surfaceContainer
+        val startSafe=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+        val endSafe=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+        val bothSafe=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        val safeNavigation:@Composable (Modifier)->Unit={safe->Box(Modifier.fillMaxWidth().then(safe)){navigation()}}
         when(family){
+            VisualFamily.MONOLITH,VisualFamily.CONTINUUM,VisualFamily.MERIDIAN->JoinedCockpit(family,native,speed,warning,navigation,map,media,Modifier.fillMaxSize())
             VisualFamily.SIGNATURE->map(Modifier.fillMaxSize())
             VisualFamily.HORIZON->{
                 if(wide&&compactHorizonSplit(width.value,height.value)){
@@ -92,7 +97,7 @@ import kotlin.math.roundToInt
                     }
                 }else{
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
-                        navigation()
+                        safeNavigation(bothSafe)
                         Row(Modifier.fillMaxWidth().then(bothSafe).height(if(short)100.dp else 146.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SportDial(speed,warning,false,Modifier.weight(1f).fillMaxHeight())
                             JourneyMetrics(native,Modifier.weight(1f).fillMaxHeight())
@@ -110,7 +115,7 @@ import kotlin.math.roundToInt
                             media(Modifier.fillMaxWidth().weight(1f))
                         }
                         Column(Modifier.weight(.54f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
-                            navigation()
+                            safeNavigation(endSafe)
                             map(Modifier.fillMaxWidth().weight(1f))
                             CompactJourney(native,Modifier.fillMaxWidth().then(endSafe).height(44.dp))
                         }
@@ -118,7 +123,7 @@ import kotlin.math.roundToInt
                 }else{
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
                         SportDial(speed,warning,true,Modifier.fillMaxWidth().then(bothSafe).height(if(short)108.dp else minOf(height*.26f,186.dp)))
-                        navigation()
+                        safeNavigation(bothSafe)
                         map(Modifier.fillMaxWidth().weight(1f))
                         CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
                         media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
@@ -141,7 +146,7 @@ import kotlin.math.roundToInt
                             SignatureSpeed(speed,warning,Modifier.weight(.30f).fillMaxHeight())
                             CompactJourney(native,Modifier.weight(.70f).fillMaxHeight())
                         }
-                        navigation()
+                        safeNavigation(bothSafe)
                         media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
                     }
                     map(Modifier.fillMaxWidth().weight(1f))
@@ -151,7 +156,7 @@ import kotlin.math.roundToInt
                 if(wide){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                         Column(Modifier.weight(.58f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
-                            navigation()
+                            safeNavigation(startSafe)
                             map(Modifier.fillMaxWidth().weight(1f))
                         }
                         Column(Modifier.weight(.42f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
@@ -165,7 +170,7 @@ import kotlin.math.roundToInt
                     }
                 }else{
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
-                        navigation()
+                        safeNavigation(bothSafe)
                         map(Modifier.fillMaxWidth().weight(1f))
                         Row(Modifier.fillMaxWidth().then(bothSafe).height(76.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SignatureSpeed(speed,warning,Modifier.weight(.28f).fillMaxHeight())
