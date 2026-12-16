@@ -50,3 +50,17 @@ fun manoeuvreGlyph(instruction:String):ManoeuvreGlyph{
 
 /** Camera perspective only; independent from route guidance and GPS data. */
 fun preferredMapTilt(perspective:Boolean):Double=if(perspective)45.0 else 0.0
+
+/** In-memory viewport only. Never use this as a GPS fix or feed it into guidance. */
+data class MapViewport(val point:Coordinates,val zoom:Double,val bearing:Double=0.0,val tilt:Double=0.0)
+class MapViewportMemory{
+    var last:MapViewport?=null
+        private set
+    fun remember(point:Coordinates,zoom:Double,bearing:Double,tilt:Double){
+        // Ignore an uninitialized world camera; it must not erase a known street viewport.
+        if(zoom.isFinite()&&zoom>=3.0&&zoom<=24.0&&bearing.isFinite()&&tilt.isFinite())
+            last=MapViewport(point,zoom,bearing,tilt)
+    }
+    fun initial(fix:Fix?,route:DrivingRoute?):MapViewport?=
+        last?:fix?.let{MapViewport(it.point,15.5)}?:route?.points?.firstOrNull()?.let{MapViewport(it,13.0)}
+}
