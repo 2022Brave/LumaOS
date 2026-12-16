@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +75,7 @@ private fun pointJson(point:Coordinates?):String{
     if(point!=null)features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.lon).put(point.lat))))
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
+val LiveMapIdentity=SemanticsPropertyKey<Int>("LiveMapIdentity")
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
 val LocalImmersiveMap=compositionLocalOf{false}
 val LocalExperimentalMapEffects=compositionLocalOf{false}
@@ -313,7 +315,8 @@ val LocalMapTextureSurface=compositionLocalOf{false}
             if(motion.level==0)m.moveCamera(update)else m.animateCamera(update,220)
         }
     }
-    BoxWithConstraints(modifier.testTag("live-map")){
+    val identity=remember(view){System.identityHashCode(view)}
+    BoxWithConstraints(modifier.testTag("live-map").semantics{this[LiveMapIdentity]=identity}){
         val showZoom=maxHeight>=340.dp
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width},onReset=null,onRelease={retirement.release()})
         if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())

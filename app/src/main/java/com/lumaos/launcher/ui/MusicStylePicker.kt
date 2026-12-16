@@ -1,5 +1,7 @@
 package com.lumaos.launcher.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -8,6 +10,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -30,7 +33,9 @@ import com.lumaos.launcher.core.MusicStyle
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     group.forEach{style->
                         val chosen=selected==style
-                        Surface(Modifier.weight(1f).selectable(chosen,role=Role.RadioButton,onClick={onSelect(style)}),shape=RoundedCornerShape(14.dp),color=if(chosen)c.primaryContainer else c.surfaceVariant){
+                        // Animate selection color only; no remeasure or continuous preview loops.
+                        val tone by animateColorAsState(if(chosen)c.primaryContainer else c.surfaceVariant,tween(180),label="Music style selection")
+                        Surface(Modifier.weight(1f).selectable(chosen,role=Role.RadioButton,onClick={onSelect(style)}),shape=RoundedCornerShape(14.dp),color=tone){
                             Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
                                 Canvas(Modifier.fillMaxWidth().height(76.dp)){
                                     val w=size.width;val h=size.height

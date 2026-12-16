@@ -16,7 +16,8 @@ class OtaController private constructor(context:Context){
     private val mutableBusy=MutableStateFlow(false)
     val busy=mutableBusy.asStateFlow()
     suspend fun perform(showBusy:Boolean=true,action:suspend OtaUpdater.()->OtaState){
-        if(!gate.tryLock())return
+        // Manual commands wait for a brief progress poll; polls never queue behind verification.
+        if(showBusy)gate.lock() else if(!gate.tryLock())return
         if(showBusy)mutableBusy.value=true
         try{mutableState.value=updater.action()}
         catch(e:CancellationException){throw e}
