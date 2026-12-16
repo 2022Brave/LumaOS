@@ -34,6 +34,18 @@ class AppearanceRegressionTest{
             compose.onNodeWithTag("palette-1").assertIsSelected()
         }
     }
+    @Test fun dashboardControlsDoNotRequireGps(){
+        val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
+        prefs.edit().putBoolean("startup_animation",false).putBoolean("auto_immersive",false).commit()
+        ActivityScenario.launch(MainActivity::class.java).use{
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("Cockpit",substring=false).performClick()
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("dashboard-weather"))
+            compose.onNodeWithTag("dashboard-weather").assertIsEnabled()
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("dashboard-speed-correction"))
+            compose.onNodeWithTag("dashboard-speed-correction").assertIsEnabled()
+        }
+    }
     @Test fun landscapeMusicPageHasPanel(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).commit()

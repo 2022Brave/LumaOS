@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -75,10 +76,10 @@ data class DashboardInfo(val clock:String="",val date:String="",val weather:Stri
     var warningDraft by remember(settings.warningKmh){mutableFloatStateOf(settings.warningKmh.toFloat())}
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("Dashboard",style=MaterialTheme.typography.titleLarge)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Online weather");Switch(settings.weather,{onChange(settings.copy(weather=it))},enabled=enabled)}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Online weather");Switch(settings.weather,{onChange(settings.copy(weather=it))},modifier=Modifier.testTag("dashboard-weather"),enabled=enabled)}
         Text("Optional: sends rounded location to Open-Meteo.com every 15 minutes while visible. Non-commercial free service. Weather is a model estimate, not vehicle sensor data.",style=MaterialTheme.typography.bodySmall)
         Text("Display speed correction: ${speedDraft.roundToInt()}%")
-        Slider(speedDraft,{speedDraft=it},onValueChangeFinished={onChange(settings.copy(speedCorrection=speedDraft.roundToInt()))},valueRange=-10f..10f,steps=19,enabled=enabled)
+        Slider(speedDraft,{speedDraft=it},modifier=Modifier.testTag("dashboard-speed-correction"),onValueChangeFinished={onChange(settings.copy(speedCorrection=speedDraft.roundToInt()))},valueRange=-10f..10f,steps=19,enabled=enabled)
         Text("Display calibration only; actual GPS speed is used for navigation and warnings.",style=MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Overspeed warning");Switch(settings.warning,{onChange(settings.copy(warning=it))},enabled=enabled)}
         Text("Personal warning threshold: ${warningDraft.roundToInt()} km/h")

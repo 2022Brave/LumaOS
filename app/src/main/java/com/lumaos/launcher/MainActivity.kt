@@ -258,7 +258,15 @@ class MainActivity:ComponentActivity(){
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
                     // Let map content use the cutout-side canvas; keep interactive settings and music inside safe bounds.
-                    val edgeSafe=if(page=="Map")Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    val geometry=cockpitGeometry(maxWidth.value,maxHeight.value)
+                    val mapEdge=if(page=="Map")MapCanvasEdge.BOTH else if(page=="Cockpit")cockpitMapCanvasEdge(cockpit.layout,cockpit.family,geometry,cockpit.mapFirst) else MapCanvasEdge.NONE
+                    val safeSides=when(mapEdge){
+                        MapCanvasEdge.BOTH->null
+                        MapCanvasEdge.START->WindowInsetsSides.End
+                        MapCanvasEdge.END->WindowInsetsSides.Start
+                        MapCanvasEdge.NONE->WindowInsetsSides.Horizontal
+                    }
+                    val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
                     Box(modifier.then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
                             "Cockpit"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -282,12 +290,14 @@ class MainActivity:ComponentActivity(){
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 if(native.route!=null||native.busy||native.error!=null||guidance!=null){
-                                    NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true)
-                                    if(native.route==null&&guidance!=null)Text("External route geometry unavailable",style=MaterialTheme.typography.labelSmall)
+                                    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){
+                                        NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true)
+                                        if(native.route==null&&guidance!=null)Text("External route geometry unavailable",style=MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                                 LiveMap(valid,native.route,Modifier.weight(1f).fillMaxWidth()){point->saving=Destination("Map pin","",point)}
                                 AnimatedVisibility(visible=!fullScreen||native.route!=null){
-                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                         if(native.route!=null)CompactJourney(native,Modifier.weight(1f).height(46.dp))
                                         if(!fullScreen)Button(onClick={page="Search"}){Text("Find destination")}
                                     }
@@ -399,7 +409,8 @@ class MainActivity:ComponentActivity(){
                     animationSpec=if(duration==0)snap()else tween(duration,easing=easing),label="Immersive dock space")
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 Box(Modifier.fillMaxSize().testTag(if(fullScreen)"immersive-active" else "immersive-controls")){
-                    content(Modifier.fillMaxSize().padding(
+                    val dockCutout=if(side&&!fullScreen)Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(if(cockpit.dock==DockSide.LEFT)WindowInsetsSides.Start else WindowInsetsSides.End)) else Modifier
+                    content(Modifier.fillMaxSize().then(dockCutout).padding(
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve else 0.dp,
                         end=if(side&&cockpit.dock==DockSide.RIGHT)dockReserve else 0.dp,
                         bottom=if(side)0.dp else dockReserve

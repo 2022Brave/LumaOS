@@ -68,7 +68,7 @@ fun CockpitScreen(
                 }
             }
             when(config.layout){
-                CockpitLayout.MAP->{nav();Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}}
+                CockpitLayout.MAP->{Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){nav()};Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}}
                 CockpitLayout.MUSIC->{nav();Box(Modifier.weight(1f).fillMaxWidth()){retainedMedia(Modifier.fillMaxSize(),false)}}
                 CockpitLayout.INSTRUMENTS->{nav();InstrumentPanel(fix,native,Modifier.weight(1f).fillMaxWidth(),dashboard,dashboardInfo.overspeed)}
                 CockpitLayout.SPLIT->{
