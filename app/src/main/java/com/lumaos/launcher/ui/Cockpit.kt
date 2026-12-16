@@ -90,11 +90,11 @@ fun CockpitScreen(
                             val infoPane: @Composable () -> Unit = {
                                 Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
                                     nav()
-                                    Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                                        speedTile(Modifier.weight(.40f).fillMaxHeight())
-                                        CompactJourney(native,Modifier.weight(.60f).fillMaxHeight())
+                                    Row(Modifier.fillMaxWidth().weight(.85f),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                                        speedTile(Modifier.weight(.48f).fillMaxHeight())
+                                        CompactJourney(native,Modifier.weight(.52f).fillMaxHeight())
                                     }
-                                    mediaTile(Modifier.fillMaxWidth().weight(1.25f))
+                                    mediaTile(Modifier.fillMaxWidth().weight(1.35f))
                                 }
                             }
                             Box(Modifier.weight(if(config.mapFirst)mapWeight else 1-mapWeight).fillMaxHeight()){if(config.mapFirst)mapPane()else infoPane()}
@@ -134,6 +134,18 @@ fun CockpitScreen(
                     val cap=androidx.compose.ui.graphics.StrokeCap.Round
                     val highlight=androidx.compose.ui.graphics.lerp(accent,androidx.compose.ui.graphics.Color.White,.40f)
                     drawArc(track,145f,250f,false,top,bounds,style=Stroke(width,cap=cap))
+                    val center=androidx.compose.ui.geometry.Offset(size.width/2,size.height/2)
+                    val radius=d/2
+                    for(i in 0..18){
+                        val angle=(145.0+250.0*i/18)*Math.PI/180
+                        val dx=kotlin.math.cos(angle).toFloat();val dy=kotlin.math.sin(angle).toFloat()
+                        val inner=radius*(if(i%3==0).71f else .80f)
+                        val outer=radius*.88f
+                        drawLine(track.copy(alpha=if(i%3==0)1f else .65f),
+                            androidx.compose.ui.geometry.Offset(center.x+dx*inner,center.y+dy*inner),
+                            androidx.compose.ui.geometry.Offset(center.x+dx*outer,center.y+dy*outer),
+                            strokeWidth=if(i%3==0)2.dp.toPx()else 1.dp.toPx(),cap=cap)
+                    }
                     if(reading!=null&&arc>0f){
                         drawArc(accent.copy(alpha=.14f),145f,250f*arc,false,top,bounds,style=Stroke(width+5.dp.toPx(),cap=cap))
                         drawArc(brush=androidx.compose.ui.graphics.Brush.linearGradient(listOf(accent,highlight),start=androidx.compose.ui.geometry.Offset(0f,size.height),end=androidx.compose.ui.geometry.Offset(size.width,0f)),startAngle=145f,sweepAngle=250f*arc,useCenter=false,topLeft=top,size=bounds,style=Stroke(width,cap=cap))
@@ -154,11 +166,26 @@ fun CockpitScreen(
     val dist=if(valid)p?.remainingM else null
     val arrival=seconds?.let{java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(System.currentTimeMillis()+(it*1000).toLong()))}
     SignatureSurface(modifier){
-        Row(Modifier.fillMaxSize().padding(horizontal=6.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-            listOf("Remain" to (seconds?.let{"${(it/60).roundToInt()}m"}?:"—"),"Distance" to (dist?.let(::distanceLabel)?:"—"),"Arrival" to (arrival?:"—")).forEach{(label,value)->
-                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
-                    Text(value,style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    Text(label,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=6.dp,vertical=3.dp)){
+            val metrics=listOf("Remain" to (seconds?.let{"${(it/60).roundToInt()}m"}?:"—"),"Distance" to (dist?.let(::distanceLabel)?:"—"),"Arrival" to (arrival?:"—"))
+            if(maxWidth<220.dp&&maxHeight>=82.dp){
+                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.SpaceEvenly){
+                    metrics.forEach{(label,value)->
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            Text(label,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(value,style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }else{
+                val valueStyle=if(maxHeight>=72.dp&&maxWidth>=240.dp)MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge
+                Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                    metrics.forEach{(label,value)->
+                        Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
+                            Text(value,style=valueStyle,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }

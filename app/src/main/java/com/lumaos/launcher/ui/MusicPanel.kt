@@ -117,18 +117,19 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                         }
                         Box(Modifier.weight(.60f)){PlaybackButtons(media,style,false,compactButtons=true){ok->if(!ok)message="Control unavailable"}}
                     }
-                }else if(compact&&panelHeight>=150.dp&&panelWidth>=340.dp&&showArt){
+                }else if(compact&&panelHeight>=150.dp&&panelWidth>=280.dp&&panelWidth>panelHeight*1.05f&&showArt){
                     Row(Modifier.fillMaxSize().padding(10.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                        AlbumArtwork(media,style,false,Modifier.size(minOf(panelHeight-20.dp,panelWidth*.33f,144.dp)))
+                        AlbumArtwork(media,style,false,Modifier.size(minOf(panelHeight-20.dp,panelWidth*.34f,176.dp)))
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                             Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            MediaProgress(media,style,richMotion,showTimes=panelHeight>=180.dp){message="Seek unavailable"}
+                            if(panelHeight>=174.dp)MediaProgress(media,style,richMotion,showTimes=panelHeight>=210.dp){message="Seek unavailable"}
+                            else CompactMediaProgress(media)
                             PlaybackButtons(media,style,richMotion,compactButtons=true){ok->if(!ok)message="Control unavailable"}
                         }
                     }
                 }else if(compact&&panelHeight<240.dp){
-                    Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.Center){
+                    Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=if(panelHeight>=180.dp)Arrangement.SpaceEvenly else Arrangement.Center){
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             if(showArt&&panelHeight>=124.dp&&panelWidth>=150.dp)AlbumArtwork(media,style,false,Modifier.size(if(panelHeight>=145.dp)64.dp else 40.dp))
                             Column(Modifier.weight(1f)){

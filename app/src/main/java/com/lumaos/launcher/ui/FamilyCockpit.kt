@@ -48,11 +48,11 @@ import kotlin.math.roundToInt
                         map(Modifier.weight(.57f).fillMaxHeight())
                         Column(Modifier.weight(.43f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
                             navigation()
-                            Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(gap)){
-                                SignatureSpeed(speed,warning,Modifier.weight(.4f).fillMaxHeight())
-                                CompactJourney(native,Modifier.weight(.6f).fillMaxHeight())
+                            Row(Modifier.fillMaxWidth().weight(.85f),horizontalArrangement=Arrangement.spacedBy(gap)){
+                                SignatureSpeed(speed,warning,Modifier.weight(.48f).fillMaxHeight())
+                                CompactJourney(native,Modifier.weight(.52f).fillMaxHeight())
                             }
-                            media(Modifier.fillMaxWidth().weight(1.15f))
+                            media(Modifier.fillMaxWidth().weight(1.35f))
                         }
                     }
                 }else Box(Modifier.fillMaxSize()){
@@ -152,7 +152,7 @@ import kotlin.math.roundToInt
                             map(Modifier.fillMaxWidth().weight(1f))
                         }
                         Column(Modifier.weight(.42f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
-                            Row(Modifier.fillMaxWidth().weight(.75f),horizontalArrangement=Arrangement.spacedBy(gap)){
+                            Row(Modifier.fillMaxWidth().height(if(short)76.dp else minOf(height*.24f,128.dp)),horizontalArrangement=Arrangement.spacedBy(gap)){
                                 SignatureSpeed(speed,warning,Modifier.weight(.36f).fillMaxHeight())
                                 CompactJourney(native,Modifier.weight(.64f).fillMaxHeight())
                             }

@@ -1,5 +1,10 @@
 package com.lumaos.launcher.ui
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,9 +51,9 @@ private fun routeJson(route:DrivingRoute?):String{
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
-private fun headingJson(fix:Fix?):String{
+private fun headingJson(fix:Fix?,displayBearing:Double?=vehicleMarkerHeading(fix)):String{
     val features=JSONArray()
-    val bearing=vehicleMarkerHeading(fix)
+    val bearing=displayBearing?.takeIf{vehicleMarkerHeading(fix)!=null}
     if(fix!=null&&bearing!=null){
         features.put(JSONObject().put("type","Feature").put("properties",JSONObject().put("bearing",bearing)).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(fix.point.lon).put(fix.point.lat))))
     }
@@ -60,6 +65,7 @@ private fun pointJson(point:Coordinates?):String{
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
+val LocalImmersiveMap=staticCompositionLocalOf{false}
 
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
@@ -82,7 +88,7 @@ val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
     var follow by rememberSaveable{mutableStateOf(true)}
-    var headingUp by rememberSaveable{mutableStateOf(false)}
+    var headingUp by rememberSaveable{mutableStateOf(true)}
     var perspective by rememberSaveable{mutableStateOf(false)}
     var savedZoom by rememberSaveable{mutableStateOf(15.5)}
     var savedLat by rememberSaveable{mutableStateOf<Double?>(null)}
@@ -92,6 +98,9 @@ val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
     var closed by remember{mutableStateOf(false)}
     val cameraTracking=remember{MapTracking()}
     var firstCamera by remember{mutableStateOf(true)}
+    var viewportHeight by remember{mutableIntStateOf(0)}
+    var displayBearing by remember{mutableStateOf<Double?>(null)}
+    val immersive=LocalImmersiveMap.current
     val line=remember(route){routeJson(route)}
     val density=context.resources.displayMetrics.density
     val richMarker=perspective
@@ -146,6 +155,12 @@ val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
         val builder=if(localPath==null)Style.Builder().fromUri(onlineMapStyle(dark)) else Style.Builder().fromJson(localStyle(localPath,dark))
         m.setStyle(builder){style->
             if(!closed&&generation==styleGeneration){
+                        if(dark&&localPath==null){
+                            // Retain provider geometry, labels and all non-road layers.
+                            style.layers.filterIsInstance<LineLayer>().forEach{layer->
+                                readableRoadColor(layer.id)?.let{color->layer.setProperties(lineColor(color))}
+                            }
+                        }
                         style.addSource(GeoJsonSource("luma-route",routeJson(null)))
                         style.addLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(if(dark)"#071014" else "#FFFFFF"),lineWidth(11f),lineCap("round"),lineJoin("round")))
                         style.addLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(routeColor),lineOpacity(.28f),lineWidth(9f),lineCap("round"),lineJoin("round")))
@@ -166,15 +181,19 @@ val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
     LaunchedEffect(ready,fix){
         if(ready){
             map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point?.takeIf{vehicleMarkerHeading(fix)==null}))
-            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(headingJson(fix))
+            val measured=vehicleMarkerHeading(fix)
+            displayBearing=measured?.let{next->displayBearing?.let{blendHeading(it,next,.70)}?:next}
+            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(headingJson(fix,displayBearing))
         }
     }
     LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
-    LaunchedEffect(ready,fix,follow,headingUp,perspective){
+    LaunchedEffect(ready,fix,follow,headingUp,perspective,viewportHeight){
         if(!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
         val target=cameraTracking.update(fix,headingUp)?:return@LaunchedEffect
         val zoom=map?.cameraPosition?.zoom?:savedZoom
-        val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(target.point.lat,target.point.lon)).zoom(if(zoom<8)15.5 else zoom).bearing(target.bearing).tilt(preferredMapTilt(perspective)).build())
+        val effectiveZoom=if(zoom<8)15.5 else zoom
+        val point=forwardCameraPoint(target,fix,headingUp,effectiveZoom,viewportHeight)
+        val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.lat,point.lon)).zoom(effectiveZoom).bearing(target.bearing).tilt(preferredMapTilt(perspective)).build())
         if(firstCamera||currentMotion==0){map?.moveCamera(update);firstCamera=false}
         else map?.animateCamera(update,if(currentMotion==1)220 else 400)
     }
@@ -187,9 +206,11 @@ val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
         }
     }
     BoxWithConstraints(modifier){
-        val showZoom=maxHeight>=300.dp
-        AndroidView(factory={view},modifier=Modifier.fillMaxSize())
-        Column(Modifier.align(Alignment.TopEnd).padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        val showZoom=maxHeight>=340.dp
+        AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height})
+        AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd),
+            enter=fadeIn(tween(if(motion.level==0)0 else 180)),exit=fadeOut(tween(if(motion.level==0)0 else 180))){
+        Column(Modifier.padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             FilledTonalIconButton(onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
             FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
             FilledTonalIconButton(onClick={togglePerspective()},modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
@@ -197,6 +218,7 @@ val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
                 FilledTonalIconButton(onClick={map?.moveCamera(CameraUpdateFactory.zoomIn())},enabled=ready,modifier=Modifier.size(48.dp)){Text("+",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom in"})}
                 FilledTonalIconButton(onClick={map?.moveCamera(CameraUpdateFactory.zoomOut())},enabled=ready,modifier=Modifier.size(48.dp)){Text("−",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom out"})}
             }
+        }
         }
         Surface(Modifier.align(Alignment.BottomStart).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
