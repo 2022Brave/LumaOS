@@ -17,6 +17,17 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
+import android.view.MotionEvent
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +58,18 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 class MainActivity:ComponentActivity(){
+    var touchEpoch by mutableLongStateOf(0L)
+        private set
+    var touchInProgress by mutableStateOf(false)
+        private set
+    override fun dispatchTouchEvent(event:MotionEvent):Boolean{
+        // Observe without consuming: MapLibre AndroidView, sliders and Compose receive their original gestures.
+        when(event.actionMasked){
+            MotionEvent.ACTION_DOWN->{touchInProgress=true;touchEpoch++}
+            MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{touchInProgress=false;touchEpoch++}
+        }
+        return super.dispatchTouchEvent(event)
+    }
     private val vm:LumaViewModel by lazy { NavigationOwner.model(application) }
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){vm.gps.stop();vm.gps.start()}
     override fun onCreate(savedInstanceState:Bundle?){
@@ -66,7 +89,7 @@ class MainActivity:ComponentActivity(){
     }
 }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun LumaApp(activity:android.app.Activity,vm:LumaViewModel,performance:DevicePerformance,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
+@Composable private fun LumaApp(activity:MainActivity,vm:LumaViewModel,performance:DevicePerformance,allowLocation:()->Unit,allowNotifications:()->Unit,chooseHome:()->Unit){
     val context=LocalContext.current
     val prefs=remember{context.getSharedPreferences("luma_ui",0)}
     var themeMode by remember{mutableStateOf(ThemeMode.entries.firstOrNull{it.name==prefs.getString("theme_mode",null)}?:ThemeMode.DARK)}
@@ -83,6 +106,22 @@ class MainActivity:ComponentActivity(){
     var performanceMode by remember{mutableStateOf(PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:PerformanceMode.ADAPTIVE)}
     var device by remember{mutableStateOf(performance.snapshot())}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
+    var autoDownload by remember{mutableStateOf(prefs.getBoolean("auto_update_download",true))}
+    var autoImmersive by remember{mutableStateOf(prefs.getBoolean("auto_immersive",true))}
+    val ota=remember{OtaController.get(context)}
+    LaunchedEffect(lifecycle,autoDownload){
+        var attempted=false
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            if(!attempted){
+                attempted=true
+                if(autoDownload&&!BuildConfig.DEBUG)ota.checkAndDownload() else ota.perform{poll()}
+            }
+            while(true){
+                if(ota.state.value.phase=="downloading")ota.perform{poll()}
+                delay(1500)
+            }
+        }
+    }
     LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){automotive.start();try{while(true){automotive.refresh();delay(10000)}}finally{automotive.stop()}}}
     LaunchedEffect(lifecycle){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
@@ -123,7 +162,7 @@ class MainActivity:ComponentActivity(){
     val search by vm.search.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
-    LaunchedEffect(Unit){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}
+    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}}
     val valid=fix?.takeIf{it.usable(now)}
     // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
     val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
@@ -135,8 +174,10 @@ class MainActivity:ComponentActivity(){
     val canStyle=true
     val dashboardInfo=rememberDashboardInfo(dashboard,fix,native.route!=null||native.busy,externalActive)
     val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,canEdit)
-    LaunchedEffect(motionBudget,lifecycle){
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){performance.apply(motionBudget);kotlinx.coroutines.awaitCancellation()}
+    // Motion-only budget changes must not rewrite display attributes.
+    val latestBudget by rememberUpdatedState(motionBudget)
+    LaunchedEffect(motionBudget.refreshHz,lifecycle){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){performance.apply(latestBudget);kotlinx.coroutines.awaitCancellation()}
     }
     LaunchedEffect(canEdit){if(!canEdit){confirmParked=false;resizeCockpit=false}}
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
@@ -154,6 +195,40 @@ class MainActivity:ComponentActivity(){
     val rotationProgress=rememberOrientationProgress(motionBudget)
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
+    val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
+    val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!confirmParked&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
+    var immersive by remember{mutableStateOf(false)}
+    var revealEpoch by remember{mutableIntStateOf(0)}
+    val fullScreen=immersive&&immersiveEligible
+    LaunchedEffect(page,immersiveEligible,activity.touchEpoch,activity.touchInProgress,revealEpoch,lifecycle){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            if(!immersiveEligible){immersive=false;return@repeatOnLifecycle}
+            // Do not resize the live map under an in-progress pan or seek gesture.
+            if(activity.touchInProgress)return@repeatOnLifecycle
+            immersive=false
+            try{
+                delay(IMMERSIVE_IDLE_MS)
+                immersive=true
+                kotlinx.coroutines.awaitCancellation()
+            }finally{
+                // The next resumed gesture/page effect owns the visible state.
+            }
+        }
+    }
+    DisposableEffect(lifecycle){
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
+            if(event==Lifecycle.Event.ON_PAUSE){immersive=false;revealEpoch++}
+        }
+        lifecycle.addObserver(observer)
+        onDispose{lifecycle.removeObserver(observer)}
+    }
+    androidx.activity.compose.BackHandler(fullScreen){immersive=false;revealEpoch++}
+    val barController=remember(activity){androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)}
+    LaunchedEffect(fullScreen){
+        barController.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if(fullScreen)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
+    }
+    DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
     CompositionLocalProvider(LocalMotionBudget provides motionBudget,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
@@ -185,12 +260,8 @@ class MainActivity:ComponentActivity(){
                             }
                             "Apps"->AppDrawer(launcherCatalog,canEdit)
                             "Control"->ControlCentre(activity,valid,canEdit,automotiveStatus,launcherCatalog)
-                            "Music"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                if(!wide)NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit)
-                                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
-                                    MusicPanel(media,cockpit.music,motionBudget.continuous,maxHeight<240.dp,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"))
-                                }
-                                TextButton(onClick={requestVisualSetup(SettingsSection.MUSIC)}){Text("Change music style")}
+                            "Music"->Box(Modifier.fillMaxSize()){
+                                MusicPanel(media,cockpit.music,motionBudget.continuous,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 if(native.route!=null||native.busy||native.error!=null||guidance!=null){
@@ -198,9 +269,11 @@ class MainActivity:ComponentActivity(){
                                     if(native.route==null&&guidance!=null)Text("External route geometry unavailable",style=MaterialTheme.typography.labelSmall)
                                 }
                                 LiveMap(valid,native.route,Modifier.weight(1f).fillMaxWidth()){point->saving=Destination("Map pin","",point)}
-                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    if(native.route!=null)CompactJourney(native,Modifier.weight(1f).height(46.dp))
-                                    Button(onClick={page="Search"}){Text("Find destination")}
+                                AnimatedVisibility(visible=!fullScreen||native.route!=null){
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                        if(native.route!=null)CompactJourney(native,Modifier.weight(1f).height(46.dp))
+                                        if(!fullScreen)Button(onClick={page="Search"}){Text("Find destination")}
+                                    }
                                 }
                             }
                             "Search"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -243,6 +316,10 @@ class MainActivity:ComponentActivity(){
                                         items(palettes,key={it.name}){p->SignatureSurface(Modifier.fillMaxWidth().testTag("palette-${palettes.indexOf(p)}").selectable(selected=palette==palettes.indexOf(p),enabled=canStyle,role=Role.RadioButton,onClick={palette=palettes.indexOf(p);prefs.edit().putInt("palette",palette).apply()})){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){Text(p.name,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);listOf(p.background,p.surface,p.container,p.accent,p.text).forEach{color->Surface(color=androidx.compose.ui.graphics.Color(color),shape=MaterialTheme.shapes.small,modifier=Modifier.size(18.dp)){} };if(palette==palettes.indexOf(p))Text("✓",color=MaterialTheme.colorScheme.primary)}}}
                                     }
                                     SettingsSection.COCKPIT->{
+                                        item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                            Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Hide the dock and system bars after 5 seconds on Cockpit, Map and Music. Touch or press Back to restore.",style=MaterialTheme.typography.bodySmall)}
+                                            Switch(autoImmersive,{autoImmersive=it;prefs.edit().putBoolean("auto_immersive",it).apply()})
+                                        }}
                                         item{VisualFamilyPicker(cockpit.family,canStyle,{requestVisualSetup(SettingsSection.COCKPIT)}){family->if(canStyle)saveCockpit(cockpit.copy(family=family,layout=CockpitLayout.SPLIT))}}
                                         item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}
                                         item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
@@ -275,7 +352,11 @@ class MainActivity:ComponentActivity(){
                                         item{OutlinedButton(onClick={context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}){Text("Switch to another launcher")}}
                                     }
                                     SettingsSection.UPDATE->{
-                                        item{UpdatePanel(installBlock=updateInstallBlock(native.route!=null||native.busy||externalActive,valid?.speedKmh),onStopNative=if(native.route!=null||native.busy)vm::stopNative else null)}
+                                        item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                            Column(Modifier.weight(1f)){Text("Automatically download updates",style=MaterialTheme.typography.titleMedium);Text("Check on launch and download using Wi-Fi or mobile data, including while the display is off.",style=MaterialTheme.typography.bodySmall)}
+                                            Switch(autoDownload,{autoDownload=it;prefs.edit().putBoolean("auto_update_download",it).apply()})
+                                        }}
+                                        item{UpdatePanel(controller=ota,installBlock=updateInstallBlock(native.route!=null||native.busy||externalActive,valid?.speedKmh),onStopNative=if(native.route!=null||native.busy)vm::stopNative else null)}
                                     }
                                     SettingsSection.ADVANCED->{
                                         item{BenchmarkPanel(activity,canEdit)}
@@ -290,15 +371,31 @@ class MainActivity:ComponentActivity(){
                 // One stable page slot; dock changes do not move AndroidView or stale theme providers.
                 val side=wide&&cockpit.dock!=DockSide.BOTTOM
                 val dockHeight=if(maxWidth>=330.dp)64.dp else 56.dp
-                val selectPage:(String)->Unit={p->if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
-                Box(Modifier.fillMaxSize()){
+                val duration=if(motionBudget.level==0)0 else 260
+                val easing=CubicBezierEasing(.22f,1f,.36f,1f)
+                val dockReserve by animateDpAsState(if(fullScreen)0.dp else if(side)74.dp else dockHeight+6.dp,
+                    animationSpec=if(duration==0)snap()else tween(duration,easing=easing),label="Immersive dock space")
+                val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
+                Box(Modifier.fillMaxSize().testTag(if(fullScreen)"immersive-active" else "immersive-controls")){
                     content(Modifier.fillMaxSize().padding(
-                        start=if(side&&cockpit.dock==DockSide.LEFT)74.dp else 0.dp,
-                        end=if(side&&cockpit.dock==DockSide.RIGHT)74.dp else 0.dp,
-                        bottom=if(side)0.dp else dockHeight+6.dp
+                        start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve else 0.dp,
+                        end=if(side&&cockpit.dock==DockSide.RIGHT)dockReserve else 0.dp,
+                        bottom=if(side)0.dp else dockReserve
                     ))
-                    if(side)PremiumDock(pages,page,true,selectPage,Modifier.align(if(cockpit.dock==DockSide.LEFT)Alignment.CenterStart else Alignment.CenterEnd))
-                    else PremiumDock(pages,page,false,selectPage,Modifier.align(Alignment.BottomCenter))
+                    if(side){
+                        val left=cockpit.dock==DockSide.LEFT
+                        AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd),
+                            enter=slideInHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeIn(tween(duration)),
+                            exit=slideOutHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeOut(tween(duration))){
+                            PremiumDock(pages,page,true,selectPage)
+                        }
+                    }else{
+                        AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(Alignment.BottomCenter),
+                            enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
+                            exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
+                            PremiumDock(pages,page,false,selectPage)
+                        }
+                    }
                 }
             }
         }

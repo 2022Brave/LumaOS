@@ -85,7 +85,9 @@ val LocalMotionBudget=staticCompositionLocalOf{MotionBudget(1,60f)}
         Text("Performance",style=MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){PerformanceMode.entries.forEach{m->FilterChip(mode==m,{onChange(m)},{Text(m.label)})}}
         Text("Display request: ${budget.refreshHz.toInt()} Hz",style=MaterialTheme.typography.bodyMedium)
-        Text("RAM: ${device.memoryMb} MiB · thermal status: ${device.thermal}"+if(device.powerSave)" · power saver" else "",style=MaterialTheme.typography.bodySmall)
-        Text("Motion level ${budget.level}/3. Display requests are not measured FPS; Android and hardware may override them.",style=MaterialTheme.typography.bodySmall)
+        Text("Current display: "+(device.currentRefreshHz?.let{"${it.toInt()} Hz"}?:"Unavailable"),style=MaterialTheme.typography.bodyMedium)
+        Text("RAM: ${device.memoryMb} MiB · thermal status: ${device.reportedThermal}"+if(device.powerSave)" · power saver" else "",style=MaterialTheme.typography.bodySmall)
+        if(device.thermal>device.reportedThermal)Text("Cooling recovery: conservative rendering remains active.",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+        Text("Motion level ${budget.level}/3. Display refresh is not measured app FPS.",style=MaterialTheme.typography.bodySmall)
     }
 }

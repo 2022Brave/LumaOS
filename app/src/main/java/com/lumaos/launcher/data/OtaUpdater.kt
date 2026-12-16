@@ -40,7 +40,10 @@ class OtaUpdater(context:Context){
         }finally{c.disconnect()}
     }
     suspend fun check():OtaState=withContext(Dispatchers.IO){
-        if(prefs.contains("id"))return@withContext pollInternal()
+        if(prefs.contains("id")){
+            val existing=pollInternal()
+            if(existing.phase!="current")return@withContext existing
+        }
         available=null
         val root=JSONObject(read("https://api.github.com/repos/2022Brave/LumaOS/releases/latest",500_000))
         require(!root.getBoolean("draft")&&!root.getBoolean("prerelease"))

@@ -1,6 +1,12 @@
 package com.lumaos.launcher.ui
 import android.content.Intent
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -13,40 +19,39 @@ import com.lumaos.launcher.BuildConfig
 import com.lumaos.launcher.data.*
 import kotlinx.coroutines.*
 
-@Composable fun UpdatePanel(installBlock:String?,onStopNative:(()->Unit)?=null){
+@Composable fun UpdatePanel(controller:OtaController,installBlock:String?,onStopNative:(()->Unit)?=null){
     val context=LocalContext.current
-    val updater=remember{OtaUpdater(context)}
+    val updater=controller.updater
     val currentBlock by rememberUpdatedState(installBlock)
     var verifiedIntent by remember{mutableStateOf<Intent?>(null)}
     var confirmInstall by remember{mutableStateOf(false)}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val scope=rememberCoroutineScope()
-    var state by remember{mutableStateOf(OtaState())}
-    var busy by remember{mutableStateOf(false)}
-    fun run(action:suspend()->OtaState){if(!busy){busy=true;scope.launch{
-        try{state=action()}catch(e:CancellationException){throw e}catch(e:Exception){state=OtaState("error","Update unavailable or security validation failed. No APK installed.")}finally{busy=false}
-    }}}
-    LaunchedEffect(lifecycle){
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
-            while(true){
-                if(!busy&&(state.phase=="idle"||state.phase=="downloading")){
-                    busy=true
-                    try{state=updater.poll()}catch(e:CancellationException){throw e}catch(e:Exception){state=OtaState("error","Cannot read update state.")}finally{busy=false}
-                }
-                delay(1500)
-            }
-        }
-    }
+    val state by controller.state.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    fun run(action:suspend()->OtaState){scope.launch{controller.perform{action()}}}
+    val animatedProgress by animateFloatAsState(state.fraction?.coerceIn(0f,1f)?:0f,animationSpec=motionSpec(),label="OTA progress")
     Card(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.extraLarge){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("LumaOS updates",style=MaterialTheme.typography.titleLarge)
             Text("Installed: "+BuildConfig.VERSION_NAME,style=MaterialTheme.typography.labelMedium)
-            Text(state.detail.ifBlank{"Check for a newer signed stable release."})
-            if(state.version.isNotBlank())Text("Release "+state.version)
-            if(state.phase=="downloading"){
-                val progress=state.fraction
-                if(progress!=null)LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth())else LinearProgressIndicator(Modifier.fillMaxWidth())
-            }else if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
+                Box(Modifier.size(76.dp),contentAlignment=Alignment.Center){
+                    if(busy&&state.phase!="downloading"||state.phase=="downloading"&&state.fraction==null){
+                        CircularProgressIndicator(Modifier.fillMaxSize().padding(4.dp),strokeWidth=4.dp)
+                    }else{
+                        CircularProgressIndicator(progress={animatedProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxSize().padding(4.dp),strokeWidth=4.dp)
+                        Text(if(state.phase=="downloaded")"100%" else if(state.phase=="downloading")"${((state.fraction?:0f)*100).roundToInt()}%" else "↓",style=MaterialTheme.typography.titleMedium)
+                    }
+                }
+                Column(Modifier.weight(1f)){
+                    AnimatedContent(if(busy&&state.phase!="downloading")"Working…" else when(state.phase){
+                        "downloading"->"Downloading";"downloaded"->"Ready to verify";"available"->"Update available";"current"->"Up to date";"error"->"Update needs attention";else->"Software updates"
+                    },label="OTA status"){label->Text(label,style=MaterialTheme.typography.titleMedium)}
+                    if(state.version.isNotBlank())Text("Release "+state.version,style=MaterialTheme.typography.labelMedium)
+                    Text(state.detail.ifBlank{"Check for a newer signed stable release."},style=MaterialTheme.typography.bodySmall)
+                }
+            }
             when(state.phase){
                 "available"->Button(onClick={run{updater.download()}},enabled=!busy&&!BuildConfig.DEBUG){Text("Download update")}
                 "downloaded"->Button(onClick={run{

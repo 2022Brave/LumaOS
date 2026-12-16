@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,7 +44,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.sin
 
 @Composable
-fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier){
+fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier,onStyleSettings:(()->Unit)?=null,dedicated:Boolean=false){
     val baseScheme=MaterialTheme.colorScheme
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
     // Preserve the OEM identity; album artwork adds a controlled secondary influence.
@@ -54,7 +55,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     MaterialTheme(colorScheme=scheme){
     var message by remember{mutableStateOf<String?>(null)}
     var showControls by remember(style,compact){mutableStateOf(true)}
-    LaunchedEffect(style,compact,media.playing,media.title,motion.level){showControls=true;if(style==MusicStyle.IMMERSIVE&&!compact&&media.playing&&motion.level>=2){delay(5000);showControls=false}}
+    LaunchedEffect(style,compact,media.playing,media.title,motion.level,dedicated){showControls=true;if(style==MusicStyle.IMMERSIVE&&!compact&&!dedicated&&media.playing&&motion.level>=2){delay(5000);showControls=false}}
     LaunchedEffect(message){if(message!=null){delay(2500);message=null}}
     val active=media.packageName!=null
     val immersive=style==MusicStyle.IMMERSIVE
@@ -87,7 +88,23 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                     message?.let{Text(it,style=MaterialTheme.typography.labelSmall)}
                 }
                 val showArt=style!=MusicStyle.MINIMAL&&!immersive
-                if(compact&&panelHeight<100.dp&&panelWidth<310.dp){
+                if(!compact&&panelWidth>=360.dp&&panelWidth>panelHeight*1.15f&&panelHeight<300.dp){
+                    Row(Modifier.fillMaxSize().padding(8.dp).testTag("dedicated-landscape-player"),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                        if(style!=MusicStyle.MINIMAL){
+                            Box(Modifier.weight(.40f).fillMaxHeight(),contentAlignment=Alignment.Center){
+                                AlbumArtwork(media,style,false,Modifier.size(minOf(panelWidth*.36f,panelHeight-16.dp).coerceAtLeast(48.dp)))
+                            }
+                        }
+                        Column(Modifier.weight(if(style==MusicStyle.MINIMAL)1f else .60f).fillMaxHeight(),verticalArrangement=Arrangement.Center){
+                            Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            if(panelHeight>=125.dp)Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            if(panelHeight>=166.dp)MediaProgress(media,style,richMotion,showTimes=panelHeight>=210.dp){message="Seek unavailable"}
+                            else if(panelHeight>=130.dp)CompactMediaProgress(media)
+                            PlaybackButtons(media,style,richMotion,compactButtons=true){ok->if(!ok)message="Control unavailable"}
+                            if(panelHeight>=210.dp)message?.let{Text(it,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
+                        }
+                    }
+                }else if(compact&&panelHeight<100.dp&&panelWidth<310.dp){
                     Column(Modifier.fillMaxSize().padding(4.dp),verticalArrangement=Arrangement.Center){
                         Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
                         PlaybackButtons(media,style,false,compactButtons=true){ok->if(!ok)message="Control unavailable"}
@@ -140,6 +157,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                     }
                 }
             }
+            if(onStyleSettings!=null)FilledTonalIconButton(onClick=onStyleSettings,modifier=Modifier.align(Alignment.TopEnd).padding(4.dp).size(48.dp).semantics{contentDescription="Change music style"}){Text("⋯",style=MaterialTheme.typography.titleLarge)}
         }
     }
     }
