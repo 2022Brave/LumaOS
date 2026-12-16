@@ -40,13 +40,16 @@ import kotlinx.coroutines.*
                         CircularProgressIndicator(Modifier.fillMaxSize().padding(4.dp),strokeWidth=4.dp)
                     }else{
                         CircularProgressIndicator(progress={animatedProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxSize().padding(4.dp),strokeWidth=4.dp)
-                        Text(if(state.phase=="downloaded"||state.phase=="verified")"100%" else if(state.phase=="downloading")"${((state.fraction?:0f)*100).roundToInt()}%" else "↓",style=MaterialTheme.typography.titleMedium)
+                        Text(when(state.phase){"verified","current"->"✓";"error"->"!";"downloaded"->"100%";"downloading"->"${((state.fraction?:0f)*100).roundToInt()}%";else->"↓"},style=MaterialTheme.typography.titleMedium)
                     }
                 }
                 Column(Modifier.weight(1f)){
-                    AnimatedContent(if(busy&&state.phase!="downloading")"Working…" else when(state.phase){
+                    // Explicit feedback stages, not animated layout replacement. Keep the heading in one slot.
+                    val label=if(busy&&state.phase!="downloading")"Working…" else when(state.phase){
                         "downloading"->"Downloading";"downloaded"->"Ready to verify";"verified"->"Verified · ready to install";"available"->"Update available";"current"->"Up to date";"error"->"Update needs attention";else->"Software updates"
-                    },label="OTA status"){label->Text(label,style=MaterialTheme.typography.titleMedium)}
+                    }
+                    Text(label,style=MaterialTheme.typography.titleMedium)
+                    if(state.phase=="verified")Text("Integrity checks passed",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium)
                     if(state.version.isNotBlank())Text("Release "+state.version,style=MaterialTheme.typography.labelMedium)
                     Text(state.detail.ifBlank{"Check for a newer signed stable release."},style=MaterialTheme.typography.bodySmall)
                 }
