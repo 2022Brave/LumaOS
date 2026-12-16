@@ -27,12 +27,11 @@ import kotlinx.coroutines.CancellationException
     var showHidden by remember{mutableStateOf(false)}
     var showPacks by remember{mutableStateOf(false)}
     var edit by remember{mutableStateOf<Launchable?>(null)}
-    var parked by remember{mutableStateOf(false)}
-    var confirm by remember{mutableStateOf(false)}
+    var customizing by remember{mutableStateOf(false)}
     var refresh by remember{mutableIntStateOf(0)}
     var loading by remember{mutableStateOf(true)}
     var error by remember{mutableStateOf<String?>(null)}
-    LaunchedEffect(canEdit){if(!canEdit){edit=null;showPacks=false;showHidden=false;parked=false;confirm=false}}
+    LaunchedEffect(canEdit){if(!canEdit){edit=null;showPacks=false;showHidden=false;customizing=false}}
     LaunchedEffect(refresh,selectedPack){
         loading=true
         try{apps=catalog.apps();packs=catalog.packs()}catch(e:CancellationException){throw e}catch(e:Exception){error="Unable to list installed apps."}finally{loading=false}
@@ -41,10 +40,10 @@ import kotlinx.coroutines.CancellationException
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Text("Apps",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
             TextButton(onClick={refresh++}){Text("Refresh")}
-            TextButton(onClick={confirm=true},enabled=canEdit&&!parked){Text("Customize")}
-            if(parked)TextButton(onClick={parked=false;showHidden=false}){Text("Done")}
+            TextButton(onClick={customizing=true},enabled=canEdit&&!customizing){Text("Customize")}
+            if(customizing)TextButton(onClick={customizing=false;showHidden=false}){Text("Done")}
         }
-        if(parked&&canEdit)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        if(customizing&&canEdit)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             FilterChip(showHidden,{showHidden=!showHidden},{Text("Hidden apps")})
             OutlinedButton(onClick={showPacks=true}){Text("Icon pack")}
         }
@@ -58,7 +57,7 @@ import kotlinx.coroutines.CancellationException
                 Surface(shape=RoundedCornerShape(22.dp),color=if(a.component in pinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                     modifier=Modifier.height(112.dp).clip(RoundedCornerShape(22.dp)).combinedClickable(
                         onClick={if(!showHidden){if(!catalog.launch(a.component))error="App unavailable. Refresh the list."}},
-                        onLongClick=if(parked&&canEdit){{edit=a}}else null)){
+                        onLongClick=if(customizing&&canEdit){{edit=a}}else null)){
                     Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                         if(a.icon!=null)Image(a.icon.asImageBitmap(),null,Modifier.size(48.dp))else Text(a.label.take(1),style=MaterialTheme.typography.headlineMedium)
                         Spacer(Modifier.height(6.dp))
@@ -69,14 +68,13 @@ import kotlinx.coroutines.CancellationException
         }
         if(!loading&&visible.isEmpty())Text("No matching apps.")
     }
-    if(confirm&&canEdit)AlertDialog(onDismissRequest={confirm=false},title={Text("Vehicle safely parked?")},text={Text("Edit shortcuts and icon packs only when parked.")},confirmButton={Button(onClick={confirm=false;parked=true}){Text("I am parked")}},dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
-    edit?.takeIf{parked&&canEdit}?.let{a->
+    edit?.takeIf{customizing&&canEdit}?.let{a->
         AlertDialog(onDismissRequest={edit=null},title={Text(a.label)},text={Column{
             TextButton(onClick={catalog.pin(a.component);pinned=catalog.pinned();edit=null}){Text(if(a.component in pinned)"Unpin shortcut" else "Pin shortcut")}
             TextButton(onClick={catalog.hide(a.component);hidden=catalog.hidden();edit=null}){Text(if(a.component in hidden)"Show app" else "Hide app")}
         }},confirmButton={TextButton(onClick={edit=null}){Text("Close")}})
     }
-    if(showPacks&&parked&&canEdit)AlertDialog(onDismissRequest={showPacks=false},title={Text("Installed icon packs")},text={
+    if(showPacks&&customizing&&canEdit)AlertDialog(onDismissRequest={showPacks=false},title={Text("Installed icon packs")},text={
         Column(Modifier.verticalScroll(rememberScrollState())){
             TextButton(onClick={catalog.setPack("");selectedPack="";showPacks=false}){Text("System icons")}
             packs.forEach{pack->TextButton(onClick={catalog.setPack(pack.packageName);selectedPack=pack.packageName;showPacks=false}){Text(pack.label)}}

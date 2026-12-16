@@ -2,7 +2,10 @@ package com.lumaos.launcher.core
 import org.junit.Assert.*
 import org.junit.Test
 class UpdateInstallBlockTest{
-    @Test fun indoorSetupDoesNotRequireGps(){assertNull(updateInstallBlock(false,null));assertNull(updateInstallBlock(false,0f))}
-    @Test fun activeGuidanceBlocksInstallation(){assertNotNull(updateInstallBlock(true,null));assertNotNull(updateInstallBlock(true,0f))}
-    @Test fun freshMovementBlocksInstallation(){assertNotNull(updateInstallBlock(false,4f))}
+    @Test fun installationNoticeIsInformational(){
+        assertTrue(updateInstallNotice(false).contains("Android"))
+        assertTrue(updateInstallNotice(true).contains("interrupt active guidance"))
+        assertFalse(updateInstallNotice(false).contains("stationary",ignoreCase=true))
+        assertFalse(updateInstallNotice(true).contains("stationary",ignoreCase=true))
+    }
 }

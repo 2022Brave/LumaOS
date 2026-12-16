@@ -85,6 +85,6 @@ data class DashboardInfo(val clock:String="",val date:String="",val weather:Stri
         Text("Personal warning threshold: ${warningDraft.roundToInt()} km/h")
         Slider(warningDraft,{warningDraft=it},onValueChangeFinished={onChange(settings.copy(warningKmh=warningDraft.roundToInt()))},valueRange=20f..160f,steps=27,enabled=enabled&&settings.warning)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Short warning sound");Switch(settings.sound,{onChange(settings.copy(sound=it))},enabled=enabled&&settings.warning)}
-        Text("Personal threshold, not verified legal speed limit. Sound is suppressed during navigation guidance. Configure only while safely parked.",style=MaterialTheme.typography.bodySmall)
+        Text("Personal threshold, not verified legal speed limit. Sound is suppressed during navigation guidance. Passengers can change these preferences without GPS.",style=MaterialTheme.typography.bodySmall)
     }
 }

@@ -297,7 +297,7 @@ private fun distanceLabel(m:Double)=if(m>=1000)String.format(java.util.Locale.ge
             TextButton(onClick=onResize,enabled=canResize){Text("Resize split by dragging")}
             Text("Motion")
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MotionMode.entries.forEach{m->FilterChip(config.motion==m,{onChange(config.copy(motion=m))},{Text(m.label)})}}
-            Text("Visual preferences are available without GPS. Live dragging requires a stationary fix.",style=MaterialTheme.typography.bodySmall)
+            Text("Visual preferences and live panel resizing are available without GPS.",style=MaterialTheme.typography.bodySmall)
         }
     },confirmButton={TextButton(onClick=onClose){Text("Done")}})
 }

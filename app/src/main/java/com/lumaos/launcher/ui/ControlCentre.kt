@@ -83,7 +83,6 @@ import java.util.Locale
     var message by remember{mutableStateOf<String?>(null)}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     DisposableEffect(Unit){onDispose{benchmark.stop()}}
-    LaunchedEffect(canEdit){if(!canEdit&&running){running=false;benchmark.stop();message="Stopped: stationary GPS condition lost."}}
     LaunchedEffect(running,lifecycle){
         if(running)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             try{
@@ -96,7 +95,7 @@ import java.util.Locale
     Card(Modifier.fillMaxWidth()){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Frame timing diagnostics",style=MaterialTheme.typography.titleLarge)
-            Text("Run while safely parked. Scroll or interact with LumaOS for ten seconds.",style=MaterialTheme.typography.bodySmall)
+            Text("Passenger diagnostic: interact with LumaOS for ten seconds.",style=MaterialTheme.typography.bodySmall)
             Button(onClick={if(benchmark.start()){result=null;message=null;running=true}else message="Frame metrics unavailable."},enabled=canEdit&&!running){Text(if(running)"Recording: $seconds s" else "Record 10-second sample")}
             result?.let{r->Text("Frames: ${r.count} · missed reports: ${r.droppedReports}");Text(String.format(Locale.getDefault(),"Median %.1f ms · p95 %.1f ms · worst %.1f ms",r.medianMs,r.p95Ms,r.worstMs))}
             message?.let{Text(it)}
