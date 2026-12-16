@@ -9,6 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,15 +36,26 @@ val LocalMotionBudget=staticCompositionLocalOf{MotionBudget(1,60f)}
 @Composable fun StartupReveal(onFinished:()->Unit,modifier:Modifier=Modifier){
     val progress=remember{Animatable(0f)}
     val budget=LocalMotionBudget.current
-    LaunchedEffect(budget.level){
-        if(budget.level>0)progress.animateTo(1f,tween(if(budget.level==1)260 else 480,easing=CubicBezierEasing(0.22f,1f,0.36f,1f)))
-        onFinished()
+    val finish by rememberUpdatedState(onFinished)
+    val accent=MaterialTheme.colorScheme.primary
+    LaunchedEffect(Unit){
+        if(budget.level>0)progress.animateTo(1f,tween(if(budget.level==1)280 else 520,easing=CubicBezierEasing(0.22f,1f,0.36f,1f)))
+        finish()
     }
     Box(modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center){
-        Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.graphicsLayer{alpha=progress.value;scaleX=0.90f+0.10f*progress.value;scaleY=scaleX}){
-            Image(painterResource(R.drawable.ic_lumaos),contentDescription="LumaOS",modifier=Modifier.size(104.dp))
-            Spacer(Modifier.height(12.dp))
-            Text("LumaOS",color=Color.White,style=MaterialTheme.typography.headlineMedium)
+        Column(horizontalAlignment=Alignment.CenterHorizontally){
+            Box(Modifier.size(126.dp),contentAlignment=Alignment.Center){
+                Canvas(Modifier.fillMaxSize()){
+                    val p=progress.value.coerceIn(0f,1f)
+                    val d=size.minDimension*.84f
+                    val top=Offset((size.width-d)/2,(size.height-d)/2)
+                    drawArc(accent.copy(alpha=.12f),140f,260f,false,top,Size(d,d),style=Stroke(1.5.dp.toPx(),cap=StrokeCap.Round))
+                    drawArc(brush=Brush.linearGradient(listOf(accent.copy(alpha=.1f),accent,Color.White)),startAngle=140f,sweepAngle=260f*p,useCenter=false,topLeft=top,size=Size(d,d),style=Stroke(2.dp.toPx(),cap=StrokeCap.Round))
+                }
+                Image(painterResource(R.drawable.ic_lumaos),contentDescription="LumaOS",modifier=Modifier.size(74.dp).graphicsLayer{alpha=progress.value;scaleX=.94f+.06f*progress.value;scaleY=scaleX})
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("LumaOS",color=Color.White,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold,modifier=Modifier.graphicsLayer{alpha=progress.value})
         }
     }
 }
