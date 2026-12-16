@@ -1,0 +1,14 @@
+package com.lumaos.launcher
+import android.media.session.PlaybackState
+import org.junit.Assert.*
+import org.junit.Test
+class MediaCapabilitiesTest{
+    @Test fun legacyFallbackNeverInventsSeekOrOverridesExplicitActions(){
+        val legacy=MediaSnapshot(sessionButtons=true)
+        assertTrue(legacy.supports(PlaybackState.ACTION_PLAY))
+        assertTrue(legacy.supports(PlaybackState.ACTION_SKIP_TO_NEXT))
+        assertFalse(legacy.supports(PlaybackState.ACTION_SEEK_TO))
+        assertFalse(legacy.copy(actions=PlaybackState.ACTION_PAUSE).supports(PlaybackState.ACTION_SKIP_TO_NEXT))
+        assertFalse(MediaSnapshot().supports(PlaybackState.ACTION_PLAY))
+    }
+}

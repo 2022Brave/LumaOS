@@ -125,7 +125,7 @@ import kotlin.math.roundToInt
                         SportDial(speed,warning,true,Modifier.fillMaxWidth().then(bothSafe).height(if(short)108.dp else minOf(height*.26f,186.dp)))
                         safeNavigation(bothSafe)
                         map(Modifier.fillMaxWidth().weight(1f))
-                        CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
+                        CompactJourney(native,Modifier.fillMaxWidth().then(bothSafe).height(44.dp))
                         media(Modifier.fillMaxWidth().then(bothSafe).height(miniHeight))
                     }
                 }
@@ -135,7 +135,7 @@ import kotlin.math.roundToInt
                     if(wide){
                         Row(Modifier.fillMaxWidth().then(bothSafe).height(if(short)116.dp else 142.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SportDial(speed,warning,false,Modifier.weight(.20f).fillMaxHeight())
-                            Column(Modifier.weight(.42f).fillMaxHeight().then(endSafe),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            Column(Modifier.weight(.42f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 navigation()
                                 CompactJourney(native,Modifier.fillMaxWidth().weight(1f))
                             }
@@ -159,7 +159,7 @@ import kotlin.math.roundToInt
                             safeNavigation(startSafe)
                             map(Modifier.fillMaxWidth().weight(1f))
                         }
-                        Column(Modifier.weight(.42f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        Column(Modifier.weight(.42f).fillMaxHeight().then(endSafe),verticalArrangement=Arrangement.spacedBy(gap)){
                             Row(Modifier.fillMaxWidth().height(if(short)76.dp else minOf(height*.24f,128.dp)),horizontalArrangement=Arrangement.spacedBy(gap)){
                                 SignatureSpeed(speed,warning,Modifier.weight(.36f).fillMaxHeight())
                                 CompactJourney(native,Modifier.weight(.64f).fillMaxHeight())

@@ -10,15 +10,18 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import com.lumaos.launcher.core.MediaClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class MediaSnapshot(
     val connected:Boolean=false,val packageName:String?=null,val appName:String="",val title:String="",val artist:String="",
-    val artwork:Bitmap?=null,val playing:Boolean=false,val actions:Long=0,val clock:MediaClock?=null
+    val artwork:Bitmap?=null,val playing:Boolean=false,val actions:Long=0,val clock:MediaClock?=null,val sessionButtons:Boolean=false
 ){
-    fun supports(action:Long)=actions and action !=0L
+    fun advertised(action:Long)=actions and action !=0L
+    // Some legacy sessions advertise no actions but explicitly handle media buttons.
+    fun supports(action:Long)=advertised(action)||(actions==0L&&sessionButtons&&action in setOf(PlaybackState.ACTION_PLAY,PlaybackState.ACTION_PAUSE,PlaybackState.ACTION_PLAY_PAUSE,PlaybackState.ACTION_SKIP_TO_PREVIOUS,PlaybackState.ACTION_SKIP_TO_NEXT))
 }
 object MediaBridge{
     private val main=Handler(Looper.getMainLooper())
@@ -32,6 +35,8 @@ object MediaBridge{
     private var callback:MediaController.Callback?=null
     private var lastArt:Bitmap?=null
     private var scaledArt:Bitmap?=null
+    private var cachedLabelPackage:String?=null
+    private var cachedLabel:String=""
     private val sessionsListener=MediaSessionManager.OnActiveSessionsChangedListener{list->updateSessions(list.orEmpty())}
     fun connect(c:Context,listener:ComponentName){
         disconnect()
@@ -49,7 +54,8 @@ object MediaBridge{
     }
     private fun updateSessions(list:List<MediaController>){
         val controllers=list.filter{it.packageName!=context?.packageName}
-        val chosen=controllers.firstOrNull{it.playbackState?.state==PlaybackState.STATE_PLAYING}
+        val playing=controllers.filter{it.playbackState?.state==PlaybackState.STATE_PLAYING}
+        val chosen=playing.firstOrNull{it.sessionToken==selected}?:playing.firstOrNull()
             ?:controllers.firstOrNull{it.sessionToken==selected}
             ?:controllers.firstOrNull{it.metadata!=null}
             ?:controllers.firstOrNull()
@@ -58,9 +64,9 @@ object MediaBridge{
             if(chosen!=null){
                 controller=chosen;selected=chosen.sessionToken
                 val cb=object:MediaController.Callback(){
-                    override fun onMetadataChanged(metadata:MediaMetadata?){publish()}
-                    override fun onPlaybackStateChanged(state:PlaybackState?){refresh()}
-                    override fun onSessionDestroyed(){refresh()}
+                    override fun onMetadataChanged(metadata:MediaMetadata?){if(selected==chosen.sessionToken)publish()}
+                    override fun onPlaybackStateChanged(state:PlaybackState?){if(selected==chosen.sessionToken)refresh()}
+                    override fun onSessionDestroyed(){if(selected==chosen.sessionToken){clearController();refresh()}}
                 }
                 callback=cb
                 runCatching{chosen.registerCallback(cb,main)}
@@ -80,10 +86,14 @@ object MediaBridge{
                 if(longest<=512)it else Bitmap.createScaledBitmap(it,(it.width*512.0/longest).toInt().coerceAtLeast(1),(it.height*512.0/longest).toInt().coerceAtLeast(1),true)
             }}.getOrNull()
         }
-        val label=runCatching{val pm=context!!.packageManager;pm.getApplicationLabel(pm.getApplicationInfo(c.packageName,0)).toString()}.getOrDefault(c.packageName)
+        if(cachedLabelPackage!=c.packageName){
+            cachedLabelPackage=c.packageName
+            cachedLabel=runCatching{val pm=context!!.packageManager;pm.getApplicationLabel(pm.getApplicationInfo(c.packageName,0)).toString()}.getOrDefault(c.packageName)
+        }
+        val label=cachedLabel
         val playing=ps?.state==PlaybackState.STATE_PLAYING
         val clock=ps?.let{MediaClock(it.position,md?.getLong(MediaMetadata.METADATA_KEY_DURATION)?:0L,it.lastPositionUpdateTime.takeIf{t->t>0}?:SystemClock.elapsedRealtime(),playing,it.playbackSpeed)}
-        _state.value=MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock)
+        _state.value=MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false))
     }
     private fun clearController(){
         callback?.let{cb->runCatching{controller?.unregisterCallback(cb)}}
@@ -93,20 +103,32 @@ object MediaBridge{
         runCatching{manager?.removeOnActiveSessionsChangedListener(sessionsListener)}
         clearController();manager=null;component=null;context=null;_state.value=MediaSnapshot()
     }
-    fun toggle():Boolean=command{c,s->
-        if(s.playing&&(s.supports(PlaybackState.ACTION_PAUSE)||s.supports(PlaybackState.ACTION_PLAY_PAUSE)))c.transportControls.pause()
-        else if(!s.playing&&(s.supports(PlaybackState.ACTION_PLAY)||s.supports(PlaybackState.ACTION_PLAY_PAUSE)))c.transportControls.play()
-        else return@command false
-        true
+    private fun mediaKey(c:MediaController,key:Int):Boolean{
+        val time=SystemClock.uptimeMillis()
+        val down=c.dispatchMediaButtonEvent(KeyEvent(time,time,KeyEvent.ACTION_DOWN,key,0))
+        val up=c.dispatchMediaButtonEvent(KeyEvent(time,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,key,0))
+        return down||up
     }
-    fun previous()=command{c,s->if(!s.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS))false else{c.transportControls.skipToPrevious();true}}
-    fun next()=command{c,s->if(!s.supports(PlaybackState.ACTION_SKIP_TO_NEXT))false else{c.transportControls.skipToNext();true}}
+    fun toggle():Boolean=command{c,s->
+        val action=if(s.playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
+        if(s.advertised(action)||s.advertised(PlaybackState.ACTION_PLAY_PAUSE)){
+            if(s.playing)c.transportControls.pause() else c.transportControls.play()
+            true
+        }else if(s.supports(action))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) else false
+    }
+    fun previous()=command{c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_PREVIOUS)){c.transportControls.skipToPrevious();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PREVIOUS) else false}
+    fun next()=command{c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_NEXT)){c.transportControls.skipToNext();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_NEXT))mediaKey(c,KeyEvent.KEYCODE_MEDIA_NEXT) else false}
     fun seek(position:Long)=command{c,s->
         val duration=s.clock?.duration?:0L
         if(duration<=0||!s.supports(PlaybackState.ACTION_SEEK_TO))false else{c.transportControls.seekTo(position.coerceIn(0,duration));true}
     }
     private fun command(action:(MediaController,MediaSnapshot)->Boolean):Boolean{
+        // A handover between a button press and refresh must not control a different session.
+        val intended=selected?:return false
+        refresh()
         val c=controller?:return false
-        return runCatching{action(c,_state.value)}.getOrDefault(false)
+        val snapshot=_state.value
+        if(selected!=intended||snapshot.packageName!=c.packageName)return false
+        return runCatching{action(c,snapshot)}.getOrDefault(false)
     }
 }

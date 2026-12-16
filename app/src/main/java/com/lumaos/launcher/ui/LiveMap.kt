@@ -280,10 +280,13 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     }
     LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
     var lastFramingHeight by remember{mutableIntStateOf(-1)}
-    LaunchedEffect(ready,fix,follow,headingUp,perspective,viewportHeight){
+    var lastFramingWidth by remember{mutableIntStateOf(-1)}
+    LaunchedEffect(ready,fix,follow,headingUp,perspective,viewportHeight,viewportWidth){
         if(closed||!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
-        val resized=lastFramingHeight!=viewportHeight
+        if(viewportHeight<=0||viewportWidth<=0)return@LaunchedEffect
+        val resized=lastFramingHeight!=viewportHeight||lastFramingWidth!=viewportWidth
         lastFramingHeight=viewportHeight
+        lastFramingWidth=viewportWidth
         val target=cameraTracking.update(fix,headingUp,force=resized)?:return@LaunchedEffect
         val zoom=map?.cameraPosition?.zoom?:savedZoom
         val effectiveZoom=if(zoom<8)15.5 else zoom
@@ -293,6 +296,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         else map?.animateCamera(update,if(currentMotion==1)220 else 400)
     }
     fun togglePerspective(){
+        if(closed||!ready)return
         perspective=!perspective
         if(!follow||fix==null){
             val m=map?:return
@@ -320,7 +324,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         Column(Modifier.padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             FilledTonalIconButton(colors=buttonColors,onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
             FilledTonalIconButton(colors=buttonColors,onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
-            FilledTonalIconButton(colors=buttonColors,onClick={togglePerspective()},modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
+            FilledTonalIconButton(colors=buttonColors,onClick={togglePerspective()},enabled=ready,modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
             if(showZoom){
                 FilledTonalIconButton(colors=buttonColors,onClick={map?.moveCamera(CameraUpdateFactory.zoomIn())},enabled=ready,modifier=Modifier.size(48.dp)){Text("+",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom in"})}
                 FilledTonalIconButton(colors=buttonColors,onClick={map?.moveCamera(CameraUpdateFactory.zoomOut())},enabled=ready,modifier=Modifier.size(48.dp)){Text("−",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom out"})}

@@ -82,7 +82,7 @@ fun CockpitScreen(
                         FamilyCockpit(config.family,geometry,native,speed,dashboardInfo.overspeed,nav,{m->retainedMap(m)},mediaTile,pinnedName,onPinned,Modifier.weight(1f).fillMaxWidth())
                     }else if(geometry==CockpitGeometry.WIDE){
                         Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)){
-                            Column(Modifier.weight(.24f).fillMaxHeight().then(safeStart),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Column(Modifier.weight(.24f).fillMaxHeight().then(safeStart),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 nav()
                                 speedTile(Modifier.weight(1f).fillMaxWidth())
                                 if(pinnedName!=null&&native.route==null&&guidance==null)TextButton(onClick=onPinned){Text("★ "+pinnedName,maxLines=1,overflow=TextOverflow.Ellipsis)}
@@ -91,9 +91,9 @@ fun CockpitScreen(
                             val mapWeight=.49f+split*.09f
                             val musicWeight=.76f-mapWeight
                             if(config.mapFirst)Box(Modifier.weight(mapWeight).fillMaxHeight()){retainedMap(Modifier.fillMaxSize())}
-                            else Column(Modifier.weight(musicWeight).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(6.dp)){mediaTile(Modifier.weight(1f).fillMaxWidth());CompactJourney(native,Modifier.fillMaxWidth().height(48.dp))}
+                            else Column(Modifier.weight(musicWeight).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(2.dp)){mediaTile(Modifier.weight(1f).fillMaxWidth());CompactJourney(native,Modifier.fillMaxWidth().height(48.dp))}
                             if(editEnabled)Box(Modifier.width(24.dp).fillMaxHeight().draggable(rememberDraggableState{delta->localFraction=(localFraction+(if(config.mapFirst)delta else -delta)/widthPx).coerceIn(.50f,.73f)},Orientation.Horizontal,onDragStopped={onChange(config.copy(mapFraction=localFraction))}),contentAlignment=Alignment.Center){Surface(Modifier.width(4.dp).height(44.dp),shape=RoundedCornerShape(4.dp),color=MaterialTheme.colorScheme.primary){}}
-                            if(config.mapFirst)Column(Modifier.weight(musicWeight).fillMaxHeight().then(safeEnd),verticalArrangement=Arrangement.spacedBy(6.dp)){mediaTile(Modifier.weight(1f).fillMaxWidth());CompactJourney(native,Modifier.fillMaxWidth().height(48.dp))}
+                            if(config.mapFirst)Column(Modifier.weight(musicWeight).fillMaxHeight().then(safeEnd),verticalArrangement=Arrangement.spacedBy(2.dp)){mediaTile(Modifier.weight(1f).fillMaxWidth());CompactJourney(native,Modifier.fillMaxWidth().height(48.dp))}
                             else Box(Modifier.weight(mapWeight).fillMaxHeight()){retainedMap(Modifier.fillMaxSize())}
                         }
                     }else if(wide){
@@ -115,7 +115,7 @@ fun CockpitScreen(
                             Box(Modifier.weight(if(config.mapFirst)1-mapWeight else mapWeight).fillMaxHeight()){if(config.mapFirst)infoPane()else mapPane()}
                         }
                     }else{
-                        Row(Modifier.fillMaxWidth().then(safeBoth).heightIn(min=72.dp),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+                        Row(Modifier.fillMaxWidth().then(safeBoth).heightIn(min=72.dp),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.CenterVertically){
                             speedTile(Modifier.width(96.dp).height(80.dp))
                             Column(Modifier.weight(1f)){nav()}
                         }
@@ -211,7 +211,7 @@ fun CockpitScreen(
     val hasNative=native.route!=null||native.busy
     SignatureSurface(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-            val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)manoeuvreGlyph(p.nextInstruction) else if(!hasNative&&guidance!=null)manoeuvreGlyph(guidance.title) else ManoeuvreGlyph.UNKNOWN
+            val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)manoeuvreGlyph(p.nextInstruction) else if(!hasNative&&guidance!=null)externalManoeuvreGlyph(guidance) else ManoeuvreGlyph.UNKNOWN
             if(hint!=ManoeuvreGlyph.UNKNOWN)ManoeuvreIcon(hint)
             Column(Modifier.weight(1f)){
                 if(!compact||(!hasNative&&guidance!=null))Text(if(hasNative)"LumaOS navigation" else guidance?.provider?.let{it.label+" · instructions only"}?:"Navigation",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -286,24 +286,24 @@ private fun distanceLabel(m:Double)=if(m>=1000)String.format(java.util.Locale.ge
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun CockpitEditor(config:CockpitConfig,onChange:(CockpitConfig)->Unit,onPreset:(CockpitPreset)->Unit,onSavePersonal:()->Unit,onResize:()->Unit,onClose:()->Unit,canResize:Boolean=true){
     AlertDialog(onDismissRequest=onClose,modifier=Modifier.widthIn(max=640.dp).fillMaxWidth(.90f),properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false),title={Text("Customize cockpit")},text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(2.dp)){
             Text("Visual family",style=MaterialTheme.typography.titleMedium)
             VisualFamily.entries.forEach{family->FilterChip(config.family==family,{onChange(config.copy(family=family,layout=CockpitLayout.SPLIT))},{Text(family.label)})}
             Text("Presets")
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){CockpitPreset.entries.forEach{p->OutlinedButton(onClick={onPreset(p)}){Text(p.label)}}}
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)){CockpitPreset.entries.forEach{p->OutlinedButton(onClick={onPreset(p)}){Text(p.label)}}}
             TextButton(onClick=onSavePersonal){Text("Save as Personal")}
             Text("Music style",style=MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MusicStyle.entries.forEach{s->FilterChip(config.music==s,{onChange(config.copy(music=s))},{Text(s.label)})}}
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)){MusicStyle.entries.forEach{s->FilterChip(config.music==s,{onChange(config.copy(music=s))},{Text(s.label)})}}
             Text("Dock placement")
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){DockSide.entries.forEach{s->FilterChip(config.dock==s,{onChange(config.copy(dock=s))},{Text(s.label)})}}
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)){DockSide.entries.forEach{s->FilterChip(config.dock==s,{onChange(config.copy(dock=s))},{Text(s.label)})}}
             Text("Cockpit layout")
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){CockpitLayout.entries.forEach{layout->FilterChip(config.layout==layout,{onChange(config.copy(layout=layout))},{Text(layout.label)})}}
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)){CockpitLayout.entries.forEach{layout->FilterChip(config.layout==layout,{onChange(config.copy(layout=layout))},{Text(layout.label)})}}
             Text("Split layout")
             TextButton(onClick={onChange(config.copy(mapFirst=!config.mapFirst))}){Text("Swap map and music")}
             Slider(config.mapFraction,{onChange(config.copy(mapFraction=it))},valueRange=0.50f..0.73f)
             TextButton(onClick=onResize,enabled=canResize){Text("Resize split by dragging")}
             Text("Motion")
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MotionMode.entries.forEach{m->FilterChip(config.motion==m,{onChange(config.copy(motion=m))},{Text(m.label)})}}
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)){MotionMode.entries.forEach{m->FilterChip(config.motion==m,{onChange(config.copy(motion=m))},{Text(m.label)})}}
             Text("Visual preferences and live panel resizing are available without GPS.",style=MaterialTheme.typography.bodySmall)
         }
     },confirmButton={TextButton(onClick=onClose){Text("Done")}})

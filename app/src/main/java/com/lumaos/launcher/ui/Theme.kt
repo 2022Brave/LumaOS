@@ -81,15 +81,17 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
     val typography=remember{
         val t=Typography()
         t.copy(
-            headlineMedium=t.headlineMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Bold),
+            displayLarge=t.displayLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold,fontFeatureSettings="tnum",letterSpacing=(-1.2).sp),
+            displayMedium=t.displayMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold,fontFeatureSettings="tnum"),
+            headlineMedium=t.headlineMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
             headlineSmall=t.headlineSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
             titleLarge=t.titleLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
             titleMedium=t.titleMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
             bodyLarge=t.bodyLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
             bodyMedium=t.bodyMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
             bodySmall=t.bodySmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=13.sp,lineHeight=18.sp),
-            titleSmall=t.titleSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
-            labelLarge=t.labelLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
+            titleSmall=t.titleSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold,fontFeatureSettings="tnum"),
+            labelLarge=t.labelLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold,fontFeatureSettings="tnum"),
             labelMedium=t.labelMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
             labelSmall=t.labelSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=12.sp,lineHeight=15.sp)
         )

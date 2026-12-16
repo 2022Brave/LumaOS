@@ -18,7 +18,8 @@ class Gps(context:Context):LocationListener {
     private val state=MutableStateFlow<Fix?>(null)
     val fixes=state.asStateFlow()
     private var running=false
-    private var sourceProvider:String?=null
+    private val arbitration=FixArbitration()
+    private val providers=listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER,"fused")
     fun start(){
         if(running)return
         register()
@@ -26,9 +27,9 @@ class Gps(context:Context):LocationListener {
     private fun register(){
         val fine=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
         val coarse=app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
-        if(!fine&&!coarse){state.value=null;sourceProvider=null;return}
+        if(!fine&&!coarse){arbitration.clear();state.value=null;return}
         var registered=false
-        for(provider in listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)){
+        for(provider in providers.filter{it in manager?.allProviders.orEmpty()}){
             if(provider==LocationManager.GPS_PROVIDER&&!fine)continue
             if(manager!=null&&runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}.isSuccess)registered=true
         }
@@ -38,13 +39,14 @@ class Gps(context:Context):LocationListener {
     private fun seedFreshLocation(){
         // Last-known positions are accepted only through the same elapsed-time/accuracy validation
         // as live updates. Prefer the most recent precise provider measurement, never a fabricated fix.
-        val candidates=listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)
+        val candidates=providers
             .mapNotNull{provider->runCatching{if(manager?.isProviderEnabled(provider)==true)manager.getLastKnownLocation(provider)else null}.getOrNull()}
             .filter{it.hasAccuracy()&&it.accuracy.isFinite()&&it.accuracy in 0f..50f&&SystemClock.elapsedRealtime()-it.elapsedRealtimeNanos/1_000_000L in 0..10000L}
             .sortedByDescending{it.elapsedRealtimeNanos}
-        candidates.firstOrNull()?.let(::onLocationChanged)
+        candidates.forEach(::onLocationChanged)
+        state.value=arbitration.best(SystemClock.elapsedRealtime())
     }
-    fun stop(){running=false;sourceProvider=null;runCatching{manager?.removeUpdates(this)};state.value=null}
+    fun stop(){running=false;arbitration.clear();runCatching{manager?.removeUpdates(this)};state.value=null}
     fun recover(){
         // Re-register the listeners without clearing a measurement; strict freshness still applies.
         running=false;runCatching{manager?.removeUpdates(this)};register()
@@ -55,10 +57,10 @@ class Gps(context:Context):LocationListener {
         val time=location.elapsedRealtimeNanos/1_000_000L
         val now=SystemClock.elapsedRealtime()
         if(now-time !in 0..10000L)return
-        val current=state.value
-        if(current!=null&&(time<=current.receivedAtMs||(current.usable(now)&&location.accuracy>current.accuracyM*2)))return
-        sourceProvider=location.provider
-        state.value=Fix(point,location.accuracy,location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f),time,location.bearing.takeIf{location.hasBearing()&&it.isFinite()&&location.hasBearingAccuracy()&&location.bearingAccuracyDegrees<=35f})
+        val provider=location.provider?:return
+        val fix=Fix(point,location.accuracy,location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f),time,location.bearing.takeIf{location.hasBearing()&&it.isFinite()&&location.hasBearingAccuracy()&&location.bearingAccuracyDegrees<=35f})
+        arbitration.offer(provider,fix,now)
+        state.value=arbitration.best(now)
     }
-    override fun onProviderDisabled(provider:String){if(provider==sourceProvider){sourceProvider=null;state.value=null;seedFreshLocation()}}
+    override fun onProviderDisabled(provider:String){arbitration.remove(provider);state.value=arbitration.best(SystemClock.elapsedRealtime());seedFreshLocation()}
 }
