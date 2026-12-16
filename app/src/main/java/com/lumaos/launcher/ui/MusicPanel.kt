@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.sin
 
 @Composable
-fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier,onStyleSettings:(()->Unit)?=null){
+fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier,onStyleSettings:(()->Unit)?=null,dedicated:Boolean=false){
     val baseScheme=MaterialTheme.colorScheme
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
     // Preserve the OEM identity; album artwork adds a controlled secondary influence.
@@ -55,7 +55,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     MaterialTheme(colorScheme=scheme){
     var message by remember{mutableStateOf<String?>(null)}
     var showControls by remember(style,compact){mutableStateOf(true)}
-    LaunchedEffect(style,compact,media.playing,media.title,motion.level){showControls=true;if(style==MusicStyle.IMMERSIVE&&!compact&&media.playing&&motion.level>=2){delay(5000);showControls=false}}
+    LaunchedEffect(style,compact,media.playing,media.title,motion.level,dedicated){showControls=true;if(style==MusicStyle.IMMERSIVE&&!compact&&!dedicated&&media.playing&&motion.level>=2){delay(5000);showControls=false}}
     LaunchedEffect(message){if(message!=null){delay(2500);message=null}}
     val active=media.packageName!=null
     val immersive=style==MusicStyle.IMMERSIVE

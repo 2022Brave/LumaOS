@@ -83,8 +83,8 @@ import kotlin.math.roundToInt
                             CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
                         }
                         Column(Modifier.weight(.60f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
-                            map(Modifier.fillMaxWidth().weight(1f))
-                            media(Modifier.fillMaxWidth().height(miniHeight))
+                            map(Modifier.fillMaxWidth().weight(1.9f))
+                            media(Modifier.fillMaxWidth().weight(1f))
                         }
                     }
                 }else{
@@ -103,8 +103,8 @@ import kotlin.math.roundToInt
                 if(wide){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                         Column(Modifier.weight(.46f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
-                            SportDial(speed,warning,true,Modifier.fillMaxWidth().weight(1f))
-                            media(Modifier.fillMaxWidth().height(miniHeight))
+                            SportDial(speed,warning,true,Modifier.fillMaxWidth().weight(1.2f))
+                            media(Modifier.fillMaxWidth().weight(1f))
                         }
                         Column(Modifier.weight(.54f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
                             navigation()
@@ -129,11 +129,10 @@ import kotlin.math.roundToInt
                             SportDial(speed,warning,false,Modifier.weight(.20f).fillMaxHeight())
                             Column(Modifier.weight(.42f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 navigation()
-                                if(!short)CompactJourney(native,Modifier.fillMaxWidth().height(40.dp))
+                                CompactJourney(native,Modifier.fillMaxWidth().weight(1f))
                             }
                             media(Modifier.weight(.38f).fillMaxHeight())
                         }
-                        if(short)CompactJourney(native,Modifier.fillMaxWidth().height(38.dp))
                     }else{
                         Row(Modifier.fillMaxWidth().height(74.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SignatureSpeed(speed,warning,Modifier.weight(.30f).fillMaxHeight())
@@ -153,7 +152,7 @@ import kotlin.math.roundToInt
                             map(Modifier.fillMaxWidth().weight(1f))
                         }
                         Column(Modifier.weight(.42f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
-                            Row(Modifier.fillMaxWidth().height(if(short)64.dp else 94.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
+                            Row(Modifier.fillMaxWidth().weight(.75f),horizontalArrangement=Arrangement.spacedBy(gap)){
                                 SignatureSpeed(speed,warning,Modifier.weight(.36f).fillMaxHeight())
                                 CompactJourney(native,Modifier.weight(.64f).fillMaxHeight())
                             }
