@@ -36,3 +36,14 @@ object GuidanceReducer {
             ?: if(preferred==null)candidates.maxByOrNull { it.postedAt } else null
     }
 }
+
+/** Derive a presentation hint only from explicitly reported guidance text. */
+fun externalManoeuvreGlyph(guidance:Guidance):ManoeuvreGlyph{
+    val title=manoeuvreGlyph(guidance.title)
+    val detail=manoeuvreGlyph(guidance.detail)
+    return when{
+        title==ManoeuvreGlyph.UNKNOWN->detail
+        detail==ManoeuvreGlyph.UNKNOWN||detail==title->title
+        else->ManoeuvreGlyph.UNKNOWN
+    }
+}
