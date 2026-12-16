@@ -17,3 +17,11 @@ object UpdatePolicy{
     }
     fun newer(asset:ReleaseAsset,installed:Long)=asset.code>installed
 }
+
+/** GPS availability is not proof of parking. Unknown speed requires explicit user confirmation,
+ * while a fresh moving fix or active navigation prevents launching the Android installer. */
+fun updateInstallBlock(navigating:Boolean,speedKmh:Float?):String?=when{
+    navigating->"Stop active navigation before installing."
+    speedKmh!=null&&speedKmh.isFinite()&&speedKmh>1f->"Vehicle movement detected. Install when safely stationary."
+    else->null
+}

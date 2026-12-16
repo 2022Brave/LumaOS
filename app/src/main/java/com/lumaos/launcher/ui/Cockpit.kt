@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.LumaViewModel
@@ -37,32 +39,19 @@ fun CockpitScreen(
     BoxWithConstraints(modifier.fillMaxSize()){
         val availableHeight=maxHeight
         val geometry=cockpitGeometry(maxWidth.value,availableHeight.value)
-        var layoutMenu by remember{mutableStateOf(false)}
         val short=geometry==CockpitGeometry.COMPACT_WIDE
         val wide=geometry!=CockpitGeometry.PORTRAIT
         val speed=dashboard.corrected(fix?.speedKmh)
         var localFraction by remember(config.mapFraction){mutableFloatStateOf(config.mapFraction)}
         val widthPx=with(LocalDensity.current){maxWidth.toPx()}.coerceAtLeast(1f)
         val nav: @Composable () -> Unit = {
-            NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=short)
+            NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=true)
         }
         val speedTile: @Composable (Modifier) -> Unit = {m->SignatureSpeed(speed,dashboardInfo.overspeed,m)}
         val mediaTile: @Composable (Modifier) -> Unit = {m->retainedMedia(m.testTag("cockpit-music-panel"),true)}
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(if(short)4.dp else 8.dp)){
-            Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Text("LumaOS",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary,modifier=Modifier.weight(1f))
-                Text(dashboardInfo.clock,style=MaterialTheme.typography.titleMedium)
-                Box{
-                    TextButton(onClick={layoutMenu=true},contentPadding=PaddingValues(horizontal=4.dp)){Text(config.layout.label)}
-                    DropdownMenu(expanded=layoutMenu,onDismissRequest={layoutMenu=false}){CockpitLayout.entries.forEach{layout->DropdownMenuItem(text={Text(layout.label)},onClick={layoutMenu=false;onChange(config.copy(layout=layout))})}}
-                }
-                if(!short)Text(dashboardInfo.date,style=MaterialTheme.typography.labelSmall,maxLines=1)
-                if(!short)dashboardInfo.weather?.let{Text(it+" · Open-Meteo",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))}
-                if(fix==null)TextButton(onClick=onLocation,contentPadding=PaddingValues(horizontal=4.dp)){Text("GPS")}
-                TextButton(onClick=onControls,contentPadding=PaddingValues(horizontal=4.dp)){Text("Controls")}
-                if(!short)TextButton(onClick=onCustomize,contentPadding=PaddingValues(horizontal=4.dp)){Text("Style")}
-                if(editEnabled)TextButton(onClick=onFinishEdit){Text("Done")}
-            }
+            // Only show an editing affordance while resizing; layout and style live in Settings.
+            if(editEnabled)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick=onFinishEdit){Text("Done resizing")}}
             if(dashboardInfo.overspeed)Text("Personal speed threshold exceeded: ${dashboard.warningKmh} km/h",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.error)
             if(recovery!=null&&native.route==null&&!native.busy){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -96,16 +85,16 @@ fun CockpitScreen(
                         }
                     }else if(wide){
                         Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            val mapWeight=localFraction.coerceIn(.52f,.70f)
+                            val mapWeight=localFraction.coerceIn(.50f,.60f)
                             val mapPane: @Composable () -> Unit = {Box(Modifier.fillMaxSize()){retainedMap(Modifier.fillMaxSize())}}
                             val infoPane: @Composable () -> Unit = {
                                 Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                                    Box(Modifier.weight(1f).fillMaxWidth()){nav()}
-                                    if(availableHeight>=260.dp)Row(Modifier.fillMaxWidth().height(54.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                                        speedTile(Modifier.weight(.38f).fillMaxHeight())
-                                        CompactJourney(native,Modifier.weight(.62f).fillMaxHeight())
+                                    nav()
+                                    Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                                        speedTile(Modifier.weight(.40f).fillMaxHeight())
+                                        CompactJourney(native,Modifier.weight(.60f).fillMaxHeight())
                                     }
-                                    mediaTile(Modifier.fillMaxWidth().height(if(availableHeight>=340.dp)108.dp else 82.dp))
+                                    mediaTile(Modifier.fillMaxWidth().weight(1.25f))
                                 }
                             }
                             Box(Modifier.weight(if(config.mapFirst)mapWeight else 1-mapWeight).fillMaxHeight()){if(config.mapFirst)mapPane()else infoPane()}
@@ -113,8 +102,8 @@ fun CockpitScreen(
                             Box(Modifier.weight(if(config.mapFirst)1-mapWeight else mapWeight).fillMaxHeight()){if(config.mapFirst)infoPane()else mapPane()}
                         }
                     }else{
-                        Row(Modifier.fillMaxWidth().heightIn(min=80.dp),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-                            speedTile(Modifier.width(96.dp).height(88.dp))
+                        Row(Modifier.fillMaxWidth().heightIn(min=72.dp),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+                            speedTile(Modifier.width(96.dp).height(80.dp))
                             Column(Modifier.weight(1f)){nav()}
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}
@@ -130,21 +119,29 @@ fun CockpitScreen(
 @Composable internal fun SignatureSpeed(speed:Float?,warning:Boolean,modifier:Modifier=Modifier){
     val accent=if(warning)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val track=MaterialTheme.colorScheme.outlineVariant
-    val arc by animateFloatAsState((speed?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Speed arc")
+    val reading=speed?.takeIf{it.isFinite()&&it>=0f}
+    val arc by animateFloatAsState((reading?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Speed arc")
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
             val tileHeight=maxHeight
-            if(tileHeight>=105.dp){
-                Canvas(Modifier.fillMaxSize().padding(9.dp)){
-                    val d=size.minDimension*.90f
+            val tileWidth=maxWidth
+            if(tileHeight>=92.dp&&tileWidth>=96.dp){
+                Canvas(Modifier.fillMaxSize().padding(8.dp)){
+                    val d=size.minDimension*.86f
                     val top=androidx.compose.ui.geometry.Offset((size.width-d)/2,(size.height-d)/2)
                     val bounds=androidx.compose.ui.geometry.Size(d,d)
-                    drawArc(track,135f,270f,false,top,bounds,style=Stroke(7.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round))
-                    if(speed!=null)drawArc(accent,135f,270f*arc,false,top,bounds,style=Stroke(7.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round))
+                    val width=if(d>140.dp.toPx())9.dp.toPx() else 6.dp.toPx()
+                    val cap=androidx.compose.ui.graphics.StrokeCap.Round
+                    val highlight=androidx.compose.ui.graphics.lerp(accent,androidx.compose.ui.graphics.Color.White,.40f)
+                    drawArc(track,145f,250f,false,top,bounds,style=Stroke(width,cap=cap))
+                    if(reading!=null&&arc>0f){
+                        drawArc(accent.copy(alpha=.14f),145f,250f*arc,false,top,bounds,style=Stroke(width+5.dp.toPx(),cap=cap))
+                        drawArc(brush=androidx.compose.ui.graphics.Brush.linearGradient(listOf(accent,highlight),start=androidx.compose.ui.geometry.Offset(0f,size.height),end=androidx.compose.ui.geometry.Offset(size.width,0f)),startAngle=145f,sweepAngle=250f*arc,useCenter=false,topLeft=top,size=bounds,style=Stroke(width,cap=cap))
+                    }
                 }
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){
-                Text(speed?.roundToInt()?.toString()?:"—",style=if(tileHeight>=110.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,color=if(warning)accent else MaterialTheme.colorScheme.onSurface)
+                Text(reading?.roundToInt()?.toString()?:"—",style=if(tileHeight>=110.dp&&tileWidth>=125.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold,color=if(warning)accent else MaterialTheme.colorScheme.onSurface,maxLines=1)
                 Text("km/h",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -174,7 +171,7 @@ fun CockpitScreen(
     SignatureSurface(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
             val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)manoeuvreGlyph(p.nextInstruction) else if(!hasNative&&guidance!=null)manoeuvreGlyph(guidance.title) else ManoeuvreGlyph.UNKNOWN
-            if(hint!=ManoeuvreGlyph.UNKNOWN&&!compact)ManoeuvreIcon(hint)
+            if(hint!=ManoeuvreGlyph.UNKNOWN)ManoeuvreIcon(hint)
             Column(Modifier.weight(1f)){
                 if(!compact)Text(if(hasNative)"LumaOS navigation" else guidance?.provider?.label?:"Navigation",style=MaterialTheme.typography.labelMedium)
                 val title=when{
@@ -187,7 +184,7 @@ fun CockpitScreen(
                     guidance!=null->guidance.title
                     else->"Choose a destination"
                 }
-                Text(title,style=if(compact)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,maxLines=if(compact)1 else 2,overflow=TextOverflow.Ellipsis)
+                Text(title,style=if(compact)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
                 if(hasNative&&!native.busy&&p?.turnDistanceM!=null&&!p.gpsLost&&!p.offRoute&&!p.arrived)Text(distanceLabel(p.turnDistanceM)+if(compact)"" else " to manoeuvre",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary,maxLines=1)
                 else if(!hasNative)guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)}
                 if(hasNative&&!native.busy) p?.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
@@ -196,7 +193,7 @@ fun CockpitScreen(
             if(hasNative&&compact){
                 var actions by remember{mutableStateOf(false)}
                 Box{
-                    TextButton(onClick={actions=true},contentPadding=PaddingValues(horizontal=4.dp)){Text("⋯")}
+                    IconButton(onClick={actions=true},modifier=Modifier.size(48.dp)){Text("⋯",modifier=Modifier.semantics{contentDescription="Navigation actions"})}
                     DropdownMenu(expanded=actions,onDismissRequest={actions=false}){
                         if(original!=null)DropdownMenuItem(text={Text("Resume")},onClick={actions=false;onResume()},enabled=!native.busy)
                         else if(p?.remainingM!=null&&!p.arrived&&!native.busy)DropdownMenuItem(text={Text("Pit stop")},onClick={actions=false;onPit()})
@@ -247,7 +244,7 @@ fun CockpitScreen(
 private fun distanceLabel(m:Double)=if(m>=1000)String.format(java.util.Locale.getDefault(),"%.1f km",m/1000)else "${m.roundToInt()} m"
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun CockpitEditor(config:CockpitConfig,onChange:(CockpitConfig)->Unit,onPreset:(CockpitPreset)->Unit,onSavePersonal:()->Unit,onResize:()->Unit,onClose:()->Unit,canResize:Boolean=true){
-    AlertDialog(onDismissRequest=onClose,title={Text("Customize cockpit")},text={
+    AlertDialog(onDismissRequest=onClose,modifier=Modifier.widthIn(max=640.dp).fillMaxWidth(.90f),properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false),title={Text("Customize cockpit")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Visual family",style=MaterialTheme.typography.titleMedium)
             VisualFamily.entries.forEach{family->FilterChip(config.family==family,{onChange(config.copy(family=family,layout=CockpitLayout.SPLIT))},{Text(family.label)})}
@@ -258,6 +255,8 @@ private fun distanceLabel(m:Double)=if(m>=1000)String.format(java.util.Locale.ge
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MusicStyle.entries.forEach{s->FilterChip(config.music==s,{onChange(config.copy(music=s))},{Text(s.label)})}}
             Text("Dock placement")
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){DockSide.entries.forEach{s->FilterChip(config.dock==s,{onChange(config.copy(dock=s))},{Text(s.label)})}}
+            Text("Cockpit layout")
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){CockpitLayout.entries.forEach{layout->FilterChip(config.layout==layout,{onChange(config.copy(layout=layout))},{Text(layout.label)})}}
             Text("Split layout")
             TextButton(onClick={onChange(config.copy(mapFirst=!config.mapFirst))}){Text("Swap map and music")}
             Slider(config.mapFraction,{onChange(config.copy(mapFraction=it))},valueRange=0.50f..0.73f)

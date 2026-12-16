@@ -1,4 +1,5 @@
 package com.lumaos.launcher.ui
+import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,10 +13,12 @@ import com.lumaos.launcher.BuildConfig
 import com.lumaos.launcher.data.*
 import kotlinx.coroutines.*
 
-@Composable fun UpdatePanel(canInstallNow:Boolean){
+@Composable fun UpdatePanel(installBlock:String?,onStopNative:(()->Unit)?=null){
     val context=LocalContext.current
     val updater=remember{OtaUpdater(context)}
-    val installAllowed by rememberUpdatedState(canInstallNow)
+    val currentBlock by rememberUpdatedState(installBlock)
+    var verifiedIntent by remember{mutableStateOf<Intent?>(null)}
+    var confirmInstall by remember{mutableStateOf(false)}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val scope=rememberCoroutineScope()
     var state by remember{mutableStateOf(OtaState())}
@@ -26,7 +29,7 @@ import kotlinx.coroutines.*
     LaunchedEffect(lifecycle){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             while(true){
-                if(!busy&&(state.phase=="idle"||state.phase=="downloading"||state.phase=="downloaded")){
+                if(!busy&&(state.phase=="idle"||state.phase=="downloading")){
                     busy=true
                     try{state=updater.poll()}catch(e:CancellationException){throw e}catch(e:Exception){state=OtaState("error","Cannot read update state.")}finally{busy=false}
                 }
@@ -47,21 +50,45 @@ import kotlinx.coroutines.*
             when(state.phase){
                 "available"->Button(onClick={run{updater.download()}},enabled=!busy&&!BuildConfig.DEBUG){Text("Download update")}
                 "downloaded"->Button(onClick={run{
-                    if(!updater.canInstall()){context.startActivity(updater.permissionIntent());state.copy(detail="Allow installation from LumaOS, then return.")}
-                    else{
-                        val intent=updater.installIntent()
-                        if(installAllowed&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
-                            context.startActivity(intent);state.copy(detail="Verified APK. Confirm installation in Android.")
-                        }else state.copy(detail="Installation deferred. Return while safely parked with navigation stopped.")
-                    }
-                }},enabled=!busy&&!BuildConfig.DEBUG&&canInstallNow){Text("Verify and install")}
+                    verifiedIntent=updater.installIntent()
+                    if(currentBlock==null)confirmInstall=true
+                    state.copy(detail=if(currentBlock==null)"Security checks passed. Confirm installation." else "Security checks passed. "+currentBlock)
+                }},enabled=!busy&&!BuildConfig.DEBUG){Text("Verify and install")}
                 "downloading"->Text("You can leave this screen or turn off the display.",style=MaterialTheme.typography.bodySmall)
                 else->OutlinedButton(onClick={run{updater.check()}},enabled=!busy){Text("Check for updates")}
             }
-            if(state.phase in listOf("downloading","downloaded","error"))TextButton(onClick={run{updater.cancel();OtaState()}},enabled=!busy){Text("Clear update")}
+            if(state.phase in listOf("downloading","downloaded","error"))TextButton(onClick={run{verifiedIntent=null;confirmInstall=false;updater.cancel();OtaState()}},enabled=!busy){Text("Clear update")}
             if(BuildConfig.DEBUG)Text("Development APK: stable installation disabled.",style=MaterialTheme.typography.bodySmall)
-            else if(!canInstallNow)Text("Install only while safely parked and after ending navigation.",style=MaterialTheme.typography.bodySmall)
+            else {
+                installBlock?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
+                if(installBlock!=null&&onStopNative!=null)OutlinedButton(onClick=onStopNative){Text("Stop LumaOS navigation")}
+                if(verifiedIntent!=null&&installBlock==null&&state.phase=="downloaded")TextButton(onClick={confirmInstall=true},enabled=!busy){Text("Install verified update")}
+                Text("No GPS fix is required. Confirm you are safely stationary before installing.",style=MaterialTheme.typography.bodySmall)
+            }
             Text("APK checksum, package, version and pinned certificate must match before Android installation.",style=MaterialTheme.typography.bodySmall)
         }
     }
+    if(confirmInstall&&verifiedIntent!=null)AlertDialog(
+        onDismissRequest={confirmInstall=false},
+        title={Text("Install verified update?")},
+        text={Text(currentBlock?:"Confirm that you are safely stationary and not driving. Android will ask you to approve the installation.")},
+        confirmButton={Button(onClick={
+            confirmInstall=false
+            run{
+                // Re-verify at the actual installation request, including checksum and pinned certificate.
+                val intent=updater.installIntent()
+                if(currentBlock!=null||!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
+                    state.copy(detail=currentBlock?:"Return to LumaOS to install.")
+                }else if(!updater.canInstall()){
+                    context.startActivity(updater.permissionIntent())
+                    state.copy(detail="Allow installation from LumaOS, then return and tap Install verified update.")
+                }else{
+                    context.startActivity(intent)
+                    state.copy(detail="Verified APK. Confirm installation in Android.")
+                }
+            }
+        },enabled=currentBlock==null&&!busy){Text("I am stationary — install")}},
+        dismissButton={TextButton(onClick={confirmInstall=false}){Text("Cancel")}}
+    )
+
 }

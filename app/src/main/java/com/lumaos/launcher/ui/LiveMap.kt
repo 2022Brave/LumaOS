@@ -1,5 +1,6 @@
 package com.lumaos.launcher.ui
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -137,7 +138,9 @@ private fun pointJson(point:Coordinates?):String{
         m.setStyle(builder){style->
             if(!closed&&generation==styleGeneration){
                         style.addSource(GeoJsonSource("luma-route",routeJson(null)))
-                        style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f)))
+                        style.addLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor("#10231E"),lineWidth(11f),lineCap("round"),lineJoin("round")))
+                        style.addLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(routeColor),lineOpacity(.28f),lineWidth(9f),lineCap("round"),lineJoin("round")))
+                        style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f),lineCap("round"),lineJoin("round")))
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
                         style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor(routeColor),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
                         style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
@@ -147,7 +150,7 @@ private fun pointJson(point:Coordinates?):String{
             }
         }
     }
-    LaunchedEffect(ready,routeColor,marker){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.addImage("luma-vehicle",marker)}}
+    LaunchedEffect(ready,routeColor,marker){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.addImage("luma-vehicle",marker)}}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
     LaunchedEffect(ready,fix){
         if(ready){
@@ -183,7 +186,9 @@ private fun pointJson(point:Coordinates?):String{
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
         }
         if(ready&&fix==null)Surface(Modifier.align(Alignment.TopStart).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text("Waiting for GPS",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
-        if(!ready)Surface(Modifier.align(Alignment.Center),shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
+        if(!ready)Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
+            Surface(shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
+        }
     }
 }
 
