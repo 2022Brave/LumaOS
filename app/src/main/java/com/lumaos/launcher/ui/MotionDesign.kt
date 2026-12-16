@@ -24,7 +24,7 @@ val LocalMotionBudget=staticCompositionLocalOf{MotionBudget(1,60f)}
 @Composable fun <T> motionSpec():FiniteAnimationSpec<T>{
     return when(LocalMotionBudget.current.level){
         0->snap()
-        1->tween(140,easing=FastOutSlowInEasing)
+        1->tween(140,easing=CubicBezierEasing(0.22f,1f,0.36f,1f))
         2->spring(dampingRatio=0.88f,stiffness=Spring.StiffnessMedium)
         else->spring(dampingRatio=0.76f,stiffness=Spring.StiffnessMediumLow)
     }
@@ -33,7 +33,7 @@ val LocalMotionBudget=staticCompositionLocalOf{MotionBudget(1,60f)}
     val progress=remember{Animatable(0f)}
     val budget=LocalMotionBudget.current
     LaunchedEffect(budget.level){
-        if(budget.level>0)progress.animateTo(1f,tween(if(budget.level==1)260 else 480,easing=FastOutSlowInEasing))
+        if(budget.level>0)progress.animateTo(1f,tween(if(budget.level==1)260 else 480,easing=CubicBezierEasing(0.22f,1f,0.36f,1f)))
         onFinished()
     }
     Box(modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center){

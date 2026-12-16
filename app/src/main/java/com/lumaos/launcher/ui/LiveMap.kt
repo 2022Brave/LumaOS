@@ -138,7 +138,7 @@ private fun pointJson(point:Coordinates?):String{
         m.setStyle(builder){style->
             if(!closed&&generation==styleGeneration){
                         style.addSource(GeoJsonSource("luma-route",routeJson(null)))
-                        style.addLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor("#10231E"),lineWidth(11f),lineCap("round"),lineJoin("round")))
+                        style.addLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(if(dark)"#071014" else "#FFFFFF"),lineWidth(11f),lineCap("round"),lineJoin("round")))
                         style.addLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(routeColor),lineOpacity(.28f),lineWidth(9f),lineCap("round"),lineJoin("round")))
                         style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f),lineCap("round"),lineJoin("round")))
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
@@ -175,12 +175,17 @@ private fun pointJson(point:Coordinates?):String{
             if(motion.level==0)m.moveCamera(update)else m.animateCamera(update,220)
         }
     }
-    Box(modifier){
+    BoxWithConstraints(modifier){
+        val showZoom=maxHeight>=300.dp
         AndroidView(factory={view},modifier=Modifier.fillMaxSize())
         Column(Modifier.align(Alignment.TopEnd).padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             FilledTonalIconButton(onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
             FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
             FilledTonalIconButton(onClick={togglePerspective()},modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
+            if(showZoom){
+                FilledTonalIconButton(onClick={map?.moveCamera(CameraUpdateFactory.zoomIn())},enabled=ready,modifier=Modifier.size(48.dp)){Text("+",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom in"})}
+                FilledTonalIconButton(onClick={map?.moveCamera(CameraUpdateFactory.zoomOut())},enabled=ready,modifier=Modifier.size(48.dp)){Text("−",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom out"})}
+            }
         }
         Surface(Modifier.align(Alignment.BottomStart).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)

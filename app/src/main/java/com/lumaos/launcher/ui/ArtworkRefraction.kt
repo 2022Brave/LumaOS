@@ -22,9 +22,18 @@ half4 main(float2 p) {
     float2 q = uv - float2(0.5);
     float edge = max(abs(q.x), abs(q.y));
     float rim = smoothstep(0.30, 0.50, edge);
-    float2 shift = q * rim * 0.035 * min(extent.x, extent.y);
-    float2 sampleAt = clamp(p - shift, float2(0.5), extent - float2(0.5));
-    return artwork.eval(sampleAt);
+    float span = min(extent.x, extent.y);
+    float2 shift = q * rim * 0.052 * span;
+    float2 low = float2(0.5);
+    float2 high = extent - low;
+    float2 sampleAt = clamp(p - shift, low, high);
+    half4 base = artwork.eval(sampleAt);
+    // A restrained chromatic rim, only on the real artwork pixels.
+    float2 split = q * rim * min(1.6, span * 0.003);
+    half4 red = artwork.eval(clamp(sampleAt - split, low, high));
+    half4 blue = artwork.eval(clamp(sampleAt + split, low, high));
+    half3 rgb = half3(min(red.r, base.a), base.g, min(blue.b, base.a));
+    return half4(mix(base.rgb, rgb, half(rim * 0.5)), base.a);
 }
 """
 
