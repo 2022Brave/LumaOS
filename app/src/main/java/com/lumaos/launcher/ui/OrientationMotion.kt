@@ -17,7 +17,7 @@ import com.lumaos.launcher.core.continuityChanged
 import com.lumaos.launcher.core.continuityOffsetDp
 
 // Read animated value in draw phase; avoid recomposing the whole map every frame.
-val LocalOrientationProgress=staticCompositionLocalOf<State<Float>>{mutableFloatStateOf(1f)}
+val LocalOrientationProgress=compositionLocalOf<State<Float>>{mutableFloatStateOf(1f)}
 @Composable
 fun rememberOrientationProgress(budget:MotionBudget):State<Float>{
     val configuration=LocalConfiguration.current

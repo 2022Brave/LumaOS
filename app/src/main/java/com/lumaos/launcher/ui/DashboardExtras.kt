@@ -70,16 +70,19 @@ data class DashboardInfo(val clock:String="",val date:String="",val weather:Stri
     return DashboardInfo(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(wall)),DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(wall)),text,settings.warning&&warning)
 }
 @Composable fun DashboardSettingsPanel(settings:DashboardSettings,enabled:Boolean,onChange:(DashboardSettings)->Unit){
+    // Draft slider state remains stable while GPS and dashboard telemetry update.
+    var speedDraft by remember(settings.speedCorrection){mutableFloatStateOf(settings.speedCorrection.toFloat())}
+    var warningDraft by remember(settings.warningKmh){mutableFloatStateOf(settings.warningKmh.toFloat())}
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("Dashboard",style=MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Online weather");Switch(settings.weather,{onChange(settings.copy(weather=it))},enabled=enabled)}
         Text("Optional: sends rounded location to Open-Meteo.com every 15 minutes while visible. Non-commercial free service. Weather is a model estimate, not vehicle sensor data.",style=MaterialTheme.typography.bodySmall)
-        Text("Display speed correction: ${settings.speedCorrection}%")
-        Slider(settings.speedCorrection.toFloat(),{onChange(settings.copy(speedCorrection=it.roundToInt()))},valueRange=-10f..10f,steps=19,enabled=enabled)
+        Text("Display speed correction: ${speedDraft.roundToInt()}%")
+        Slider(speedDraft,{speedDraft=it},onValueChangeFinished={onChange(settings.copy(speedCorrection=speedDraft.roundToInt()))},valueRange=-10f..10f,steps=19,enabled=enabled)
         Text("Display calibration only; actual GPS speed is used for navigation and warnings.",style=MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Overspeed warning");Switch(settings.warning,{onChange(settings.copy(warning=it))},enabled=enabled)}
-        Text("Personal warning threshold: ${settings.warningKmh} km/h")
-        Slider(settings.warningKmh.toFloat(),{onChange(settings.copy(warningKmh=it.roundToInt()))},valueRange=20f..160f,steps=27,enabled=enabled&&settings.warning)
+        Text("Personal warning threshold: ${warningDraft.roundToInt()} km/h")
+        Slider(warningDraft,{warningDraft=it},onValueChangeFinished={onChange(settings.copy(warningKmh=warningDraft.roundToInt()))},valueRange=20f..160f,steps=27,enabled=enabled&&settings.warning)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Short warning sound");Switch(settings.sound,{onChange(settings.copy(sound=it))},enabled=enabled&&settings.warning)}
         Text("Personal threshold, not verified legal speed limit. Sound is suppressed during navigation guidance. Configure only while safely parked.",style=MaterialTheme.typography.bodySmall)
     }

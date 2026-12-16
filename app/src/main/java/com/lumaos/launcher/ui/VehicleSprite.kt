@@ -32,3 +32,24 @@ internal fun vehicleSprite(density:Float,accent:Int):Bitmap{
     round(45f,10f,51f,23f,3f,accent)
     return bitmap
 }
+
+/** Native arrow glyph, independent of whether GPS has a valid course. */
+internal fun navigationArrowSprite(density:Float,accent:Int,known:Boolean):Bitmap{
+    val d=density.coerceIn(1f,3f)
+    val side=(38*d).toInt()
+    val bitmap=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
+    bitmap.density=(160*d).toInt()
+    val canvas=Canvas(bitmap)
+    canvas.scale(side/76f,side/76f)
+    val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+    val path=Path().apply{moveTo(38f,6f);lineTo(65f,65f);lineTo(38f,51f);lineTo(11f,65f);close()}
+    paint.color=0x99000000.toInt();paint.style=Paint.Style.STROKE;paint.strokeWidth=8f;paint.strokeJoin=Paint.Join.ROUND;canvas.drawPath(path,paint)
+    paint.color=accent;paint.style=Paint.Style.FILL;canvas.drawPath(path,paint)
+    paint.color=Color.WHITE;paint.style=Paint.Style.STROKE;paint.strokeWidth=3f;canvas.drawPath(path,paint)
+    if(!known){
+        // A small central ring differentiates an unoriented position glyph from a measured course.
+        paint.style=Paint.Style.FILL;paint.color=0xff17212c.toInt();canvas.drawCircle(38f,36f,6f,paint)
+        paint.color=Color.WHITE;paint.style=Paint.Style.STROKE;paint.strokeWidth=2f;canvas.drawCircle(38f,36f,6f,paint)
+    }
+    return bitmap
+}
