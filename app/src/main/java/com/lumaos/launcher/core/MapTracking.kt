@@ -36,7 +36,10 @@ fun offsetPoint(point:Coordinates,heading:Double,meters:Double):Coordinates{
 enum class ManoeuvreGlyph{LEFT,RIGHT,STRAIGHT,UTURN,ROUNDABOUT,ARRIVAL,UNKNOWN}
 /** Conservative English-only presentation hint. Unrecognized instructions retain text only. */
 fun manoeuvreGlyph(instruction:String):ManoeuvreGlyph{
+    // Provider notification titles sometimes prepend an explicit manoeuvre distance.
+    // Strip only a recognized distance prefix; do not infer direction from a road name.
     val s=instruction.trim().lowercase(java.util.Locale.ROOT)
+        .replaceFirst(Regex("""^(?:in\s+)?\d+(?:[.,]\d+)?\s*(?:kilometers|kilometres|meters|metres|km|mi|ft|m)\s*[,·:–—-]?\s+"""),"")
     return when{
         s.startsWith("arrive")||s.startsWith("you have arrived")->ManoeuvreGlyph.ARRIVAL
         s.startsWith("make a u-turn")||s.startsWith("u-turn")||s.startsWith("make a u turn")->ManoeuvreGlyph.UTURN

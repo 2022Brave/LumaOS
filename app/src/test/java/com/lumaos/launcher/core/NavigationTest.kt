@@ -18,6 +18,13 @@ class NavigationTest{
         assertEquals("Turn right in 450 m",g.title)
         assertEquals("",g.detail)
     }
+    @Test fun externalHintsOnlyUseRecognizedUnambiguousInstructions(){
+        val g=Guidance(Provider.GOOGLE,"g","In 450 m, turn right","Continue on road",1)
+        assertEquals(ManoeuvreGlyph.RIGHT,externalManoeuvreGlyph(g))
+        assertEquals(ManoeuvreGlyph.LEFT,externalManoeuvreGlyph(g.copy(title="450 m",detail="Keep left")))
+        assertEquals(ManoeuvreGlyph.UNKNOWN,externalManoeuvreGlyph(g.copy(detail="Turn left")))
+        assertEquals(ManoeuvreGlyph.UNKNOWN,externalManoeuvreGlyph(g.copy(title="450 m Right Road",detail="")))
+    }
     @Test fun explicitProviderDoesNotFallBack(){assertNull(GuidanceReducer.choose(listOf(sample()),Provider.WAZE))}
     @Test fun emptySnapshotClears(){assertNull(GuidanceReducer.choose(emptyList()))}
     @Test fun providersNeverMerged(){val s=listOf(sample(),sample("com.waze",time=2));assertEquals(Provider.WAZE,GuidanceReducer.choose(s)?.provider);assertEquals(Provider.GOOGLE,GuidanceReducer.choose(s,Provider.GOOGLE)?.provider)}

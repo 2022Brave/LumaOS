@@ -5,3 +5,4 @@ Start from verified signed 2.0.9. Keep conservative map rendering and optical sh
 - Typography: native system sans, tabular numerals, consistent weight/spacing inspired by shared font references; no external font binaries or license claims.
 - Cockpit: consistent seams and width-aware camera reframing, no new optical effects.
 - Regression tests for GPS and media capability policy. Real devices and actual media apps still need testing. No change to version until compile checks pass and release candidate is prepared.
+- Follow-up: reject media actions across a session handover, recognize explicit distance-prefixed external manoeuvre text with conflicting directions suppressed, correct Aqua end inset and Trackline redundant inner inset. No third-party route geometry is inferred.

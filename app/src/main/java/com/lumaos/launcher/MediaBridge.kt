@@ -123,11 +123,12 @@ object MediaBridge{
         if(duration<=0||!s.supports(PlaybackState.ACTION_SEEK_TO))false else{c.transportControls.seekTo(position.coerceIn(0,duration));true}
     }
     private fun command(action:(MediaController,MediaSnapshot)->Boolean):Boolean{
-        // Refresh at the moment of a command; never broadcast to unrelated apps.
+        // A handover between a button press and refresh must not control a different session.
+        val intended=selected?:return false
         refresh()
         val c=controller?:return false
         val snapshot=_state.value
-        if(snapshot.packageName!=c.packageName)return false
+        if(selected!=intended||snapshot.packageName!=c.packageName)return false
         return runCatching{action(c,snapshot)}.getOrDefault(false)
     }
 }
