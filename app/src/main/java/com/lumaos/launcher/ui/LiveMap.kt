@@ -120,7 +120,7 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
     var idleRevision by remember{mutableIntStateOf(0)}
     var mapGlass by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
     var capturePending by remember{mutableStateOf(false)}
-    val glassAllowed=experimental&&mapGlassCaptureAllowed(Build.VERSION.SDK_INT,motion.level,viewportWidth,viewportHeight,hardware,cameraMoving)
+    val glassAllowed=experimental&&route==null&&mapGlassCaptureAllowed(Build.VERSION.SDK_INT,motion.level,viewportWidth,viewportHeight,hardware,cameraMoving)
     val latestGlassAllowed by rememberUpdatedState(glassAllowed)
     val immersive=LocalImmersiveMap.current
     val line=remember(route){routeJson(route)}
@@ -169,6 +169,9 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
             if(!closed){
                 map=m
                 m.uiSettings.isCompassEnabled=true
+                // Keep the SDK attribution dialog, but separate its button from the copyright label.
+                m.uiSettings.setAttributionGravity(android.view.Gravity.BOTTOM or android.view.Gravity.RIGHT)
+                m.uiSettings.setLogoEnabled(false)
                 val lat=savedLat;val lon=savedLon
                 val restored=viewport.last?:if(lat!=null&&lon!=null&&savedZoom>=3.0)MapViewport(Coordinates(lat,lon),savedZoom,savedBearing,savedTilt) else viewport.initial(latestFix,latestRoute)
                 if(restored!=null){applyViewport(m,restored);firstCamera=false}
@@ -256,7 +259,7 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
         val effectiveZoom=if(zoom<8)15.5 else zoom
         val point=forwardCameraPoint(target,fix,headingUp,effectiveZoom,viewportHeight)
         val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.lat,point.lon)).zoom(effectiveZoom).bearing(target.bearing).tilt(preferredMapTilt(perspective)).build())
-        if(firstCamera||currentMotion==0){map?.moveCamera(update);firstCamera=false}
+        if(firstCamera||currentMotion==0||resized){map?.moveCamera(update);firstCamera=false}
         else map?.animateCamera(update,if(currentMotion==1)220 else 400)
     }
     fun togglePerspective(){
@@ -272,7 +275,7 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width})
         if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())
         AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)),
-            enter=fadeIn(tween(if(motion.level==0)0 else 180)),exit=fadeOut(tween(if(motion.level==0)0 else 180))){
+            enter=fadeIn(tween(0)),exit=fadeOut(tween(0))){
         Box(Modifier.clip(RoundedCornerShape(22.dp))){
         val backdrop=mapGlass
         if(backdrop!=null&&glassAllowed){

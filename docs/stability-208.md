@@ -1,0 +1,5 @@
+# Stability and usability 2.0.8 development
+- Restore five-second automatic immersive preference once. Map controls overlay the expanded map after its first fullscreen entry. Other cockpit/music layouts change bounds discretely after touch release; no resize animation. Settings never immersive.
+- Search preserves prior results while fetching, disables stale actions, debounces requests and checks generation. Region filter uses device locale country (explicit Worldwide toggle), and real results rank by accent-insensitive query/address match. Photon documented countrycode and location bias; no extra paid API. Region is not inferred from GPS. Provider completeness not guaranteed.
+- More legible native typography, system-managed display refresh unchanged, map snapshot only off-route and opt-in. Artwork shader now also opt-in. SDK attribution button separated from text.
+- Physical flicker, map renderer performance, cutout correctness and search relevance remain acceptance tests. No signing or OTA changes.
