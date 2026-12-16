@@ -97,3 +97,14 @@ class MarkerTracking{
         return next
     }
 }
+
+/** Existing provider text layers only. Do not force collision overlap or invent names. */
+fun readableLabelColor(id:String):String?{
+    val name=id.lowercase(java.util.Locale.ROOT)
+    if(listOf("water","shield","housenumber","house_number").any{name.contains(it)})return null
+    return when{
+        listOf("road","street","highway","transportation","motorway").any{name.contains(it)}->"#E1E8ED"
+        listOf("place","poi","landmark","park").any{name.contains(it)}->"#C4D0D8"
+        else->null
+    }
+}

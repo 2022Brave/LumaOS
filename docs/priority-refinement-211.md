@@ -1,0 +1,8 @@
+# 2.1.0 recording follow-up
+- Shared movable map composition across direct Cockpit/Map transitions, only while a map pane is visible. Release the native view on Search, Music, Settings and layouts without a map; retaining a GPU renderer offscreen is intentionally avoided. Preserve viewport memory. Check native surface reparenting on real devices; emulator success cannot prove that black frames are gone.
+- Increase existing online dark-style label contrast without altering label placement or inventing names. Offline PMTiles still lack bundled fonts and symbol labels. Slow map load offers a retry after 15 seconds.
+- Refresh provider arbitration once per second and request listeners in place on recovery/provider enable; strict 10-second/50m validity unchanged. Do not fabricate GPS, course or speed; outages can persist if the device has no reliable measurement.
+- Compact search uses a fixed query row and scrollable results, hides dock while keyboard visible, closes keyboard when selecting results. Deduplicate result keys.
+- Signature compact geometry and artwork sizing; responsive schematic music style picker, actual player remains controlled by Android MediaSession. Preview drawings are not live player animations.
+- Report actual transferred bytes and distinguish pending/connecting/waiting/downloading; unknown count is indeterminate, never claim completion until DownloadManager reports success. Keep signing and checksum checks intact.
+- Acceptance: physical Cockpit/Map transitions, landscape keyboard incl OEM IME, GPS interruptions in motion, map labels, battery/thermal, and release-mode download progress.

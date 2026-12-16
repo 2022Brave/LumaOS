@@ -102,6 +102,8 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     val view=remember(context){MapLibre.getInstance(context);MapView(context,org.maplibre.android.maps.MapLibreMapOptions().textureMode(texture)).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
+    var styleTimedOut by remember{mutableStateOf(false)}
+    var styleRetry by remember{mutableIntStateOf(0)}
     var follow by rememberSaveable{mutableStateOf(true)}
     var headingUp by rememberSaveable{mutableStateOf(true)}
     var perspective by rememberSaveable{mutableStateOf(false)}
@@ -213,11 +215,12 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     }
     // Reload the basemap in place, not the camera or view. Ignore callbacks from superseded styles.
     var styleGeneration by remember{mutableIntStateOf(0)}
-    LaunchedEffect(map,dark,localPath){
+    LaunchedEffect(map,dark,localPath,styleRetry){
         if(closed)return@LaunchedEffect
         val m=map?:return@LaunchedEffect
         val generation=++styleGeneration
         ready=false
+        styleTimedOut=false
         sourceUpdates.clear()
         mapGlass=null
         val builder=if(localPath==null)Style.Builder().fromUri(onlineMapStyle(dark)) else Style.Builder().fromJson(localStyle(localPath,dark))
@@ -227,6 +230,9 @@ val LocalMapTextureSurface=compositionLocalOf{false}
                             // Retain provider geometry, labels and all non-road layers.
                             style.layers.filterIsInstance<LineLayer>().forEach{layer->
                                 readableRoadColor(layer.id)?.let{color->layer.setProperties(lineColor(color))}
+                            }
+                            style.layers.filterIsInstance<SymbolLayer>().forEach{layer->
+                                readableLabelColor(layer.id)?.let{color->layer.setProperties(textColor(color),textHaloColor("#10171C"),textHaloWidth(1.2f))}
                             }
                         }
                         style.addSource(GeoJsonSource("luma-route",routeJson(null)))
@@ -242,8 +248,11 @@ val LocalMapTextureSurface=compositionLocalOf{false}
                 // Some styles initialize the camera at world scale; restore presentation only.
                 if(m.cameraPosition.zoom<3.0)viewport.initial(latestFix,latestRoute)?.let{applyViewport(m,it)}
                 ready=true
+                styleTimedOut=false
             }
         }
+        delay(15000)
+        if(!closed&&!ready&&generation==styleGeneration)styleTimedOut=true
     }
     LaunchedEffect(ready,routeColor,marker){if(!closed&&ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.addImage("luma-neutral-arrow",neutralMarker);map?.style?.addImage("luma-vehicle",marker)}}
     LaunchedEffect(ready,line){if(!closed&&ready&&sourceUpdates.changed("route",line))map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
@@ -335,9 +344,15 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         Surface(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
         }
-        if(ready&&(fix==null||vehicleMarkerHeading(fix)==null))Surface(Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text(if(fix==null)"Waiting for GPS" else "Heading unavailable",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
+        if(ready&&fix==null)Surface(Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text("Waiting for reliable GPS",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
         if(!ready)Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
-            Surface(shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
+            Surface(shape=RoundedCornerShape(12.dp)){
+                Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    Text(if(styleTimedOut)"Map taking longer than expected" else "Loading map…")
+                    if(styleTimedOut)OutlinedButton(onClick={styleRetry++}){Text("Retry map")}
+                    else LinearProgressIndicator(Modifier.width(120.dp))
+                }
+            }
         }
     }
 }

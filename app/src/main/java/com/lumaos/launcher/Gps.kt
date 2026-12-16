@@ -27,14 +27,14 @@ class Gps(context:Context):LocationListener {
     private fun register(){
         val fine=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
         val coarse=app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
-        if(!fine&&!coarse){arbitration.clear();state.value=null;return}
+        if(!fine&&!coarse){stop();return}
         var registered=false
         for(provider in providers.filter{it in manager?.allProviders.orEmpty()}){
             if(provider==LocationManager.GPS_PROVIDER&&!fine)continue
             if(manager!=null&&runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}.isSuccess)registered=true
         }
         running=registered
-        if(registered)seedFreshLocation()
+        if(registered)seedFreshLocation() else {arbitration.clear();state.value=null}
     }
     private fun seedFreshLocation(){
         // Last-known positions are accepted only through the same elapsed-time/accuracy validation
@@ -47,9 +47,17 @@ class Gps(context:Context):LocationListener {
         state.value=arbitration.best(SystemClock.elapsedRealtime())
     }
     fun stop(){running=false;arbitration.clear();runCatching{manager?.removeUpdates(this)};state.value=null}
+    fun refresh(now:Long=SystemClock.elapsedRealtime()){
+        // Expire stale samples and choose the best remaining real provider measurement.
+        if(running)state.value=arbitration.best(now)
+    }
     fun recover(){
-        // Re-register the listeners without clearing a measurement; strict freshness still applies.
-        running=false;runCatching{manager?.removeUpdates(this)};register()
+        // Re-request existing provider listeners in place; avoid tearing down the working
+        // provider when a tunnel or weak signal briefly interrupts another one.
+        register()
+    }
+    override fun onProviderEnabled(provider:String){
+        if(running){register();refresh()}
     }
     override fun onLocationChanged(location:Location){
         val point=runCatching{Coordinates(location.latitude,location.longitude)}.getOrNull()?:return

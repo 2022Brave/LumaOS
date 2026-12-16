@@ -151,7 +151,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                 }else{
                     Column(Modifier.fillMaxSize().padding(if(compact)12.dp else 20.dp).verticalScroll(rememberScrollState()),verticalArrangement=if(immersive)Arrangement.Bottom else Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
                         if(showArt){
-                            val side=if(compact)minOf(panelWidth*0.70f,panelHeight*0.30f,120.dp) else minOf(panelWidth*0.72f,panelHeight*0.40f,260.dp)
+                            val side=if(compact)minOf(panelWidth*0.84f,(panelHeight-140.dp).coerceAtLeast(48.dp),200.dp) else minOf(panelWidth*0.82f,panelHeight*0.48f,360.dp)
                             AlbumArtwork(media,style,richMotion,Modifier.size(side.coerceAtLeast(48.dp)))
                             Spacer(Modifier.height(8.dp))
                         }
