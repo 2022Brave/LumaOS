@@ -42,6 +42,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -136,12 +139,12 @@ class MainActivity:ComponentActivity(){
         var attempted=false
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             if(!attempted){
-                attempted=true
                 if(autoDownload&&!BuildConfig.DEBUG)ota.checkAndDownload() else ota.perform{poll()}
+                attempted=true
             }
             while(true){
-                if(ota.state.value.phase=="downloading")ota.perform{poll()}
-                delay(1500)
+                if(ota.state.value.phase=="downloading")ota.perform(showBusy=false){poll()}
+                delay(if(ota.state.value.phase=="downloading")750 else 2000)
             }
         }
     }
@@ -223,6 +226,12 @@ class MainActivity:ComponentActivity(){
     val rotationProgress=rememberOrientationProgress(uiMotion)
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
+    // Single movable native map shared between the two visible map pages. Other pages
+    // deliberately release the surface instead of running an invisible GPU renderer.
+    val mapFix by rememberUpdatedState(valid)
+    val mapRoute by rememberUpdatedState(native.route)
+    val mapPin by rememberUpdatedState<(Coordinates)->Unit>({point->saving=Destination("Map pin","",point)})
+    val sharedMap=remember{movableContentOf<Modifier>{m->LiveMap(mapFix,mapRoute,m,mapPin)}}
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
@@ -275,6 +284,8 @@ class MainActivity:ComponentActivity(){
             BoxWithConstraints(Modifier.fillMaxSize().background(if(immersivePage(page))MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background).padding(inset).consumeWindowInsets(inset)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
+                val searchKeyboard=page=="Search"&&WindowInsets.ime.getBottom(LocalDensity.current)>0
+                val keyboard=LocalSoftwareKeyboardController.current
                 val content:@Composable (Modifier)->Unit={modifier->
                     // Let map content use the cutout-side canvas; keep interactive settings and music inside safe bounds.
                     // Cockpit owns per-pane insets, so the backgrounds fill both sides of the display.
@@ -299,7 +310,7 @@ class MainActivity:ComponentActivity(){
                                 onPin={point->saving=Destination("Map pin","",point)},onPit={showPit=true},
                                 original=original,onResume=vm::resumeAfterPit,recovery=recovery,
                                 onRecover={recovery?.let{vm.startNative(it);page="Map"}},onDiscard=vm::discardRecovery,
-                                onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f)
+                                onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap
                                 )
                             }
                             "Apps"->AppDrawer(launcherCatalog,true)
@@ -315,7 +326,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()){
-                                    LiveMap(valid,native.route,Modifier.fillMaxSize()){point->saving=Destination("Map pin","",point)}
+                                    sharedMap(Modifier.fillMaxSize())
                                     if(!fullScreen&&(overlayMap||native.route==null))FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=4.dp)){Text("Find destination")}
                                 }
                                 // Keep the journey row measured throughout map control reveals.
@@ -328,23 +339,34 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                              }
-                            "Search"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
-                                item{Text("Find a place",style=MaterialTheme.typography.headlineMedium)}
-                                item{OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Destination")},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={vm.search(query,country=country)}))}
-                                item{
-                                    if(region!=null)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        FilterChip(!worldwide,{worldwide=false},{Text("Region: "+java.util.Locale("",region).getDisplayCountry())})
-                                        FilterChip(worldwide,{worldwide=true},{Text("Worldwide")})
-                                    }
-                                    Button(onClick={vm.search(query,country=country)},enabled=query.trim().length>=3){Text("Search")}
-                                    val current=search.matches(query,country)
-                                    Text(if(search.busy)"Updating results…" else if(!current&&query.trim().length>=3)"Previous results — search to refresh" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.bodySmall)
-                                    Box(Modifier.fillMaxWidth().height(4.dp)){if(search.busy)LinearProgressIndicator(Modifier.fillMaxWidth())}
+                            "Search"->Column(Modifier.fillMaxSize().padding(horizontal=6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                val compact=wide||searchKeyboard
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    OutlinedTextField(query,{query=it},Modifier.weight(1f).testTag("destination-query"),placeholder={Text("Find a place")},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={keyboard?.hide();vm.search(query,country=country)}))
+                                    Button(onClick={keyboard?.hide();vm.search(query,country=country)},enabled=query.trim().length>=3){Text("Search")}
                                 }
-                                search.error?.let{item{Text(it,color=MaterialTheme.colorScheme.error)}}
+                                if(!searchKeyboard&&region!=null)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    FilterChip(!worldwide,{worldwide=false},{Text("Region: "+java.util.Locale("",region).getDisplayCountry())})
+                                    FilterChip(worldwide,{worldwide=true},{Text("Worldwide")})
+                                }
                                 val currentResults=search.matches(query,country)
-                                items(search.results,key={d->"${d.point.lat},${d.point.lon}"}){d->Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(d.name,style=MaterialTheme.typography.titleLarge);Text(d.address);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onClick={target=d},enabled=currentResults){Text("Navigate")};OutlinedButton(onClick={saving=d},enabled=currentResults){Text("Save")}}}}}
-                                if(search.results.isNotEmpty())item{Text("Search data © OpenStreetMap contributors · Photon",style=MaterialTheme.typography.labelSmall)}
+                                if(search.busy)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                                if(!compact||search.error!=null)Text(search.error?:if(search.busy)"Updating results…" else if(!currentResults&&query.trim().length>=3)"Previous results — updating" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.labelSmall,maxLines=2)
+                                LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("destination-results"),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                                    items(search.results.distinctBy{it.point},key={d->"${d.point.lat},${d.point.lon}"}){d->
+                                        Card(Modifier.fillMaxWidth()){
+                                            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                                Column(Modifier.weight(1f).clickable(enabled=currentResults){keyboard?.hide();target=d}){
+                                                    Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                                    Text(d.address,style=MaterialTheme.typography.labelSmall,maxLines=if(compact)1 else 2,overflow=TextOverflow.Ellipsis)
+                                                }
+                                                TextButton(onClick={keyboard?.hide();target=d},enabled=currentResults){Text("Go")}
+                                                if(!searchKeyboard)TextButton(onClick={saving=d},enabled=currentResults){Text("Save")}
+                                            }
+                                        }
+                                    }
+                                    if(search.results.isNotEmpty()&&!searchKeyboard)item{Text("Search data © OpenStreetMap contributors · Photon",style=MaterialTheme.typography.labelSmall)}
+                                }
                             }
                             "Saved"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
                                 item{Text("Saved places",style=MaterialTheme.typography.headlineMedium)}
@@ -394,7 +416,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                     SettingsSection.MUSIC->{
                                         
-                                        item{Text("Player style",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MusicStyle.entries.forEach{style->FilterChip(cockpit.music==style,{saveCockpit(cockpit.copy(music=style))},{Text(style.label)},enabled=canStyle)}}}
+                                        item{MusicStylePicker(cockpit.music){style->saveCockpit(cockpit.copy(music=style))}}
                                         item{OutlinedButton(onClick={page="Music"}){Text("Open music player")}}
                                     }
                                     SettingsSection.CONNECTIVITY->{
@@ -438,7 +460,7 @@ class MainActivity:ComponentActivity(){
                 // Never animate the content bounds of a native map or a settings touch target.
                 val duration=0
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
-                val dockReserve=if(fullScreen||overlayMap)0.dp else if(side)74.dp else dockHeight+6.dp
+                val dockReserve=if(fullScreen||overlayMap||searchKeyboard)0.dp else if(side)74.dp else dockHeight+6.dp
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 Box(Modifier.fillMaxSize().testTag(if(fullScreen)"immersive-active" else "immersive-controls")){
                     val cutout=WindowInsets.displayCutout.asPaddingValues()
@@ -455,13 +477,13 @@ class MainActivity:ComponentActivity(){
                     )))
                     if(side){
                         val left=cockpit.dock==DockSide.LEFT
-                        AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd),
+                        AnimatedVisibility(visible=!fullScreen&&!searchKeyboard,modifier=Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd),
                             enter=slideInHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeIn(tween(duration)),
                             exit=slideOutHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeOut(tween(duration))){
                             Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage)}
                         }
                     }else{
-                        AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(Alignment.BottomCenter),
+                        AnimatedVisibility(visible=!fullScreen&&!searchKeyboard,modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
                             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}

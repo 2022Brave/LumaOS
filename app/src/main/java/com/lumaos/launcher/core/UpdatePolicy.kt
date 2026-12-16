@@ -22,3 +22,10 @@ object UpdatePolicy{
 fun updateInstallNotice(navigating:Boolean):String=
     if(navigating)"Installing may restart LumaOS and interrupt active guidance. Continue only if the passenger can manage navigation. Android will ask you to approve installation."
     else "Installing may restart LumaOS. Android will ask you to approve installation."
+
+/** Unknown transfer counts must not be rendered as a frozen zero percent. */
+fun transferFraction(bytes:Long,expected:Long,reportedTotal:Long):Float?{
+    if(bytes<=0L)return null
+    val total=expected.takeIf{it>0L}?:reportedTotal.takeIf{it>0L}?:return null
+    return (bytes.toDouble()/total).toFloat().coerceIn(0f,.999f)
+}

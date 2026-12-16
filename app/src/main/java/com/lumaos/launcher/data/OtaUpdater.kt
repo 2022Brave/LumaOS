@@ -17,7 +17,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-data class OtaState(val phase:String="idle",val detail:String="",val version:String="",val fraction:Float?=null)
+data class OtaState(val phase:String="idle",val detail:String="",val version:String="",val fraction:Float?=null,val receivedBytes:Long=0,val totalBytes:Long=0,val transferStatus:String="")
 class OtaUpdater(context:Context){
     private val app=context.applicationContext
     private val prefs=app.getSharedPreferences("luma_ota",Context.MODE_PRIVATE)
@@ -79,7 +79,7 @@ class OtaUpdater(context:Context){
         if(!prefs.edit().putLong("id",id).putString("version",a.version).putLong("code",a.code).putLong("size",a.size).putString("sha",digest).commit()){
             manager.remove(id);error("Cannot persist update")
         }
-        OtaState("downloading","Download continues through Android.",a.version,0f)
+        OtaState("downloading","Waiting for Android DownloadManager.",a.version,null,totalBytes=a.size,transferStatus="Waiting to start")
     }
     suspend fun poll():OtaState=withContext(Dispatchers.IO){pollInternal()}
     private fun pollInternal():OtaState{
@@ -94,10 +94,20 @@ class OtaUpdater(context:Context){
             val status=cursor.getInt(col(DownloadManager.COLUMN_STATUS))
             val bytes=cursor.getLong(col(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
             val size=prefs.getLong("size",0)
+            val total=cursor.getLong(col(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            val received=bytes.coerceAtLeast(0)
             return when(status){
-                DownloadManager.STATUS_SUCCESSFUL->OtaState("downloaded","Ready for security checks.",version,1f)
+                DownloadManager.STATUS_SUCCESSFUL->OtaState("downloaded","Ready for security checks.",version,1f,size,size,"Complete")
                 DownloadManager.STATUS_FAILED->{clearInternal();OtaState("error","Download failed. Check storage or connection.",version)}
-                else->OtaState("downloading",if(status==DownloadManager.STATUS_PAUSED)"Waiting for network or retry" else "Downloading in background",version,if(size>0)(bytes.toDouble()/size).toFloat().coerceIn(0f,1f)else null)
+                else->{
+                    val stage=when(status){
+                        DownloadManager.STATUS_PENDING->"Waiting to start"
+                        DownloadManager.STATUS_PAUSED->"Waiting for network"
+                        else->if(received==0L)"Connecting to server" else "Downloading"
+                    }
+                    OtaState("downloading","Android manages this background transfer.",version,
+                        transferFraction(received,size,total),received,size.takeIf{it>0}?:total.coerceAtLeast(0),stage)
+                }
             }
         }
     }
