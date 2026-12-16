@@ -111,6 +111,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     var savedBearing by rememberSaveable{mutableStateOf(0.0)}
     var savedTilt by rememberSaveable{mutableStateOf(0.0)}
     var closed by remember{mutableStateOf(false)}
+    val retirement=remember(view){MapRetirement(view)}
     val cameraTracking=remember{MapTracking()}
     var firstCamera by remember{mutableStateOf(true)}
     var viewportHeight by remember{mutableIntStateOf(0)}
@@ -159,8 +160,8 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     }
     DisposableEffect(view,owner){
         var started=false;var resumed=false
-        fun start(){if(!started){view.onStart();started=true}}
-        fun resume(){start();if(!resumed){view.onResume();resumed=true}}
+        fun start(){if(!closed&&!started){view.onStart();started=true}}
+        fun resume(){if(!closed){start();if(!resumed){view.onResume();resumed=true}}}
         fun pause(){if(resumed){view.onPause();resumed=false}}
         fun stop(){pause();if(started){view.onStop();started=false}}
         val observer=LifecycleEventObserver{_,event->when(event){
@@ -173,6 +174,10 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         owner.lifecycle.addObserver(observer)
         if(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))start()
         if(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))resume()
+        var moveListener:MapLibreMap.OnCameraMoveListener?=null
+        var idleListener:MapLibreMap.OnCameraIdleListener?=null
+        var startedListener:MapLibreMap.OnCameraMoveStartedListener?=null
+        var pinListener:MapLibreMap.OnMapLongClickListener?=null
         view.getMapAsync{m->
             if(!closed){
                 map=m
@@ -183,20 +188,33 @@ val LocalMapTextureSurface=compositionLocalOf{false}
                 val lat=savedLat;val lon=savedLon
                 val restored=viewport.last?:if(lat!=null&&lon!=null&&savedZoom>=3.0)MapViewport(Coordinates(lat,lon),savedZoom,savedBearing,savedTilt) else viewport.initial(latestFix,latestRoute)
                 if(restored!=null){applyViewport(m,restored);firstCamera=false}
-                m.addOnCameraMoveListener{if(!closed&&latestLiveMesh)updateMeshPose(m)}
-                m.addOnCameraIdleListener{if(!closed){captureViewport(m);cameraMoving=false;if(latestGlassAllowed)idleRevision++;updateMeshPose(m)}}
-                m.addOnCameraMoveStartedListener{reason->if(!closed){
+                moveListener=MapLibreMap.OnCameraMoveListener{if(!closed&&latestLiveMesh)updateMeshPose(m)}.also{m.addOnCameraMoveListener(it)}
+                idleListener=MapLibreMap.OnCameraIdleListener{if(!closed){captureViewport(m);cameraMoving=false;if(latestGlassAllowed)idleRevision++;updateMeshPose(m)}}.also{m.addOnCameraIdleListener(it)}
+                startedListener=MapLibreMap.OnCameraMoveStartedListener{reason->if(!closed){
                     cameraMoving=true;mapGlass=null
                     if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}
-                }}
-                m.addOnMapLongClickListener{position->latestPin(Coordinates(position.latitude,position.longitude));true}
+                }}.also{m.addOnCameraMoveStartedListener(it)}
+                pinListener=MapLibreMap.OnMapLongClickListener{position->if(closed)false else {latestPin(Coordinates(position.latitude,position.longitude));true}}.also{m.addOnMapLongClickListener(it)}
             }
         }
-        onDispose{map?.let(::captureViewport);closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
+        onDispose{
+            // Invalidate callbacks first; never query a camera while its surface is being removed.
+            closed=true
+            owner.lifecycle.removeObserver(observer)
+            map?.let{m->
+                moveListener?.let(m::removeOnCameraMoveListener)
+                idleListener?.let(m::removeOnCameraIdleListener)
+                startedListener?.let(m::removeOnCameraMoveStartedListener)
+                pinListener?.let(m::removeOnMapLongClickListener)
+            }
+            stop()
+            retirement.retire()
+        }
     }
     // Reload the basemap in place, not the camera or view. Ignore callbacks from superseded styles.
     var styleGeneration by remember{mutableIntStateOf(0)}
     LaunchedEffect(map,dark,localPath){
+        if(closed)return@LaunchedEffect
         val m=map?:return@LaunchedEffect
         val generation=++styleGeneration
         ready=false
@@ -227,10 +245,10 @@ val LocalMapTextureSurface=compositionLocalOf{false}
             }
         }
     }
-    LaunchedEffect(ready,routeColor,marker){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.addImage("luma-neutral-arrow",neutralMarker);map?.style?.addImage("luma-vehicle",marker)}}
-    LaunchedEffect(ready,line){if(ready&&sourceUpdates.changed("route",line))map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
+    LaunchedEffect(ready,routeColor,marker){if(!closed&&ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.addImage("luma-neutral-arrow",neutralMarker);map?.style?.addImage("luma-vehicle",marker)}}
+    LaunchedEffect(ready,line){if(!closed&&ready&&sourceUpdates.changed("route",line))map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
     LaunchedEffect(ready,fix,liveMesh){
-        if(ready){
+        if(!closed&&ready){
             val shown=markerTracking.update(fix)
             val point=pointJson(shown?.takeIf{vehicleMarkerHeading(fix)==null})
             if(sourceUpdates.changed("gps",point))map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(point)
@@ -263,7 +281,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
     var lastFramingHeight by remember{mutableIntStateOf(-1)}
     LaunchedEffect(ready,fix,follow,headingUp,perspective,viewportHeight){
-        if(!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
+        if(closed||!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
         val resized=lastFramingHeight!=viewportHeight
         lastFramingHeight=viewportHeight
         val target=cameraTracking.update(fix,headingUp,force=resized)?:return@LaunchedEffect
@@ -284,7 +302,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     }
     BoxWithConstraints(modifier.testTag("live-map")){
         val showZoom=maxHeight>=340.dp
-        AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width})
+        AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width},onReset=null,onRelease={retirement.release()})
         if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())
         AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)),
             enter=fadeIn(tween(0)),exit=fadeOut(tween(0))){

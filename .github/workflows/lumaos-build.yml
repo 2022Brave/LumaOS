@@ -126,7 +126,9 @@ jobs:
               echo "::error::Emulator or instrumentation failed (exit $rc)"
               tail -n 200 "$LOG" || true
               adb devices -l || true
-              timeout 15 adb logcat -d -t 200 > "$RUNNER_TEMP/luma-logcat.txt" 2>&1 || true
+              timeout 25 adb logcat -b all -d -t 6000 > "$RUNNER_TEMP/luma-logcat.txt" 2>&1 || true
+              timeout 15 adb logcat -b crash -d > "$RUNNER_TEMP/luma-crash.txt" 2>&1 || true
+              timeout 20 adb shell dumpsys dropbox --print data_app_native_crash > "$RUNNER_TEMP/luma-native-crash.txt" 2>&1 || true
             fi
             timeout 10 adb emu kill >/dev/null 2>&1 || true
             kill "$EMU_PID" 2>/dev/null || true
@@ -187,6 +189,8 @@ jobs:
             ${{ runner.temp }}/luma-instrumentation-list.txt
             ${{ runner.temp }}/luma-emulator.log
             ${{ runner.temp }}/luma-logcat.txt
+            ${{ runner.temp }}/luma-crash.txt
+            ${{ runner.temp }}/luma-native-crash.txt
             ${{ runner.temp }}/luma-emulator-preflight.log
             ${{ runner.temp }}/luma-avd-create.log
           if-no-files-found: warn
