@@ -11,5 +11,5 @@ class SearchRankingTest{
     }
     @Test fun validatesRegionFilter(){assertTrue(validSearchCountry("IN"));assertFalse(validSearchCountry("XX"));assertFalse(validSearchCountry("in"));assertFalse(validSearchCountry("IN&foo"))}
     @Test fun noFabricatedResults(){assertTrue(rankSearchResults("service centre",emptyList(),null).isEmpty())}
-    @Test fun mapOnlyUsesOverlayReveal(){assertTrue(immersiveOverlayPage("Map"));assertFalse(immersiveOverlayPage("Settings"));assertFalse(revealAfterGesture(true,true));assertTrue(revealAfterGesture(true,false))}
+    @Test fun mapAndCockpitUseOverlayReveal(){assertTrue(immersiveOverlayPage("Map"));assertTrue(immersiveOverlayPage("Cockpit"));assertFalse(immersiveOverlayPage("Settings"));assertFalse(revealAfterGesture(true,true));assertTrue(revealAfterGesture(true,false))}
 }

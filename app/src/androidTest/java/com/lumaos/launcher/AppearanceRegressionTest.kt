@@ -57,6 +57,32 @@ class AppearanceRegressionTest{
             compose.onNodeWithTag("full-music-panel").assertIsDisplayed()
         }
     }
+    @Test fun joinedFamiliesKeepMapAndMediaInBothOrientations(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val ui=context.getSharedPreferences("luma_ui",0)
+        ui.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).putString("theme_mode","LIGHT").commit()
+        val cockpit=context.getSharedPreferences("luma_cockpit",0)
+        val original=cockpit.getString("family",null)
+        val originalLayout=cockpit.getString("layout",null)
+        try{
+            for(family in listOf("MONOLITH","CONTINUUM","MERIDIAN")){
+                cockpit.edit().putString("family",family).putString("layout","SPLIT").commit()
+                ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                    compose.onNodeWithTag("joined-"+family).assertIsDisplayed()
+                    compose.onNodeWithTag("live-map").assertIsDisplayed()
+                    compose.onNodeWithTag("cockpit-music-panel").assertIsDisplayed()
+                    scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
+                    compose.onNodeWithTag("joined-"+family).assertIsDisplayed()
+                    compose.onNodeWithTag("live-map").assertIsDisplayed()
+                    compose.onNodeWithTag("cockpit-music-panel").assertIsDisplayed()
+                    scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}
+                    compose.onNodeWithTag("joined-"+family).assertIsDisplayed()
+                }
+            }
+        }finally{
+            cockpit.edit().putString("family",original).putString("layout",originalLayout).commit()
+        }
+    }
     @Test fun rapidPageSwitchAndRotateKeepsContent(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).commit()

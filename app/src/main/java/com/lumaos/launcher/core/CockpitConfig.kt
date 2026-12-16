@@ -6,7 +6,10 @@ enum class VisualFamily(val label:String,val description:String){
     HORIZON("Horizon","Full-height map with floating information islands"),
     ORBITAL("Orbital","Radial instrument-focused cockpit"),
     TRACKLINE("Trackline","Horizontal information band above a large map"),
-    AQUA("Aqua Bento","Modular map-first information tiles")
+    AQUA("Aqua Bento","Modular map-first information tiles"),
+    MONOLITH("Monolith","Continuous navigation canvas and integrated instrument console"),
+    CONTINUUM("Continuum","Panoramic map with a joined information rail"),
+    MERIDIAN("Meridian","Driver-focused instrument and media columns around a central map")
 }
 enum class MusicStyle(val label:String){EXPRESSIVE("Expressive"),IMMERSIVE("Immersive"),VINYL("Vinyl"),BENTO("Modular Bento"),MINIMAL("AMOLED Minimal"),PULSE("Pulse")}
 enum class DockSide(val label:String){LEFT("Left"),RIGHT("Right"),BOTTOM("Bottom")}

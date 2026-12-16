@@ -4,5 +4,5 @@ const val IMMERSIVE_IDLE_MS=5000L
 fun immersivePage(page:String)=page=="Cockpit"||page=="Map"||page=="Music"
 
 /** Visibility and layout are separate: map content can stay expanded while controls overlay it. */
-fun immersiveOverlayPage(page:String)=page=="Map"
+fun immersiveOverlayPage(page:String)=page=="Map"||page=="Cockpit"
 fun revealAfterGesture(eligible:Boolean,touching:Boolean)=eligible&&!touching
