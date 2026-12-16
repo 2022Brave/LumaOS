@@ -13,7 +13,7 @@ fun blendHeading(previous:Double,next:Double,amount:Double):Double{
 class MapTracking{
     private var previous:CameraTarget?=null
     fun reset(){previous=null}
-    fun update(fix:Fix?,headingUp:Boolean):CameraTarget?{
+    fun update(fix:Fix?,headingUp:Boolean,force:Boolean=false):CameraTarget?{
         if(fix==null){reset();return null}
         val old=previous
         val heading=reliableHeading(fix)
@@ -22,7 +22,7 @@ class MapTracking{
         val point=if(old!=null&&stationary&&distance(old.point,fix.point)<=min(12.0,max(4.0,fix.accuracyM.toDouble()*.55)))old.point else fix.point
         val next=CameraTarget(point,bearing)
         previous=next
-        return if(old==next)null else next
+        return if(old==next&&!force)null else next
     }
 }
 /** Short geodesic offset for an actual heading indicator, not a projected future position. */
