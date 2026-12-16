@@ -173,7 +173,7 @@ fun CockpitScreen(
             val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)manoeuvreGlyph(p.nextInstruction) else if(!hasNative&&guidance!=null)manoeuvreGlyph(guidance.title) else ManoeuvreGlyph.UNKNOWN
             if(hint!=ManoeuvreGlyph.UNKNOWN)ManoeuvreIcon(hint)
             Column(Modifier.weight(1f)){
-                if(!compact)Text(if(hasNative)"LumaOS navigation" else guidance?.provider?.label?:"Navigation",style=MaterialTheme.typography.labelMedium)
+                if(!compact||(!hasNative&&guidance!=null))Text(if(hasNative)"LumaOS navigation" else guidance?.provider?.let{it.label+" · instructions only"}?:"Navigation",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                 val title=when{
                     native.busy->"Calculating route…"
                     p?.arrived==true->"Arrived"

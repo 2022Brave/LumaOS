@@ -59,6 +59,8 @@ private fun pointJson(point:Coordinates?):String{
     if(point!=null)features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.lon).put(point.lat))))
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
+val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
+
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
@@ -68,7 +70,12 @@ private fun pointJson(point:Coordinates?):String{
 @Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val latestPin by rememberUpdatedState(onPin)
+    val latestFix by rememberUpdatedState(fix)
+    val latestRoute by rememberUpdatedState(route)
+    val localViewport=remember{MapViewportMemory()}
+    val viewport=LocalMapViewport.current?:localViewport
     val motion=LocalMotionBudget.current
+    val currentMotion by rememberUpdatedState(motion.level)
     val routeColor=MaterialTheme.colorScheme.primary.toArgb()
     val dark=LocalLumaDark.current
     val view=remember(context){MapLibre.getInstance(context);MapView(context).apply{onCreate(null)}}
@@ -90,6 +97,16 @@ private fun pointJson(point:Coordinates?):String{
     val richMarker=perspective
     val marker=remember(density,routeColor,perspective,richMarker){if(richMarker)vehicleMeshSprite(density,routeColor,perspective) else vehicleSprite(density,routeColor)}
     val latestMarker by rememberUpdatedState(marker)
+    fun applyViewport(m:MapLibreMap,v:MapViewport){
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(v.point.lat,v.point.lon)).zoom(v.zoom).bearing(v.bearing).tilt(v.tilt).build()))
+    }
+    fun captureViewport(m:MapLibreMap){
+        val camera=m.cameraPosition
+        val point=camera.target?:return
+        if(camera.zoom<3.0)return
+        viewport.remember(Coordinates(point.latitude,point.longitude),camera.zoom,camera.bearing,camera.tilt)
+        savedLat=point.latitude;savedLon=point.longitude;savedZoom=camera.zoom;savedBearing=camera.bearing;savedTilt=camera.tilt
+    }
     DisposableEffect(view,owner){
         var started=false;var resumed=false
         fun start(){if(!started){view.onStart();started=true}}
@@ -111,22 +128,14 @@ private fun pointJson(point:Coordinates?):String{
                 map=m
                 m.uiSettings.isCompassEnabled=true
                 val lat=savedLat;val lon=savedLon
-                if(lat!=null&&lon!=null){
-                    m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(lat,lon)).zoom(savedZoom).bearing(savedBearing).tilt(savedTilt).build()))
-                    firstCamera=false
-                }
-                m.addOnCameraIdleListener{
-                    if(!closed){
-                        val camera=m.cameraPosition
-                        camera.target?.let{savedLat=it.latitude;savedLon=it.longitude}
-                        savedZoom=camera.zoom;savedBearing=camera.bearing;savedTilt=camera.tilt
-                    }
-                }
+                val restored=viewport.last?:if(lat!=null&&lon!=null&&savedZoom>=3.0)MapViewport(Coordinates(lat,lon),savedZoom,savedBearing,savedTilt) else viewport.initial(latestFix,latestRoute)
+                if(restored!=null){applyViewport(m,restored);firstCamera=false}
+                m.addOnCameraIdleListener{if(!closed)captureViewport(m)}
                 m.addOnCameraMoveStartedListener{reason->if(!closed&&reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}}
                 m.addOnMapLongClickListener{position->latestPin(Coordinates(position.latitude,position.longitude));true}
             }
         }
-        onDispose{closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
+        onDispose{map?.let(::captureViewport);closed=true;owner.lifecycle.removeObserver(observer);stop();view.onDestroy()}
     }
     // Reload the basemap in place, not the camera or view. Ignore callbacks from superseded styles.
     var styleGeneration by remember{mutableIntStateOf(0)}
@@ -146,6 +155,8 @@ private fun pointJson(point:Coordinates?):String{
                         style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
                         style.addImage("luma-vehicle",latestMarker)
                         style.addLayer(SymbolLayer("luma-heading-arrow","luma-heading").withProperties(iconImage("luma-vehicle"),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
+                // Some styles initialize the camera at world scale; restore presentation only.
+                if(m.cameraPosition.zoom<3.0)viewport.initial(latestFix,latestRoute)?.let{applyViewport(m,it)}
                 ready=true
             }
         }
@@ -159,13 +170,13 @@ private fun pointJson(point:Coordinates?):String{
         }
     }
     LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
-    LaunchedEffect(ready,fix,follow,headingUp,perspective,motion.level){
+    LaunchedEffect(ready,fix,follow,headingUp,perspective){
         if(!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
         val target=cameraTracking.update(fix,headingUp)?:return@LaunchedEffect
         val zoom=map?.cameraPosition?.zoom?:savedZoom
         val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(target.point.lat,target.point.lon)).zoom(if(zoom<8)15.5 else zoom).bearing(target.bearing).tilt(preferredMapTilt(perspective)).build())
-        if(firstCamera||motion.level==0){map?.moveCamera(update);firstCamera=false}
-        else map?.animateCamera(update,if(motion.level==1)220 else 400)
+        if(firstCamera||currentMotion==0){map?.moveCamera(update);firstCamera=false}
+        else map?.animateCamera(update,if(currentMotion==1)220 else 400)
     }
     fun togglePerspective(){
         perspective=!perspective
