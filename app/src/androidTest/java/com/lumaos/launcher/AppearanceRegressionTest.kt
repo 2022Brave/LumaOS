@@ -39,7 +39,7 @@ class AppearanceRegressionTest{
         prefs.edit().putBoolean("startup_animation",false).putBoolean("auto_immersive",false).commit()
         ActivityScenario.launch(MainActivity::class.java).use{
             compose.onNodeWithContentDescription("Settings").performClick()
-            compose.onNodeWithText("Cockpit",substring=false).performClick()
+            compose.onNodeWithTag("settings-section-COCKPIT").performClick()
             compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("dashboard-weather"))
             compose.onNodeWithTag("dashboard-weather").assertIsEnabled()
             compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("dashboard-speed-correction"))

@@ -178,12 +178,12 @@ class MainActivity:ComponentActivity(){
     val message by vm.message.collectAsStateWithLifecycle()
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
     LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}}
-    val valid=fix?.takeIf{it.usable(now)}
+    val valid by remember{derivedStateOf{fix?.takeIf{it.usable(now)}}}
     // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
     val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
         rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null))
         else rawNative
-    val canEdit=canEditCockpit(fix,now)
+    val canEdit by remember{derivedStateOf{canEditCockpit(fix,now)}}
     // Visual preferences do not depend on GPS, speed or navigation state.
     fun requestVisualSetup(section:SettingsSection){page="Settings";settingsSectionName=section.name}
     val canStyle=true
@@ -214,11 +214,14 @@ class MainActivity:ComponentActivity(){
     var immersive by remember{mutableStateOf(false)}
     var revealEpoch by remember{mutableIntStateOf(0)}
     val fullScreen=immersive&&immersiveEligible
-    LaunchedEffect(page,immersiveEligible,activity.touchEpoch,activity.touchInProgress,revealEpoch,lifecycle){
+    // Do not subscribe Settings to every down/up event or invalidate its composition during a drag.
+    val immersiveTouchEpoch=if(immersiveEligible)activity.touchEpoch else 0L
+    val immersiveTouching=immersiveEligible&&activity.touchInProgress
+    LaunchedEffect(page,immersiveEligible,immersiveTouchEpoch,immersiveTouching,revealEpoch,lifecycle){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             if(!immersiveEligible){immersive=false;return@repeatOnLifecycle}
             // Do not resize the live map under an in-progress pan or seek gesture.
-            if(activity.touchInProgress)return@repeatOnLifecycle
+            if(immersiveTouching)return@repeatOnLifecycle
             immersive=false
             try{
                 delay(IMMERSIVE_IDLE_MS)
