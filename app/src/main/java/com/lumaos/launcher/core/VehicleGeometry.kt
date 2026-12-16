@@ -41,8 +41,9 @@ object VehicleGeometry {
         val a=Math.toRadians(tilt.takeIf{it.isFinite()}?.coerceIn(0.0,55.0)?:0.0)
         return ScreenVertex(p.x,p.y*cos(a)-p.z*sin(a),p.y*sin(a)+p.z*cos(a))
     }
-    fun projected(tilt:Double):List<ProjectedFace> = faces.map{face->
-        val points=face.vertices.map{project(it,tilt)}
+    fun projected(tilt:Double,yaw:Double=0.0):List<ProjectedFace> = faces.map{face->
+        val angle=Math.toRadians(yaw.takeIf{it.isFinite()}?:0.0)
+        val points=face.vertices.map{p->project(MeshVertex(p.x*cos(angle)-p.y*sin(angle),p.x*sin(angle)+p.y*cos(angle),p.z),tilt)}
         val a=face.vertices[0];val b=face.vertices[1];val c=face.vertices[2]
         val ux=b.x-a.x;val uy=b.y-a.y;val uz=b.z-a.z
         val vx=c.x-a.x;val vy=c.y-a.y;val vz=c.z-a.z
