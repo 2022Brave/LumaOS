@@ -73,7 +73,7 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
         secondary=lightAccent,onSecondary=Color.White,secondaryContainer=pale,onSecondaryContainer=Color(0xff101b15),
         tertiary=lightAccent,onTertiary=Color.White,tertiaryContainer=pale,onTertiaryContainer=Color(0xff101b15),
         background=lerp(Color.White,accent,.045f),onBackground=Color(0xff17211b),surface=lerp(Color.White,accent,.10f),onSurface=Color(0xff17211b),
-        surfaceVariant=pale,onSurfaceVariant=Color(0xff39453e),surfaceTint=lightAccent,outline=Color(0xff68756d),outlineVariant=Color(0xffc7d1c9),
+        surfaceVariant=pale,onSurfaceVariant=Color(0xff27332e),surfaceTint=lightAccent,outline=Color(0xff68756d),outlineVariant=Color(0xffc7d1c9),
         inverseSurface=Color(0xff17211b),inverseOnSurface=Color.White,inversePrimary=accent,
         surfaceBright=Color(0xfffafbf9),surfaceDim=Color(0xffdce3dd),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff5f7f4),surfaceContainer=Color(0xffedf1ed),surfaceContainerHigh=Color(0xffe5ebe6),surfaceContainerHighest=Color(0xffdce5de)
     )}
@@ -81,15 +81,17 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
     val typography=remember{
         val t=Typography()
         t.copy(
-            headlineMedium=t.headlineMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
+            headlineMedium=t.headlineMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Bold),
             headlineSmall=t.headlineSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
             titleLarge=t.titleLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
             titleMedium=t.titleMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
             bodyLarge=t.bodyLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
             bodyMedium=t.bodyMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
-            bodySmall=t.bodySmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Normal,fontSize=13.sp,lineHeight=18.sp),
+            bodySmall=t.bodySmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=13.sp,lineHeight=18.sp),
+            titleSmall=t.titleSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
+            labelLarge=t.labelLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
             labelMedium=t.labelMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
-            labelSmall=t.labelSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium)
+            labelSmall=t.labelSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=12.sp,lineHeight=15.sp)
         )
     }
     CompositionLocalProvider(LocalLumaDark provides dark){MaterialTheme(colorScheme=colors,shapes=shapes,typography=typography){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}

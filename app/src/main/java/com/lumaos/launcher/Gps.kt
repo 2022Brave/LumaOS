@@ -21,19 +21,34 @@ class Gps(context:Context):LocationListener {
     private var sourceProvider:String?=null
     fun start(){
         if(running)return
-        stop()
+        register()
+    }
+    private fun register(){
         val fine=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
         val coarse=app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
-        if(!fine&&!coarse)return
+        if(!fine&&!coarse){state.value=null;sourceProvider=null;return}
         var registered=false
         for(provider in listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)){
             if(provider==LocationManager.GPS_PROVIDER&&!fine)continue
             if(manager!=null&&runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}.isSuccess)registered=true
         }
         running=registered
+        if(registered)seedFreshLocation()
+    }
+    private fun seedFreshLocation(){
+        // Last-known positions are accepted only through the same elapsed-time/accuracy validation
+        // as live updates. Prefer the most recent precise provider measurement, never a fabricated fix.
+        val candidates=listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)
+            .mapNotNull{provider->runCatching{if(manager?.isProviderEnabled(provider)==true)manager.getLastKnownLocation(provider)else null}.getOrNull()}
+            .filter{it.hasAccuracy()&&it.accuracy.isFinite()&&it.accuracy in 0f..50f&&SystemClock.elapsedRealtime()-it.elapsedRealtimeNanos/1_000_000L in 0..10000L}
+            .sortedByDescending{it.elapsedRealtimeNanos}
+        candidates.firstOrNull()?.let(::onLocationChanged)
     }
     fun stop(){running=false;sourceProvider=null;runCatching{manager?.removeUpdates(this)};state.value=null}
-    fun recover(){stop();start()}
+    fun recover(){
+        // Re-register the listeners without clearing a measurement; strict freshness still applies.
+        running=false;runCatching{manager?.removeUpdates(this)};register()
+    }
     override fun onLocationChanged(location:Location){
         val point=runCatching{Coordinates(location.latitude,location.longitude)}.getOrNull()?:return
         if(!running||!location.hasAccuracy()||!location.accuracy.isFinite()||location.accuracy<0)return
@@ -45,5 +60,5 @@ class Gps(context:Context):LocationListener {
         sourceProvider=location.provider
         state.value=Fix(point,location.accuracy,location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f),time,location.bearing.takeIf{location.hasBearing()&&it.isFinite()&&location.hasBearingAccuracy()&&location.bearingAccuracyDegrees<=35f})
     }
-    override fun onProviderDisabled(provider:String){if(provider==sourceProvider){sourceProvider=null;state.value=null}}
+    override fun onProviderDisabled(provider:String){if(provider==sourceProvider){sourceProvider=null;state.value=null;seedFreshLocation()}}
 }

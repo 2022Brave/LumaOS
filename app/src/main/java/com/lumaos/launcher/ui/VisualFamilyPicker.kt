@@ -65,6 +65,9 @@ import com.lumaos.launcher.core.VisualFamily
             VisualFamily.ORBITAL->{gauge(.04f,.06f,.44f,.56f);media(.04f,.65f,.44f,.29f);map(.51f,.06f,.45f,.88f)}
             VisualFamily.TRACKLINE->{gauge(.04f,.06f,.23f,.32f);tile(.30f,.06f,.31f,.32f,c.surface);media(.64f,.06f,.32f,.32f);map(.04f,.41f,.92f,.53f)}
             VisualFamily.AQUA->{map(.04f,.06f,.53f,.88f);gauge(.60f,.06f,.36f,.33f);media(.60f,.42f,.36f,.52f)}
+            VisualFamily.MONOLITH->{map(0f,0f,.64f,1f);tile(.65f,0f,.35f,.26f,c.surface);gauge(.65f,.27f,.35f,.32f);media(.65f,.60f,.35f,.40f)}
+            VisualFamily.CONTINUUM->{map(0f,0f,1f,.63f);gauge(0f,.64f,.17f,.36f);tile(.18f,.64f,.40f,.36f,c.surface);media(.59f,.64f,.41f,.36f)}
+            VisualFamily.MERIDIAN->{gauge(0f,0f,.24f,1f);map(.25f,0f,.48f,1f);media(.74f,0f,.26f,1f)}
         }
     }
 }

@@ -61,7 +61,8 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val immersive=style==MusicStyle.IMMERSIVE
     val background=if(style==MusicStyle.MINIMAL||immersive)Color.Black else scheme.surface
     val textColor=if(style==MusicStyle.MINIMAL||immersive)Color.White else scheme.onSurface
-    Card(modifier,shape=RoundedCornerShape(28.dp),colors=CardDefaults.cardColors(containerColor=background,contentColor=textColor)){
+    val joined=LocalJoinedCockpit.current
+    Card(modifier,shape=RoundedCornerShape(if(joined)8.dp else 28.dp),colors=CardDefaults.cardColors(containerColor=background,contentColor=textColor)){
         BoxWithConstraints(Modifier.fillMaxSize()){
             val panelWidth = maxWidth
             val panelHeight = maxHeight
@@ -188,7 +189,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val shape=if(vinyl)CircleShape else RoundedCornerShape(if(style==MusicStyle.BENTO)16.dp else 28.dp)
     Box(modifier.clip(shape).background(surface),contentAlignment=Alignment.Center){
         val image=media.artwork
-        ArtworkTransition(image,Modifier.fillMaxSize().rotate(if(vinyl)spin.value else 0f).clip(shape).then(if(vinyl)Modifier else Modifier.artworkRefraction()),"Album artwork")
+        ArtworkTransition(image,Modifier.fillMaxSize().graphicsLayer{rotationZ=if(vinyl)spin.value else 0f}.clip(shape).then(if(vinyl)Modifier else Modifier.artworkRefraction()),"Album artwork")
         if(vinyl){
             Canvas(Modifier.fillMaxSize()){
                 repeat(6){i->drawCircle(primary.copy(alpha=0.28f),radius=size.minDimension*(0.48f-i*0.055f),style=Stroke(width=1.dp.toPx()))}
@@ -199,7 +200,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
 }
 @Composable private fun ArtworkTransition(artwork:android.graphics.Bitmap?,modifier:Modifier,description:String?){
     val level=LocalMotionBudget.current.level
-    Crossfade(targetState=artwork,modifier=modifier,animationSpec=if(level>=2)tween(240) else snap(),label="Artwork transition"){bitmap->
+    Crossfade(targetState=artwork,modifier=modifier,animationSpec=if(level>=2&&!LocalJoinedCockpit.current)tween(240) else snap(),label="Artwork transition"){bitmap->
         if(bitmap!=null)Image(bitmap.asImageBitmap(),description,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("♪",style=MaterialTheme.typography.displayMedium,color=MaterialTheme.colorScheme.primary)}
     }
@@ -253,9 +254,9 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
     val shape=if(style==MusicStyle.BENTO)RoundedCornerShape(18.dp)else CircleShape
     val radius by animateDpAsState(if(media.playing)16.dp else 32.dp,animationSpec=motionSpec(),label="Play pause shape")
     val canToggle=if(media.playing)media.supports(PlaybackState.ACTION_PAUSE)||media.supports(PlaybackState.ACTION_PLAY_PAUSE) else media.supports(PlaybackState.ACTION_PLAY)||media.supports(PlaybackState.ACTION_PLAY_PAUSE)
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
         FilledTonalButton(onClick={result(MediaBridge.previous())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false)}
-        Button(onClick={result(MediaBridge.toggle())},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
+        Button(onClick={result(MediaBridge.toggle())},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(if(compactButtons)1.10f else 1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
         FilledTonalButton(onClick={result(MediaBridge.next())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){PlaybackGlyph(1,false)}
     }
 }

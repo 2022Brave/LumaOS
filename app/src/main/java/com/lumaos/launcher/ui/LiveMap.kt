@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -115,6 +116,8 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     var viewportHeight by remember{mutableIntStateOf(0)}
     var viewportWidth by remember{mutableIntStateOf(0)}
     var displayBearing by remember{mutableStateOf<Double?>(null)}
+    // Deduplicate native-source writes even when Location timestamps advance once per second.
+    val sourceUpdates=remember{MapSourceUpdates()}
     val meshPose=remember{mutableStateOf<MeshPose?>(null)}
     val markerTracking=remember{MarkerTracking()}
     val hardware=LocalView.current.isHardwareAccelerated
@@ -181,7 +184,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
                 val restored=viewport.last?:if(lat!=null&&lon!=null&&savedZoom>=3.0)MapViewport(Coordinates(lat,lon),savedZoom,savedBearing,savedTilt) else viewport.initial(latestFix,latestRoute)
                 if(restored!=null){applyViewport(m,restored);firstCamera=false}
                 m.addOnCameraMoveListener{if(!closed&&latestLiveMesh)updateMeshPose(m)}
-                m.addOnCameraIdleListener{if(!closed){captureViewport(m);cameraMoving=false;idleRevision++;updateMeshPose(m)}}
+                m.addOnCameraIdleListener{if(!closed){captureViewport(m);cameraMoving=false;if(latestGlassAllowed)idleRevision++;updateMeshPose(m)}}
                 m.addOnCameraMoveStartedListener{reason->if(!closed){
                     cameraMoving=true;mapGlass=null
                     if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}
@@ -197,6 +200,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         val m=map?:return@LaunchedEffect
         val generation=++styleGeneration
         ready=false
+        sourceUpdates.clear()
         mapGlass=null
         val builder=if(localPath==null)Style.Builder().fromUri(onlineMapStyle(dark)) else Style.Builder().fromJson(localStyle(localPath,dark))
         m.setStyle(builder){style->
@@ -224,15 +228,17 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         }
     }
     LaunchedEffect(ready,routeColor,marker){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.addImage("luma-neutral-arrow",neutralMarker);map?.style?.addImage("luma-vehicle",marker)}}
-    LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
+    LaunchedEffect(ready,line){if(ready&&sourceUpdates.changed("route",line))map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
     LaunchedEffect(ready,fix,liveMesh){
         if(ready){
             val shown=markerTracking.update(fix)
-            map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(shown?.takeIf{vehicleMarkerHeading(fix)==null}))
+            val point=pointJson(shown?.takeIf{vehicleMarkerHeading(fix)==null})
+            if(sourceUpdates.changed("gps",point))map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(point)
             val measured=vehicleMarkerHeading(fix)
             displayBearing=measured?.let{next->displayBearing?.let{blendHeading(it,next,.70)}?:next}
             map?.let(::updateMeshPose)
-            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(if(liveMesh&&meshPose.value!=null)headingJson(null) else headingJson(fix?.let{f->shown?.let{f.copy(point=it)}},displayBearing))
+            val direction=if(liveMesh&&meshPose.value!=null)headingJson(null) else headingJson(fix?.let{f->shown?.let{f.copy(point=it)}},displayBearing)
+            if(sourceUpdates.changed("heading",direction))map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(direction)
         }
     }
     LaunchedEffect(ready,glassAllowed,idleRevision,viewportWidth,viewportHeight,immersive){
@@ -276,7 +282,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
             if(motion.level==0)m.moveCamera(update)else m.animateCamera(update,220)
         }
     }
-    BoxWithConstraints(modifier){
+    BoxWithConstraints(modifier.testTag("live-map")){
         val showZoom=maxHeight>=340.dp
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width})
         if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())
