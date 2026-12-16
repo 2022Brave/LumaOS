@@ -1,5 +1,7 @@
 package com.lumaos.launcher
 
+import android.content.pm.ActivityInfo
+import android.media.session.PlaybackState
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -19,11 +21,13 @@ import org.junit.runner.RunWith
 class MusicLayoutRegressionTest{
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
     @Test fun shortDedicatedMusicShowsPlaybackControls(){
+        compose.runOnUiThread{compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
+        compose.waitForIdle()
         compose.setContent{
             LumaTheme(0,true){
                 Box(Modifier.size(360.dp,180.dp)){
                     MusicPanel(
-                        MediaSnapshot(connected=true,packageName="test.fixture",appName="Fixture",title="Track fixture",artist="Artist fixture"),
+                        MediaSnapshot(connected=true,packageName="test.fixture",appName="Fixture",title="Track fixture",artist="Artist fixture",actions=PlaybackState.ACTION_PLAY or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SKIP_TO_NEXT),
                         MusicStyle.BENTO,false,false,{},Modifier.size(360.dp,180.dp)
                     )
                 }
@@ -31,8 +35,8 @@ class MusicLayoutRegressionTest{
         }
         compose.onNodeWithTag("dedicated-landscape-player").assertIsDisplayed()
         compose.onNodeWithText("Track fixture").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Previous track").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Play").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Next track").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Previous track").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("Play").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("Next track").assertIsDisplayed().assertIsEnabled()
     }
 }
