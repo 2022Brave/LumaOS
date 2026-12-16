@@ -16,7 +16,7 @@ class AppearanceRegressionTest{
     @get:Rule val compose=createEmptyComposeRule()
     @Test fun appearanceSelectionWithoutParkedConfirmationAndPersistence(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
-        prefs.edit().putBoolean("startup_animation",false).putInt("palette",0).putString("theme_mode","DARK").commit()
+        prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).putInt("palette",0).putString("theme_mode","DARK").commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Appearance",substring=false).performClick()
@@ -36,7 +36,7 @@ class AppearanceRegressionTest{
     }
     @Test fun dashboardControlsDoNotRequireGps(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
-        prefs.edit().putBoolean("startup_animation",false).putBoolean("auto_immersive",false).commit()
+        prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).putBoolean("auto_immersive",false).commit()
         ActivityScenario.launch(MainActivity::class.java).use{
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithTag("settings-section-COCKPIT").performClick()
@@ -48,7 +48,7 @@ class AppearanceRegressionTest{
     }
     @Test fun landscapeMusicPageHasPanel(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
-        prefs.edit().putBoolean("startup_animation",false).commit()
+        prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
             compose.onNodeWithContentDescription("Music").performClick()
@@ -59,7 +59,7 @@ class AppearanceRegressionTest{
     }
     @Test fun rapidPageSwitchAndRotateKeepsContent(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
-        prefs.edit().putBoolean("startup_animation",false).commit()
+        prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             repeat(3){
                 compose.onNodeWithContentDescription("Saved").performClick()

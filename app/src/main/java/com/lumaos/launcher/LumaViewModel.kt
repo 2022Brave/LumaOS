@@ -10,7 +10,9 @@ import com.lumaos.launcher.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null)
+data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null,val resultQuery:String="",val resultCountry:String?=null){
+    fun matches(query:String,country:String?)=resultQuery==query.trim()&&resultCountry==country
+}
 class LumaViewModel(app:Application):AndroidViewModel(app){
     val gps=Gps(app)
     private val repo=PlaceRepository(app)
@@ -237,25 +239,30 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
 
     init { viewModelScope.launch { try{withContext(Dispatchers.IO){repo.migrateLegacy()}}catch(e:Exception){if(e is CancellationException)throw e;_message.value="Saved places migration failed; original records retained."} } }
     private var requestedSearch=""
-    fun search(query:String,automatic:Boolean=false){
+    private var requestedCountry:String?=null
+    private var searchGeneration=0L
+    fun cancelSearch(){searchGeneration++;job?.cancel();requestedSearch="";requestedCountry=null;_search.value=_search.value.copy(busy=false)}
+    fun search(query:String,automatic:Boolean=false,country:String?=null){
         val normalized=query.trim()
-        if(normalized==requestedSearch&&job?.isActive==true)return
+        if(normalized==requestedSearch&&country==requestedCountry&&(job?.isActive==true||automatic&&_search.value.matches(normalized,country)))return
         job?.cancel()
-        requestedSearch=normalized
+        val generation=++searchGeneration
+        requestedSearch=normalized;requestedCountry=country
         if(normalized.length<3){_search.value=SearchState(error=if(automatic)null else "Enter at least three characters.");return}
-        _search.value=SearchState(busy=true)
+        // Keep old results visible but non-actionable until the new query completes.
+        _search.value=_search.value.copy(busy=true,error=null)
         job=viewModelScope.launch{
-            if(automatic)kotlinx.coroutines.delay(750)
+            if(automatic)delay(750)
             val pause=(1500-(SystemClock.elapsedRealtime()-lastQueryAt)).coerceAtLeast(0L)
-            if(pause>0)kotlinx.coroutines.delay(pause)
+            if(pause>0)delay(pause)
             val now=SystemClock.elapsedRealtime()
             lastQueryAt=now
             val bias=gps.fixes.value?.takeIf{it.usable(now)}?.point
             try{
-                val results=photon.search(normalized,bias)
-                if(requestedSearch==normalized)_search.value=SearchState(results=results)
+                val results=photon.search(normalized,bias,country=country)
+                if(generation==searchGeneration)_search.value=SearchState(results=results,resultQuery=normalized,resultCountry=country)
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){if(requestedSearch==normalized)_search.value=SearchState(error="Search unavailable. Check connection and try again. Saved places still work offline.")}
+            catch(e:Exception){if(generation==searchGeneration)_search.value=_search.value.copy(busy=false,error="Search unavailable. Check connection and try again.")}
         }
     }
     fun save(d:Destination,name:String,category:String){change{if(repo.save(d,name,category))"Place saved" else "This exact location is already saved."}}

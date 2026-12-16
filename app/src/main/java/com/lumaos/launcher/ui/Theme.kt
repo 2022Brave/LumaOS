@@ -13,6 +13,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 
 data class Palette(val name:String,val background:Long,val surface:Long,val container:Long,val accent:Long,val text:Long)
 val palettes=listOf(
@@ -75,5 +78,19 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
         surfaceBright=Color(0xfffafbf9),surfaceDim=Color(0xffdce3dd),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff5f7f4),surfaceContainer=Color(0xffedf1ed),surfaceContainerHigh=Color(0xffe5ebe6),surfaceContainerHighest=Color(0xffdce5de)
     )}
     val shapes=remember{Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))}
-    CompositionLocalProvider(LocalLumaDark provides dark){MaterialTheme(colorScheme=colors,shapes=shapes){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
+    val typography=remember{
+        val t=Typography()
+        t.copy(
+            headlineMedium=t.headlineMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
+            headlineSmall=t.headlineSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
+            titleLarge=t.titleLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
+            titleMedium=t.titleMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
+            bodyLarge=t.bodyLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
+            bodyMedium=t.bodyMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
+            bodySmall=t.bodySmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Normal,fontSize=13.sp,lineHeight=18.sp),
+            labelMedium=t.labelMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
+            labelSmall=t.labelSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium)
+        )
+    }
+    CompositionLocalProvider(LocalLumaDark provides dark){MaterialTheme(colorScheme=colors,shapes=shapes,typography=typography){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
 }
