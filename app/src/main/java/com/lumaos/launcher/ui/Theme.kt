@@ -74,5 +74,6 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
         inverseSurface=Color(0xff17211b),inverseOnSurface=Color.White,inversePrimary=accent,
         surfaceBright=Color(0xfffafbf9),surfaceDim=Color(0xffdce3dd),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff5f7f4),surfaceContainer=Color(0xffedf1ed),surfaceContainerHigh=Color(0xffe5ebe6),surfaceContainerHighest=Color(0xffdce5de)
     )}
-    CompositionLocalProvider(LocalLumaDark provides dark){MaterialTheme(colorScheme=colors,shapes=Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
+    val shapes=remember{Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))}
+    CompositionLocalProvider(LocalLumaDark provides dark){MaterialTheme(colorScheme=colors,shapes=shapes){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
 }

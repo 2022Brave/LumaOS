@@ -75,6 +75,13 @@ class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Draw the window behind the cutout instead of accepting an OEM letterbox.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
+        window.attributes=window.attributes.apply{
+            layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        window.statusBarColor=android.graphics.Color.TRANSPARENT
+        window.navigationBarColor=android.graphics.Color.TRANSPARENT
         val devicePerformance=DevicePerformance(this)
         setContent{LumaApp(this,vm,devicePerformance,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
     }
@@ -107,7 +114,15 @@ class MainActivity:ComponentActivity(){
     var device by remember{mutableStateOf(performance.snapshot())}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     var autoDownload by remember{mutableStateOf(prefs.getBoolean("auto_update_download",true))}
-    var autoImmersive by remember{mutableStateOf(prefs.getBoolean("auto_immersive",true))}
+    // One-time stability migration: automatic relayout and experimental optics are opt-in.
+    remember{
+        if(!prefs.getBoolean("stability_defaults_207",false)){
+            prefs.edit().putBoolean("auto_immersive",false).putBoolean("stability_defaults_207",true).apply()
+        }
+        true
+    }
+    var autoImmersive by remember{mutableStateOf(prefs.getBoolean("auto_immersive",false))}
+    var experimentalOptics by remember{mutableStateOf(prefs.getBoolean("experimental_map_optics",false))}
     val ota=remember{OtaController.get(context)}
     LaunchedEffect(lifecycle,autoDownload){
         var attempted=false
@@ -135,7 +150,6 @@ class MainActivity:ComponentActivity(){
     val media by MediaBridge.state.collectAsStateWithLifecycle()
     var editCockpit by remember{mutableStateOf(false)}
     var resizeCockpit by remember{mutableStateOf(false)}
-    var confirmParked by remember{mutableStateOf(false)}
     var make by remember{mutableIntStateOf(prefs.getInt("make",legacy.getInt("luma_make",0)).coerceIn(makes.indices))}
     var palette by remember{mutableIntStateOf(prefs.getInt("palette",legacy.getInt("luma_palette",0).takeIf{it>0}?.minus(1)?:defaultPalettes[make]).coerceIn(palettes.indices))}
     var page by rememberSaveable{mutableStateOf("Cockpit")}
@@ -163,23 +177,20 @@ class MainActivity:ComponentActivity(){
     val message by vm.message.collectAsStateWithLifecycle()
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
     LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}}
-    val valid=fix?.takeIf{it.usable(now)}
+    val valid by remember{derivedStateOf{fix?.takeIf{it.usable(now)}}}
     // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
     val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
         rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null))
         else rawNative
-    val canEdit=canEditCockpit(fix,now)
     // Visual preferences do not depend on GPS, speed or navigation state.
     fun requestVisualSetup(section:SettingsSection){page="Settings";settingsSectionName=section.name}
     val canStyle=true
     val dashboardInfo=rememberDashboardInfo(dashboard,fix,native.route!=null||native.busy,externalActive)
-    val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,canEdit)
-    // Motion-only budget changes must not rewrite display attributes.
-    val latestBudget by rememberUpdatedState(motionBudget)
-    LaunchedEffect(motionBudget.refreshHz,lifecycle){
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){performance.apply(latestBudget);kotlinx.coroutines.awaitCancellation()}
-    }
-    LaunchedEffect(canEdit){if(!canEdit){confirmParked=false;resizeCockpit=false}}
+    // Do not oscillate the whole UI between animation tiers as a stationary GPS fix expires.
+    val moving=valid?.speedKmh?.let{it>3f}==true
+    val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,!moving&&native.route==null&&!externalActive)
+    val uiMotion=if(page=="Settings"||page=="Search"||page=="Saved")motionBudget.copy(level=0) else motionBudget
+    // System owns the display mode; no automatic preferredDisplayModeId writes during use.
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
     var query by rememberSaveable{mutableStateOf("")}
     LaunchedEffect(page,query){if(page=="Search")vm.search(query,automatic=true)}
@@ -192,19 +203,22 @@ class MainActivity:ComponentActivity(){
     var localMessage by remember{mutableStateOf<String?>(null)}
     val snackbar=remember{SnackbarHostState()}
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
-    val rotationProgress=rememberOrientationProgress(motionBudget)
+    val rotationProgress=rememberOrientationProgress(uiMotion)
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
-    val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!confirmParked&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
+    val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
     var revealEpoch by remember{mutableIntStateOf(0)}
     val fullScreen=immersive&&immersiveEligible
-    LaunchedEffect(page,immersiveEligible,activity.touchEpoch,activity.touchInProgress,revealEpoch,lifecycle){
+    // Do not subscribe Settings to every down/up event or invalidate its composition during a drag.
+    val immersiveTouchEpoch=if(immersiveEligible)activity.touchEpoch else 0L
+    val immersiveTouching=immersiveEligible&&activity.touchInProgress
+    LaunchedEffect(page,immersiveEligible,immersiveTouchEpoch,immersiveTouching,revealEpoch,lifecycle){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             if(!immersiveEligible){immersive=false;return@repeatOnLifecycle}
             // Do not resize the live map under an in-progress pan or seek gesture.
-            if(activity.touchInProgress)return@repeatOnLifecycle
+            if(immersiveTouching)return@repeatOnLifecycle
             immersive=false
             try{
                 delay(IMMERSIVE_IDLE_MS)
@@ -229,25 +243,36 @@ class MainActivity:ComponentActivity(){
         if(fullScreen)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides motionBudget,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&!device.powerSave&&device.thermal<2)){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
-    SideEffect{
-        val controller=androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)
-        controller.isAppearanceLightStatusBars=!dark;controller.isAppearanceLightNavigationBars=!dark
+    LaunchedEffect(dark,barController){
+        barController.isAppearanceLightStatusBars=!dark
+        barController.isAppearanceLightNavigationBars=!dark
     }
     LumaTheme(palette,dark){
-        Scaffold(containerColor=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground,snackbarHost={SnackbarHost(snackbar)}){inset->
-            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).padding(4.dp)){
+        Scaffold(containerColor=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground,
+            contentWindowInsets=WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),snackbarHost={SnackbarHost(snackbar)}){inset->
+            BoxWithConstraints(Modifier.fillMaxSize().padding(inset).consumeWindowInsets(inset).padding(vertical=4.dp)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val content:@Composable (Modifier)->Unit={modifier->
-                    Box(modifier.testTag("page-$page")){
+                    // Let map content use the cutout-side canvas; keep interactive settings and music inside safe bounds.
+                    val geometry=cockpitGeometry(maxWidth.value,maxHeight.value)
+                    val mapEdge=if(page=="Map")MapCanvasEdge.BOTH else if(page=="Cockpit")cockpitMapCanvasEdge(cockpit.layout,cockpit.family,geometry,cockpit.mapFirst) else MapCanvasEdge.NONE
+                    val safeSides=when(mapEdge){
+                        MapCanvasEdge.BOTH->null
+                        MapCanvasEdge.START->WindowInsetsSides.End
+                        MapCanvasEdge.END->WindowInsetsSides.Start
+                        MapCanvasEdge.NONE->WindowInsetsSides.Horizontal
+                    }
+                    val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
+                    Box(modifier.then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
                             "Cockpit"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
                                 CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,dashboard=dashboard,dashboardInfo=dashboardInfo,
-                                canEdit=canEdit,editEnabled=canEdit&&resizeCockpit,
+                                canEdit=true,editEnabled=resizeCockpit,
                                 onChange={next->saveCockpit(next)},
                                 onCustomize={editCockpit=true},onFinishEdit={resizeCockpit=false},
                                 onSearch={page="Search"},onMap={page="Map"},onMusic={page="Music"},onStop=vm::stopNative,
@@ -258,19 +283,21 @@ class MainActivity:ComponentActivity(){
                                 onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f)
                                 )
                             }
-                            "Apps"->AppDrawer(launcherCatalog,canEdit)
-                            "Control"->ControlCentre(activity,valid,canEdit,automotiveStatus,launcherCatalog)
+                            "Apps"->AppDrawer(launcherCatalog,true)
+                            "Control"->ControlCentre(activity,valid,true,automotiveStatus,launcherCatalog)
                             "Music"->Box(Modifier.fillMaxSize()){
                                 MusicPanel(media,cockpit.music,motionBudget.continuous,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 if(native.route!=null||native.busy||native.error!=null||guidance!=null){
-                                    NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true)
-                                    if(native.route==null&&guidance!=null)Text("External route geometry unavailable",style=MaterialTheme.typography.labelSmall)
+                                    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){
+                                        NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true)
+                                        if(native.route==null&&guidance!=null)Text("External route geometry unavailable",style=MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                                 LiveMap(valid,native.route,Modifier.weight(1f).fillMaxWidth()){point->saving=Destination("Map pin","",point)}
                                 AnimatedVisibility(visible=!fullScreen||native.route!=null){
-                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                         if(native.route!=null)CompactJourney(native,Modifier.weight(1f).height(46.dp))
                                         if(!fullScreen)Button(onClick={page="Search"}){Text("Find destination")}
                                     }
@@ -317,16 +344,15 @@ class MainActivity:ComponentActivity(){
                                     }
                                     SettingsSection.COCKPIT->{
                                         item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Hide the dock and system bars after 5 seconds on Cockpit, Map and Music. Touch or press Back to restore.",style=MaterialTheme.typography.bodySmall)}
+                                            Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Optional. Off by default for stable touch and layout. Hide the dock and system bars after 5 seconds; touch or press Back to restore.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(autoImmersive,{autoImmersive=it;prefs.edit().putBoolean("auto_immersive",it).apply()})
                                         }}
                                         item{VisualFamilyPicker(cockpit.family,canStyle,{requestVisualSetup(SettingsSection.COCKPIT)}){family->if(canStyle)saveCockpit(cockpit.copy(family=family,layout=CockpitLayout.SPLIT))}}
-                                        item{DashboardSettingsPanel(dashboard,canEdit){next->if(canEdit)saveDashboard(next)}}
+                                        item{DashboardSettingsPanel(dashboard,true,::saveDashboard)}
                                         item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
-                                        if(!canEdit)item{Text("Live panel dragging requires a reliable stationary GPS fix. Visual settings remain available.",style=MaterialTheme.typography.bodySmall)}
                                     }
                                     SettingsSection.NAVIGATION->{
-                                        item{OfflinePanel(canEdit&&native.route==null&&!native.busy)}
+                                        item{OfflinePanel(native.route==null&&!native.busy)}
                                         item{RoutePreferenceControls(options,vm::setOptions)}
                                         item{ExternalProviderControls(preferred,vm::preferExternal)}
                                         item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
@@ -342,6 +368,10 @@ class MainActivity:ComponentActivity(){
                                     }
                                     SettingsSection.PERFORMANCE->{
                                         item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
+                                        item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                            Column(Modifier.weight(1f)){Text("Experimental map optics");Text("Live mesh and map readback. Off by default; unavailable on constrained devices.",style=MaterialTheme.typography.bodySmall)}
+                                            Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("experimental_map_optics",it).apply()},enabled=device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=33)
+                                        }}
                                         item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
                                     }
                                     SettingsSection.PERMISSIONS->{
@@ -356,11 +386,11 @@ class MainActivity:ComponentActivity(){
                                             Column(Modifier.weight(1f)){Text("Automatically download updates",style=MaterialTheme.typography.titleMedium);Text("Check on launch and download using Wi-Fi or mobile data, including while the display is off.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(autoDownload,{autoDownload=it;prefs.edit().putBoolean("auto_update_download",it).apply()})
                                         }}
-                                        item{UpdatePanel(controller=ota,installBlock=updateInstallBlock(native.route!=null||native.busy||externalActive,valid?.speedKmh),onStopNative=if(native.route!=null||native.busy)vm::stopNative else null)}
+                                        item{UpdatePanel(controller=ota,navigating=native.route!=null||native.busy||externalActive)}
                                     }
                                     SettingsSection.ADVANCED->{
-                                        item{BenchmarkPanel(activity,canEdit)}
-                                        item{EnergyPanel(canEdit)}
+                                        item{BenchmarkPanel(activity,true)}
+                                        item{EnergyPanel(true)}
                                         item{Text("LumaOS 2.0 development foundation · GPL-3.0. Source: github.com/2022Brave/LumaOS. Original StradaOS project credited in repository.")}
                                     }
                                 }
@@ -371,13 +401,15 @@ class MainActivity:ComponentActivity(){
                 // One stable page slot; dock changes do not move AndroidView or stale theme providers.
                 val side=wide&&cockpit.dock!=DockSide.BOTTOM
                 val dockHeight=if(maxWidth>=330.dp)64.dp else 56.dp
-                val duration=if(motionBudget.level==0)0 else 260
+                // Never animate the content bounds of a native map or a settings touch target.
+                val duration=0
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
                 val dockReserve by animateDpAsState(if(fullScreen)0.dp else if(side)74.dp else dockHeight+6.dp,
                     animationSpec=if(duration==0)snap()else tween(duration,easing=easing),label="Immersive dock space")
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 Box(Modifier.fillMaxSize().testTag(if(fullScreen)"immersive-active" else "immersive-controls")){
-                    content(Modifier.fillMaxSize().padding(
+                    val dockCutout=if(side&&!fullScreen)Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(if(cockpit.dock==DockSide.LEFT)WindowInsetsSides.Start else WindowInsetsSides.End)) else Modifier
+                    content(Modifier.fillMaxSize().then(dockCutout).padding(
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve else 0.dp,
                         end=if(side&&cockpit.dock==DockSide.RIGHT)dockReserve else 0.dp,
                         bottom=if(side)0.dp else dockReserve
@@ -387,13 +419,13 @@ class MainActivity:ComponentActivity(){
                         AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd),
                             enter=slideInHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeIn(tween(duration)),
                             exit=slideOutHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeOut(tween(duration))){
-                            PremiumDock(pages,page,true,selectPage)
+                            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage)}
                         }
                     }else{
                         AnimatedVisibility(visible=!fullScreen,modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            PremiumDock(pages,page,false,selectPage)
+                            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }
                 }
@@ -412,10 +444,9 @@ class MainActivity:ComponentActivity(){
             }
             if(guidance!=null)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick={target=null}){Text("Close")}})}
-        if(confirmParked&&canEdit)AlertDialog(onDismissRequest={confirmParked=false},title={Text("Vehicle parked?")},text={Text("Customize only while safely parked, not at a traffic signal.")},confirmButton={Button(onClick={confirmParked=false;editCockpit=true}){Text("I am parked")}},dismissButton={TextButton(onClick={confirmParked=false}){Text("Cancel")}})
         if(editCockpit)CockpitEditor(cockpit,::saveCockpit,{preset->
             saveCockpit(if(preset==CockpitPreset.PERSONAL&&cockpitStore.hasPersonal())cockpitStore.load("personal_")else presetConfig(preset,cockpit))
-        },{cockpitStore.save(cockpit,"personal_")},{editCockpit=false;resizeCockpit=true;saveCockpit(cockpit.copy(layout=CockpitLayout.SPLIT));page="Cockpit"},{editCockpit=false;resizeCockpit=false},canResize=canEdit)
+        },{cockpitStore.save(cockpit,"personal_")},{editCockpit=false;resizeCockpit=true;saveCockpit(cockpit.copy(layout=CockpitLayout.SPLIT));page="Cockpit"},{editCockpit=false;resizeCockpit=false},canResize=true)
         preview?.let{RouteChoicesDialog(it,vm::dismissPreview,vm::chooseRoute)}
         if(showPit)PitDialog(pit,vm::searchPit,{d->showPit=false;vm.previewPit(d)},{showPit=false;vm.dismissPit()})
         saving?.let{d->PlaceDialog(d.name,"Personal",{saving=null}){n,c->vm.save(d,n,c);saving=null}}

@@ -12,8 +12,8 @@ android {
         applicationId 'com.lumaos.launcher'
         minSdk 30
         targetSdk 35
-        versionCode 9
-        versionName '2.0.6'
+        versionCode 10
+        versionName '2.0.7'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     signingConfigs {

@@ -24,7 +24,7 @@ import com.lumaos.launcher.R
 import com.lumaos.launcher.core.*
 import kotlinx.coroutines.delay
 
-val LocalMotionBudget=staticCompositionLocalOf{MotionBudget(1,60f)}
+val LocalMotionBudget=compositionLocalOf{MotionBudget(1,60f)}
 @Composable fun <T> motionSpec():FiniteAnimationSpec<T>{
     return when(LocalMotionBudget.current.level){
         0->snap()
@@ -84,7 +84,7 @@ val LocalMotionBudget=staticCompositionLocalOf{MotionBudget(1,60f)}
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("Performance",style=MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){PerformanceMode.entries.forEach{m->FilterChip(mode==m,{onChange(m)},{Text(m.label)})}}
-        Text("Display request: ${budget.refreshHz.toInt()} Hz",style=MaterialTheme.typography.bodyMedium)
+        Text("Render budget: ${budget.refreshHz.toInt()} Hz · system-managed display",style=MaterialTheme.typography.bodyMedium)
         Text("Current display: "+(device.currentRefreshHz?.let{"${it.toInt()} Hz"}?:"Unavailable"),style=MaterialTheme.typography.bodyMedium)
         Text("RAM: ${device.memoryMb} MiB · thermal status: ${device.reportedThermal}"+if(device.powerSave)" · power saver" else "",style=MaterialTheme.typography.bodySmall)
         if(device.thermal>device.reportedThermal)Text("Cooling recovery: conservative rendering remains active.",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)

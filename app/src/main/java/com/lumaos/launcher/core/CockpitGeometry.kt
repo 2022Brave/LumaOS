@@ -18,3 +18,13 @@ fun compactMapFraction(configured:Float):Float{
     val fraction=if(configured.isFinite())configured.coerceIn(.50f,.73f)else .64f
     return .50f+(fraction-.50f)/.23f*.12f
 }
+
+/** Allow map pixels into a cutout-side strip only where that edge is occupied by map canvas. */
+enum class MapCanvasEdge{NONE,START,END,BOTH}
+fun cockpitMapCanvasEdge(layout:CockpitLayout,family:VisualFamily,geometry:CockpitGeometry,mapFirst:Boolean):MapCanvasEdge=when{
+    layout==CockpitLayout.MAP->MapCanvasEdge.BOTH
+    layout!=CockpitLayout.SPLIT||geometry==CockpitGeometry.PORTRAIT->MapCanvasEdge.NONE
+    family==VisualFamily.SIGNATURE&&geometry==CockpitGeometry.COMPACT_WIDE->if(mapFirst)MapCanvasEdge.START else MapCanvasEdge.END
+    family==VisualFamily.HORIZON&&geometry==CockpitGeometry.COMPACT_WIDE->MapCanvasEdge.START
+    else->MapCanvasEdge.NONE
+}

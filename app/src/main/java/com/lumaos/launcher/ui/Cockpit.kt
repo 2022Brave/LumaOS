@@ -32,10 +32,17 @@ fun CockpitScreen(
     onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,onVisualSetup:()->Unit=onCustomize,onControls:()->Unit=onVisualSetup
 ){
     val rich=LocalMotionBudget.current.continuous
-    // Persist each pane's saveable state but recreate native views safely when a layout changes.
+    // Move the same composition between row/column parents instead of destroying the map.
     val paneState=rememberSaveableStateHolder()
-    val retainedMap:@Composable (Modifier)->Unit={m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(fix,native.route,m,onPin)}}
-    val retainedMedia:@Composable (Modifier,Boolean)->Unit={m,compact->paneState.SaveableStateProvider("cockpit-media"){MusicPanel(media,config.music,rich,compact,onPermission,m.orientationReflow(horizontal=false))}}
+    val latestFix by rememberUpdatedState(fix)
+    val latestRoute by rememberUpdatedState(native.route)
+    val latestPin by rememberUpdatedState(onPin)
+    val latestMedia by rememberUpdatedState(media)
+    val latestStyle by rememberUpdatedState(config.music)
+    val latestRich by rememberUpdatedState(rich)
+    val latestPermission by rememberUpdatedState(onPermission)
+    val retainedMap=remember{movableContentOf<Modifier>{m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(latestFix,latestRoute,m,latestPin)}}}
+    val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->paneState.SaveableStateProvider("cockpit-media"){MusicPanel(latestMedia,latestStyle,latestRich,compact,latestPermission,m.orientationReflow(horizontal=false))}}}
     BoxWithConstraints(modifier.fillMaxSize()){
         val availableHeight=maxHeight
         val geometry=cockpitGeometry(maxWidth.value,availableHeight.value)
@@ -61,7 +68,7 @@ fun CockpitScreen(
                 }
             }
             when(config.layout){
-                CockpitLayout.MAP->{nav();Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}}
+                CockpitLayout.MAP->{Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){nav()};Box(Modifier.weight(1f).fillMaxWidth()){retainedMap(Modifier.fillMaxSize())}}
                 CockpitLayout.MUSIC->{nav();Box(Modifier.weight(1f).fillMaxWidth()){retainedMedia(Modifier.fillMaxSize(),false)}}
                 CockpitLayout.INSTRUMENTS->{nav();InstrumentPanel(fix,native,Modifier.weight(1f).fillMaxWidth(),dashboard,dashboardInfo.overspeed)}
                 CockpitLayout.SPLIT->{
@@ -290,7 +297,7 @@ private fun distanceLabel(m:Double)=if(m>=1000)String.format(java.util.Locale.ge
             TextButton(onClick=onResize,enabled=canResize){Text("Resize split by dragging")}
             Text("Motion")
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){MotionMode.entries.forEach{m->FilterChip(config.motion==m,{onChange(config.copy(motion=m))},{Text(m.label)})}}
-            Text("Visual preferences are available without GPS. Live dragging requires a stationary fix.",style=MaterialTheme.typography.bodySmall)
+            Text("Visual preferences and live panel resizing are available without GPS.",style=MaterialTheme.typography.bodySmall)
         }
     },confirmButton={TextButton(onClick=onClose){Text("Done")}})
 }

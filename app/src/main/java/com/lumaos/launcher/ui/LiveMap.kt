@@ -1,5 +1,14 @@
 package com.lumaos.launcher.ui
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.delay
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,7 +74,8 @@ private fun pointJson(point:Coordinates?):String{
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
-val LocalImmersiveMap=staticCompositionLocalOf{false}
+val LocalImmersiveMap=compositionLocalOf{false}
+val LocalExperimentalMapEffects=compositionLocalOf{false}
 
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
@@ -99,12 +109,26 @@ val LocalImmersiveMap=staticCompositionLocalOf{false}
     val cameraTracking=remember{MapTracking()}
     var firstCamera by remember{mutableStateOf(true)}
     var viewportHeight by remember{mutableIntStateOf(0)}
+    var viewportWidth by remember{mutableIntStateOf(0)}
     var displayBearing by remember{mutableStateOf<Double?>(null)}
+    val meshPose=remember{mutableStateOf<MeshPose?>(null)}
+    val hardware=LocalView.current.isHardwareAccelerated
+    val experimental=LocalExperimentalMapEffects.current
+    val liveMesh=experimental&&perspective&&Build.VERSION.SDK_INT>=33&&hardware&&motion.level>=2
+    val latestLiveMesh by rememberUpdatedState(liveMesh)
+    var cameraMoving by remember{mutableStateOf(false)}
+    var idleRevision by remember{mutableIntStateOf(0)}
+    var mapGlass by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
+    var capturePending by remember{mutableStateOf(false)}
+    val glassAllowed=experimental&&mapGlassCaptureAllowed(Build.VERSION.SDK_INT,motion.level,viewportWidth,viewportHeight,hardware,cameraMoving)
+    val latestGlassAllowed by rememberUpdatedState(glassAllowed)
     val immersive=LocalImmersiveMap.current
     val line=remember(route){routeJson(route)}
     val density=context.resources.displayMetrics.density
     val richMarker=perspective
-    val marker=remember(density,routeColor,perspective,richMarker){if(richMarker)vehicleMeshSprite(density,routeColor,perspective) else vehicleSprite(density,routeColor)}
+    val marker=remember(density,routeColor,perspective,richMarker){if(richMarker)vehicleMeshSprite(density,routeColor,perspective) else navigationArrowSprite(density,routeColor,true)}
+    val neutralMarker=remember(density,routeColor){navigationArrowSprite(density,routeColor,false)}
+    val latestNeutralMarker by rememberUpdatedState(neutralMarker)
     val latestMarker by rememberUpdatedState(marker)
     fun applyViewport(m:MapLibreMap,v:MapViewport){
         m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(v.point.lat,v.point.lon)).zoom(v.zoom).bearing(v.bearing).tilt(v.tilt).build()))
@@ -115,6 +139,15 @@ val LocalImmersiveMap=staticCompositionLocalOf{false}
         if(camera.zoom<3.0)return
         viewport.remember(Coordinates(point.latitude,point.longitude),camera.zoom,camera.bearing,camera.tilt)
         savedLat=point.latitude;savedLon=point.longitude;savedZoom=camera.zoom;savedBearing=camera.bearing;savedTilt=camera.tilt
+    }
+    fun updateMeshPose(m:MapLibreMap){
+        val current=latestFix
+        val heading=vehicleMarkerHeading(current)
+        if(!latestLiveMesh||current==null||heading==null){meshPose.value=null;return}
+        val p=m.projection.toScreenLocation(LatLng(current.point.lat,current.point.lon))
+        val camera=m.cameraPosition
+        if(!p.x.isFinite()||!p.y.isFinite()){meshPose.value=null;return}
+        meshPose.value=MeshPose(p.x,p.y,camera.tilt,blendHeading(camera.bearing,displayBearing?:heading,1.0)-camera.bearing)
     }
     DisposableEffect(view,owner){
         var started=false;var resumed=false
@@ -139,8 +172,12 @@ val LocalImmersiveMap=staticCompositionLocalOf{false}
                 val lat=savedLat;val lon=savedLon
                 val restored=viewport.last?:if(lat!=null&&lon!=null&&savedZoom>=3.0)MapViewport(Coordinates(lat,lon),savedZoom,savedBearing,savedTilt) else viewport.initial(latestFix,latestRoute)
                 if(restored!=null){applyViewport(m,restored);firstCamera=false}
-                m.addOnCameraIdleListener{if(!closed)captureViewport(m)}
-                m.addOnCameraMoveStartedListener{reason->if(!closed&&reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}}
+                m.addOnCameraMoveListener{if(!closed&&latestLiveMesh)updateMeshPose(m)}
+                m.addOnCameraIdleListener{if(!closed){captureViewport(m);cameraMoving=false;idleRevision++;updateMeshPose(m)}}
+                m.addOnCameraMoveStartedListener{reason->if(!closed){
+                    cameraMoving=true;mapGlass=null
+                    if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}
+                }}
                 m.addOnMapLongClickListener{position->latestPin(Coordinates(position.latitude,position.longitude));true}
             }
         }
@@ -152,6 +189,7 @@ val LocalImmersiveMap=staticCompositionLocalOf{false}
         val m=map?:return@LaunchedEffect
         val generation=++styleGeneration
         ready=false
+        mapGlass=null
         val builder=if(localPath==null)Style.Builder().fromUri(onlineMapStyle(dark)) else Style.Builder().fromJson(localStyle(localPath,dark))
         m.setStyle(builder){style->
             if(!closed&&generation==styleGeneration){
@@ -166,7 +204,8 @@ val LocalImmersiveMap=staticCompositionLocalOf{false}
                         style.addLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(routeColor),lineOpacity(.28f),lineWidth(9f),lineCap("round"),lineJoin("round")))
                         style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f),lineCap("round"),lineJoin("round")))
                         style.addSource(GeoJsonSource("luma-gps",pointJson(null)))
-                        style.addLayer(CircleLayer("luma-gps-dot","luma-gps").withProperties(circleColor(routeColor),circleRadius(8f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
+                        style.addImage("luma-neutral-arrow",latestNeutralMarker)
+                        style.addLayer(SymbolLayer("luma-gps-arrow","luma-gps").withProperties(iconImage("luma-neutral-arrow"),iconRotationAlignment("viewport"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
                         style.addSource(GeoJsonSource("luma-heading",headingJson(null)))
                         style.addImage("luma-vehicle",latestMarker)
                         style.addLayer(SymbolLayer("luma-heading-arrow","luma-heading").withProperties(iconImage("luma-vehicle"),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
@@ -176,20 +215,43 @@ val LocalImmersiveMap=staticCompositionLocalOf{false}
             }
         }
     }
-    LaunchedEffect(ready,routeColor,marker){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<CircleLayer>("luma-gps-dot")?.setProperties(circleColor(routeColor));map?.style?.addImage("luma-vehicle",marker)}}
+    LaunchedEffect(ready,routeColor,marker){if(ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.addImage("luma-neutral-arrow",neutralMarker);map?.style?.addImage("luma-vehicle",marker)}}
     LaunchedEffect(ready,line){if(ready)map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
-    LaunchedEffect(ready,fix){
+    LaunchedEffect(ready,fix,liveMesh){
         if(ready){
             map?.style?.getSourceAs<GeoJsonSource>("luma-gps")?.setGeoJson(pointJson(fix?.point?.takeIf{vehicleMarkerHeading(fix)==null}))
             val measured=vehicleMarkerHeading(fix)
             displayBearing=measured?.let{next->displayBearing?.let{blendHeading(it,next,.70)}?:next}
-            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(headingJson(fix,displayBearing))
+            map?.let(::updateMeshPose)
+            map?.style?.getSourceAs<GeoJsonSource>("luma-heading")?.setGeoJson(if(liveMesh&&meshPose.value!=null)headingJson(null) else headingJson(fix,displayBearing))
         }
     }
+    LaunchedEffect(ready,glassAllowed,idleRevision,viewportWidth,viewportHeight,immersive){
+        mapGlass=null
+        if(!ready||!glassAllowed||immersive)return@LaunchedEffect
+        // Debounce readback until the camera has stopped. At most one outstanding snapshot.
+        delay(1000)
+        val m=map?:return@LaunchedEffect
+        if(capturePending)return@LaunchedEffect
+        val revision=idleRevision
+        val generation=styleGeneration
+        capturePending=true
+        runCatching{
+            m.snapshot{bitmap->
+                capturePending=false
+                if(!closed&&ready&&latestGlassAllowed&&revision==idleRevision&&generation==styleGeneration&&!cameraMoving){
+                    mapGlass=bitmap
+                }
+            }
+        }.onFailure{capturePending=false}
+    }
     LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
+    var lastFramingHeight by remember{mutableIntStateOf(-1)}
     LaunchedEffect(ready,fix,follow,headingUp,perspective,viewportHeight){
         if(!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
-        val target=cameraTracking.update(fix,headingUp)?:return@LaunchedEffect
+        val resized=lastFramingHeight!=viewportHeight
+        lastFramingHeight=viewportHeight
+        val target=cameraTracking.update(fix,headingUp,force=resized)?:return@LaunchedEffect
         val zoom=map?.cameraPosition?.zoom?:savedZoom
         val effectiveZoom=if(zoom<8)15.5 else zoom
         val point=forwardCameraPoint(target,fix,headingUp,effectiveZoom,viewportHeight)
@@ -207,23 +269,36 @@ val LocalImmersiveMap=staticCompositionLocalOf{false}
     }
     BoxWithConstraints(modifier){
         val showZoom=maxHeight>=340.dp
-        AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height})
-        AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd),
+        AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width})
+        if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())
+        AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)),
             enter=fadeIn(tween(if(motion.level==0)0 else 180)),exit=fadeOut(tween(if(motion.level==0)0 else 180))){
+        Box(Modifier.clip(RoundedCornerShape(22.dp))){
+        val backdrop=mapGlass
+        if(backdrop!=null&&glassAllowed){
+            Canvas(Modifier.matchParentSize().artworkRefraction()){
+                val w=(size.width*backdrop.width/viewportWidth.coerceAtLeast(1)).toInt().coerceIn(1,backdrop.width)
+                val h=(size.height*backdrop.height/viewportHeight.coerceAtLeast(1)).toInt().coerceIn(1,backdrop.height)
+                drawImage(backdrop.asImageBitmap(),srcOffset=IntOffset(backdrop.width-w,0),srcSize=IntSize(w,h),dstSize=IntSize(size.width.toInt().coerceAtLeast(1),size.height.toInt().coerceAtLeast(1)))
+                drawRect(Color.Black.copy(alpha=.24f))
+            }
+        }
+        val buttonColors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=MaterialTheme.colorScheme.secondaryContainer.copy(alpha=if(backdrop!=null&&glassAllowed).80f else 1f))
         Column(Modifier.padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            FilledTonalIconButton(onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
-            FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
-            FilledTonalIconButton(onClick={togglePerspective()},modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
+            FilledTonalIconButton(colors=buttonColors,onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
+            FilledTonalIconButton(colors=buttonColors,onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
+            FilledTonalIconButton(colors=buttonColors,onClick={togglePerspective()},modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
             if(showZoom){
-                FilledTonalIconButton(onClick={map?.moveCamera(CameraUpdateFactory.zoomIn())},enabled=ready,modifier=Modifier.size(48.dp)){Text("+",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom in"})}
-                FilledTonalIconButton(onClick={map?.moveCamera(CameraUpdateFactory.zoomOut())},enabled=ready,modifier=Modifier.size(48.dp)){Text("−",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom out"})}
+                FilledTonalIconButton(colors=buttonColors,onClick={map?.moveCamera(CameraUpdateFactory.zoomIn())},enabled=ready,modifier=Modifier.size(48.dp)){Text("+",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom in"})}
+                FilledTonalIconButton(colors=buttonColors,onClick={map?.moveCamera(CameraUpdateFactory.zoomOut())},enabled=ready,modifier=Modifier.size(48.dp)){Text("−",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom out"})}
             }
         }
         }
-        Surface(Modifier.align(Alignment.BottomStart).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
+        }
+        Surface(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
         }
-        if(ready&&fix==null)Surface(Modifier.align(Alignment.TopStart).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text("Waiting for GPS",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
+        if(ready&&(fix==null||vehicleMarkerHeading(fix)==null))Surface(Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text(if(fix==null)"Waiting for GPS" else "Heading unavailable",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
         if(!ready)Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
             Surface(shape=RoundedCornerShape(12.dp)){Text("Loading map…",Modifier.padding(10.dp))}
         }

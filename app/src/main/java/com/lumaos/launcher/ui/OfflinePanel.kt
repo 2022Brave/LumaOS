@@ -27,6 +27,7 @@ import kotlinx.coroutines.*
     Card(Modifier.fillMaxWidth()){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Offline navigation",style=MaterialTheme.typography.titleLarge)
+            if(!enabled)Text("Finish the active LumaOS route or calculation before replacing its map or routing data. This is independent of GPS and vehicle speed.",style=MaterialTheme.typography.bodySmall)
             Text("Import your own licensed OpenMapTiles-compatible PMTiles v3 MVT archive. Regional datasets are not bundled.")
             OutlinedButton(onClick={map.launch(arrayOf("*/*"))},enabled=enabled&&!busy&&!state.mapEnabled){Text(if(state.mapPath==null)"Import offline map" else "Replace offline map")}
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Use local map");Switch(state.mapEnabled,{assets.useMap(it)},enabled=enabled&&!busy&&state.mapPath!=null)}

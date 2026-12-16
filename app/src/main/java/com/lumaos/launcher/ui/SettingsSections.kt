@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 
 enum class SettingsSection(val title:String,val description:String,val glyph:String){
     APPEARANCE("Appearance","Manufacturer, palettes and day/night theme","◈"),
@@ -27,7 +28,7 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
     ADVANCED("Advanced","Frame timing, energy and project information","⋯")
 }
 @Composable fun SettingsSectionTile(section:SettingsSection,onClick:()->Unit){
-    SignatureSurface(Modifier.fillMaxWidth().clickable(onClick=onClick)){
+    SignatureSurface(Modifier.fillMaxWidth().testTag("settings-section-${section.name}").clickable(onClick=onClick)){
         Row(Modifier.fillMaxWidth().padding(14.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
             val colors=MaterialTheme.colorScheme
             val iconShape=RoundedCornerShape(14.dp)

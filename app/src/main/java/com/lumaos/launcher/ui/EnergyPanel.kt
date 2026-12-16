@@ -29,7 +29,6 @@ import java.util.Locale
         fun property(id:Int)=runCatching{battery?.getIntProperty(id)?.takeUnless{it==Int.MIN_VALUE}}.getOrNull()
         return EnergySample(SystemClock.elapsedRealtime(),property(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.takeIf{it>0},property(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),power?.currentThermalStatus?:0,property(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf{it in 0..100})
     }
-    LaunchedEffect(canEdit){if(!canEdit&&running){running=false;status="Interrupted: stationary GPS lost."}}
     LaunchedEffect(running,life){
         if(running)life.repeatOnLifecycle(Lifecycle.State.RESUMED){
             try{
@@ -42,7 +41,7 @@ import java.util.Locale
     Card(Modifier.fillMaxWidth()){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Battery and thermal diagnostics",style=MaterialTheme.typography.titleLarge)
-            Text("60-second device-level sample while safely parked. Keep test conditions consistent.",style=MaterialTheme.typography.bodySmall)
+            Text("60-second device-level sample. Keep test conditions consistent.",style=MaterialTheme.typography.bodySmall)
             Button(onClick={result=null;running=true;status="Sampling"},enabled=canEdit&&!running){Text(if(running)"Sampling · $seconds s" else "Start sample")}
             Text(status)
             result?.let{r->
