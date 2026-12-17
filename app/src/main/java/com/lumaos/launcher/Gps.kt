@@ -19,6 +19,11 @@ class Gps(context:Context):LocationListener {
     val fixes=state.asStateFlow()
     private var running=false
     private val arbitration=FixArbitration()
+    private val registered=mutableSetOf<String>()
+    private val observations=mutableMapOf<String,ProviderObservation>()
+    private val courseHistory=mutableMapOf<String,CourseHistory>()
+    private val diagnosticState=MutableStateFlow(GpsDiagnostics())
+    val diagnostics=diagnosticState.asStateFlow()
     private val providers=listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER,"fused")
     fun start(){
         if(running)return
@@ -28,13 +33,13 @@ class Gps(context:Context):LocationListener {
         val fine=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
         val coarse=app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
         if(!fine&&!coarse){stop();return}
-        var registered=false
+        registered.clear()
         for(provider in providers.filter{it in manager?.allProviders.orEmpty()}){
             if(provider==LocationManager.GPS_PROVIDER&&!fine)continue
-            if(manager!=null&&runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}.isSuccess)registered=true
+            if(manager!=null&&runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}.isSuccess)registered.add(provider)
         }
-        running=registered
-        if(registered)seedFreshLocation() else {arbitration.clear();state.value=null}
+        running=registered.isNotEmpty()
+        if(running)seedFreshLocation() else {arbitration.clear();publish(SystemClock.elapsedRealtime())}
     }
     private fun seedFreshLocation(){
         // Last-known positions are accepted only through the same elapsed-time/accuracy validation
@@ -44,12 +49,21 @@ class Gps(context:Context):LocationListener {
             .filter{it.hasAccuracy()&&it.accuracy.isFinite()&&it.accuracy in 0f..50f&&SystemClock.elapsedRealtime()-it.elapsedRealtimeNanos/1_000_000L in 0..10000L}
             .sortedByDescending{it.elapsedRealtimeNanos}
         candidates.forEach(::onLocationChanged)
-        state.value=arbitration.best(SystemClock.elapsedRealtime())
+        publish(SystemClock.elapsedRealtime())
     }
-    fun stop(){running=false;arbitration.clear();runCatching{manager?.removeUpdates(this)};state.value=null}
+    private fun publish(now:Long){
+        val best=arbitration.bestSample(now)
+        state.value=best?.second
+        diagnosticState.value=GpsDiagnostics(running,
+            app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED,
+            runCatching{manager?.isLocationEnabled==true}.getOrDefault(false),registered.sorted(),best?.first,
+            best?.second?.let{now-it.receivedAtMs},best?.second?.accuracyM,
+            vehicleMarkerHeading(best?.second)!=null,observations.values.sortedBy{it.name},now)
+    }
+    fun stop(){running=false;arbitration.clear();registered.clear();courseHistory.clear();observations.clear();runCatching{manager?.removeUpdates(this)};publish(SystemClock.elapsedRealtime())}
     fun refresh(now:Long=SystemClock.elapsedRealtime()){
         // Expire stale samples and choose the best remaining real provider measurement.
-        if(running)state.value=arbitration.best(now)
+        if(running)publish(now)
     }
     fun recover(){
         // Re-request existing provider listeners in place; avoid tearing down the working
@@ -60,15 +74,33 @@ class Gps(context:Context):LocationListener {
         if(running){register();refresh()}
     }
     override fun onLocationChanged(location:Location){
-        val point=runCatching{Coordinates(location.latitude,location.longitude)}.getOrNull()?:return
-        if(!running||!location.hasAccuracy()||!location.accuracy.isFinite()||location.accuracy<0)return
-        val time=location.elapsedRealtimeNanos/1_000_000L
-        val now=SystemClock.elapsedRealtime()
-        if(now-time !in 0..10000L)return
+        if(!running)return
         val provider=location.provider?:return
-        val fix=Fix(point,location.accuracy,location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f),time,location.bearing.takeIf{location.hasBearing()&&it.isFinite()&&location.hasBearingAccuracy()&&location.bearingAccuracyDegrees<=35f})
+        if(provider !in providers)return
+        val now=SystemClock.elapsedRealtime()
+        val time=location.elapsedRealtimeNanos/1_000_000L
+        val accuracy=location.accuracy.takeIf{location.hasAccuracy()&&it.isFinite()&&it>=0}
+        val reason=when{
+            now-time !in 0..10000L->"Stale or invalid timestamp"
+            accuracy==null->"No horizontal accuracy"
+            accuracy>50f->"Accuracy worse than 50 m"
+            else->"Usable"
+        }
+        if(observations[provider]?.measuredAt?.let{time<it}!=true)
+            observations[provider]=ProviderObservation(provider,accuracy,time,reason)
+        if(reason!="Usable"){publish(now);return}
+        val point=runCatching{Coordinates(location.latitude,location.longitude)}.getOrNull()?:return
+        val speed=location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f)
+        val rawBearing=location.bearing.takeIf{location.hasBearing()&&it.isFinite()&&location.hasBearingAccuracy()&&location.bearingAccuracyDegrees in 0f..35f}
+        val raw=Fix(point,requireNotNull(accuracy),speed,time,rawBearing)
+        val history=courseHistory.getOrPut(provider){CourseHistory()}
+        val fix=history.accept(raw)
         arbitration.offer(provider,fix,now)
-        state.value=arbitration.best(now)
+        publish(now)
     }
-    override fun onProviderDisabled(provider:String){arbitration.remove(provider);state.value=arbitration.best(SystemClock.elapsedRealtime());seedFreshLocation()}
+    override fun onProviderDisabled(provider:String){
+        arbitration.remove(provider);courseHistory.remove(provider)
+        observations[provider]=ProviderObservation(provider,null,SystemClock.elapsedRealtime(),"Provider disabled")
+        publish(SystemClock.elapsedRealtime());seedFreshLocation()
+    }
 }

@@ -188,7 +188,10 @@ class MainActivity:ComponentActivity(){
     val message by vm.message.collectAsStateWithLifecycle()
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
     LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}}
-    val valid by remember{derivedStateOf{fix?.takeIf{it.usable(now)}}}
+    // A GPS callback can arrive between UI clock ticks. Compare with the actual monotonic
+    // clock as well as the observed tick; never reject a new measurement as "future" merely
+    // because the UI ticker has not run yet. The tick remains a dependency for expiry.
+    val valid by remember{derivedStateOf{currentDisplayFix(fix,now,SystemClock.elapsedRealtime())}}
     // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
     val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
         rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null))
@@ -408,6 +411,7 @@ class MainActivity:ComponentActivity(){
                                         item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
                                     }
                                     SettingsSection.NAVIGATION->{
+                                        item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
                                         item{OfflinePanel(native.route==null&&!native.busy)}
                                         item{RoutePreferenceControls(options,vm::setOptions)}
                                         item{ExternalProviderControls(preferred,vm::preferExternal)}

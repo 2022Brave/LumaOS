@@ -12,6 +12,8 @@ data class Destination(val name: String, val address: String, val point: Coordin
 data class Fix(val point: Coordinates, val accuracyM: Float, val speedKmh: Float?, val receivedAtMs: Long, val bearing: Float? = null) {
     fun usable(nowMs: Long) = accuracyM.isFinite() && accuracyM in 0f..50f && nowMs-receivedAtMs in 0..10000L
 }
+/** The caller supplies the live elapsed-realtime reading, not the fix timestamp. */
+fun currentDisplayFix(fix:Fix?,tick:Long,clock:Long):Fix?=fix?.takeIf{it.usable(maxOf(tick,clock))}
 data class Guidance(val provider: Provider, val key: String, val title: String, val detail: String, val postedAt: Long)
 data class NotificationSample(val pkg: String, val key: String, val category: String?, val channel: String?, val ongoing: Boolean, val summary: Boolean, val title: String, val detail: String, val postedAt: Long)
 object GuidanceReducer {
