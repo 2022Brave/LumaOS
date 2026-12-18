@@ -21,14 +21,84 @@ import com.lumaos.launcher.core.*
 ){
     val panel=MaterialTheme.colorScheme.surfaceContainer
     BoxWithConstraints(modifier.background(panel).testTag("joined-${family.name}")){
-        val wide=cockpitGeometry(maxWidth.value,maxHeight.value)!=CockpitGeometry.PORTRAIT
-        val roomy=wide&&maxWidth>=760.dp&&maxHeight>=300.dp
+        // Capture constraints before entering nested Row/Column DSL scopes.
+        val viewportWidth=maxWidth
+        val viewportHeight=maxHeight
+        val wide=cockpitGeometry(viewportWidth.value,viewportHeight.value)!=CockpitGeometry.PORTRAIT
+        val roomy=wide&&viewportWidth>=760.dp&&viewportHeight>=300.dp
         val start=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
         val end=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
         val both=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         val gap=2.dp
-        val rail=(maxHeight*.36f).coerceIn(108.dp,160.dp)
-        val mini=cockpitMediaHeight(maxHeight.value).dp
+        val rail=(viewportHeight*.36f).coerceIn(108.dp,160.dp)
+        val mini=cockpitMediaHeight(viewportHeight.value).dp
+        val console=adaptiveConsoleHeight(viewportHeight.value).dp
+        if(family==VisualFamily.ATLAS){
+            // A complete guidance rail above a single, wide map and independent media panel.
+            // All horizontal insets live inside the rail's background, never outside the canvas.
+            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                if(wide&&viewportWidth>=680.dp&&viewportHeight>=300.dp){
+                    Row(Modifier.fillMaxWidth().then(both),horizontalArrangement=Arrangement.spacedBy(gap),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        SignatureSpeed(speed,warning,Modifier.width((viewportWidth*.15f).coerceIn(84.dp,140.dp)).height(console))
+                        Box(Modifier.weight(1f)){navigation()}
+                        CompactJourney(native,Modifier.width((viewportWidth*.27f).coerceIn(156.dp,280.dp)).height(console))
+                    }
+                }else{
+                    Box(Modifier.fillMaxWidth().then(both)){navigation()}
+                    if(!wide)Row(Modifier.fillMaxWidth().then(both).height(console),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        SignatureSpeed(speed,warning,Modifier.weight(.28f).fillMaxHeight())
+                        CompactJourney(native,Modifier.weight(.72f).fillMaxHeight())
+                    }
+                }
+                if(wide){
+                    val mapShare=if(viewportWidth>=680.dp).66f else .57f
+                    Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        map(Modifier.weight(mapShare).fillMaxHeight())
+                        Column(Modifier.weight(1f-mapShare).fillMaxHeight().then(end),verticalArrangement=Arrangement.spacedBy(gap)){
+                            if(viewportWidth<680.dp||viewportHeight<300.dp){
+                                Row(Modifier.fillMaxWidth().height(console),horizontalArrangement=Arrangement.spacedBy(gap)){
+                                    SignatureSpeed(speed,warning,Modifier.weight(.38f).fillMaxHeight())
+                                    CompactJourney(native,Modifier.weight(.62f).fillMaxHeight())
+                                }
+                            }
+                            media(Modifier.fillMaxWidth().weight(1f))
+                        }
+                    }
+                }else{
+                    map(Modifier.fillMaxWidth().weight(1f))
+                    media(Modifier.fillMaxWidth().then(both).height(mini))
+                }
+            }
+            return@BoxWithConstraints
+        }
+        if(family==VisualFamily.APEX){
+            // Media-first landscape with the map allowed into the far display edge.
+            // Portrait retains a large map and a taller, adaptive artwork pane.
+            if(wide){
+                Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
+                    media(Modifier.weight(.40f).fillMaxHeight().then(start))
+                    Column(Modifier.weight(.60f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        Box(Modifier.fillMaxWidth().then(end)){navigation()}
+                        map(Modifier.weight(1f).fillMaxWidth())
+                        Row(Modifier.fillMaxWidth().then(end).height(console),horizontalArrangement=Arrangement.spacedBy(gap)){
+                            SignatureSpeed(speed,warning,Modifier.weight(.25f).fillMaxHeight())
+                            CompactJourney(native,Modifier.weight(.75f).fillMaxHeight())
+                        }
+                    }
+                }
+            }else{
+                Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                    Box(Modifier.fillMaxWidth().then(both)){navigation()}
+                    map(Modifier.fillMaxWidth().weight(1f))
+                    Row(Modifier.fillMaxWidth().then(both).height(console),horizontalArrangement=Arrangement.spacedBy(gap)){
+                        SignatureSpeed(speed,warning,Modifier.weight(.28f).fillMaxHeight())
+                        CompactJourney(native,Modifier.weight(.72f).fillMaxHeight())
+                    }
+                    media(Modifier.fillMaxWidth().then(both).height((viewportHeight*.30f).coerceIn(96.dp,210.dp).coerceAtMost(viewportHeight*.38f)))
+                }
+            }
+            return@BoxWithConstraints
+        }
         if(wide){
             when(family){
                 VisualFamily.MONOLITH->Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){

@@ -17,6 +17,17 @@ class CockpitGeometryTest{
         assertEquals(168f,cockpitMediaHeight(900f),.01f)
         assertEquals(80f,cockpitMediaHeight(Float.NaN),.01f)
     }
+    @Test fun adaptiveConsoleReservesMapSpace(){
+        assertEquals(72f,adaptiveConsoleHeight(300f),.01f)
+        assertEquals(120f,adaptiveConsoleHeight(600f),.01f)
+        org.junit.Assert.assertTrue(adaptiveConsoleHeight(180f)<=63f)
+        assertEquals(0f,adaptiveConsoleHeight(Float.NaN),.01f)
+    }
+    @Test fun newWideFamiliesProtectInteractiveEdges(){
+        assertEquals(MapCanvasEdge.START,cockpitMapCanvasEdge(CockpitLayout.SPLIT,VisualFamily.ATLAS,CockpitGeometry.WIDE,true))
+        assertEquals(MapCanvasEdge.END,cockpitMapCanvasEdge(CockpitLayout.SPLIT,VisualFamily.APEX,CockpitGeometry.COMPACT_WIDE,true))
+        assertEquals(MapCanvasEdge.NONE,cockpitMapCanvasEdge(CockpitLayout.SPLIT,VisualFamily.APEX,CockpitGeometry.PORTRAIT,true))
+    }
     @Test fun sliderRangeIsContinuous(){
         assertEquals(.50f,compactMapFraction(.50f),.001f)
         assertEquals(.62f,compactMapFraction(.73f),.001f)

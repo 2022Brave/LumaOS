@@ -24,3 +24,11 @@ fun continuityOffsetDp(level:Int)=when{
     level==2->8f
     else->12f
 }
+
+/** Keep rotation polish independent from the native map's zero-motion layout.
+ * Only lightweight chrome may settle; constrained devices and reduced-motion settings snap. */
+fun continuityChromeLevel(page:String,budget:MotionBudget,device:DeviceBudget):Int{
+    if(page !in setOf("Cockpit","Map","Music"))return 0
+    if(!device.systemAnimations||device.lowRam||device.memoryMb in 1L..4096L||device.powerSave||device.thermal>=2)return 0
+    return budget.level.coerceIn(0,2)
+}

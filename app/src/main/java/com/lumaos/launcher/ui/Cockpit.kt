@@ -41,7 +41,7 @@ fun CockpitScreen(
     val latestStyle by rememberUpdatedState(config.music)
     val latestRich by rememberUpdatedState(rich)
     val latestPermission by rememberUpdatedState(onPermission)
-    val localMap=remember{movableContentOf<Modifier>{m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(latestFix,latestRoute,m,latestPin)}}}
+    val localMap=remember{movableContentOf<Modifier>{m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(latestFix,latestRoute,m,onPin=latestPin)}}}
     val retainedMap=sharedMap?:localMap
     val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->paneState.SaveableStateProvider("cockpit-media"){MusicPanel(latestMedia,latestStyle,latestRich,compact,latestPermission,m.orientationReflow(horizontal=false))}}}
     CompositionLocalProvider(LocalJoinedCockpit provides true){
@@ -184,12 +184,13 @@ fun CockpitScreen(
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=6.dp,vertical=3.dp)){
             val metrics=listOf("Remain" to (seconds?.let{"${(it/60).roundToInt()}m"}?:"—"),"Distance" to (dist?.let(::distanceLabel)?:"—"),"Arrival" to (arrival?:"—"))
-            if(maxWidth<220.dp&&maxHeight>=82.dp){
+            if(maxWidth<220.dp&&maxHeight>=52.dp){
+                val metricStyle=if(maxHeight>=82.dp)MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium
                 Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.SpaceEvenly){
                     metrics.forEach{(label,value)->
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                             Text(label,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            Text(value,style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(value,style=metricStyle,color=MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -223,6 +224,7 @@ fun CockpitScreen(
                     p?.gpsLost==true->"GPS unavailable — guidance paused"
                     p?.offRoute==true->"Off route — recalculating when possible"
                     hasNative&&p?.turnDistanceM!=null->p.nextInstruction
+                    p?.matchAmbiguous==true->"Confirming road position"
                     hasNative->"Waiting for route match"
                     guidance!=null->guidance.title
                     else->"Choose a destination"
@@ -230,6 +232,12 @@ fun CockpitScreen(
                 Text(title,style=if(compact)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
                 if(hasNative&&!native.busy&&p?.turnDistanceM!=null&&!p.gpsLost&&!p.offRoute&&!p.arrived)Text(distanceLabel(p.turnDistanceM)+if(compact)"" else " to manoeuvre",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary,maxLines=1)
                 else if(!hasNative)guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)}
+                if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&!p.matchAmbiguous&&!p.arrived&&p.turnDistanceM!=null&&(p.roadName!=null||p.roadRef!=null)){
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        p.roadRef?.let{ref->Surface(shape=RoundedCornerShape(5.dp),color=MaterialTheme.colorScheme.secondaryContainer){Text(ref,Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}}
+                        p.roadName?.let{name->Text(name,modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
+                    }
+                }
                 if(hasNative&&!native.busy) p?.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
                 native.error?.let{Text(it,style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis)}
             }
@@ -300,10 +308,14 @@ private fun distanceLabel(m:Double)=if(m>=1000)String.format(java.util.Locale.ge
             FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)){DockSide.entries.forEach{s->FilterChip(config.dock==s,{onChange(config.copy(dock=s))},{Text(s.label)})}}
             Text("Cockpit layout")
             FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)){CockpitLayout.entries.forEach{layout->FilterChip(config.layout==layout,{onChange(config.copy(layout=layout))},{Text(layout.label)})}}
-            Text("Split layout")
-            TextButton(onClick={onChange(config.copy(mapFirst=!config.mapFirst))}){Text("Swap map and music")}
-            Slider(config.mapFraction,{onChange(config.copy(mapFraction=it))},valueRange=0.50f..0.73f)
-            TextButton(onClick=onResize,enabled=canResize){Text("Resize split by dragging")}
+            if(config.family==VisualFamily.SIGNATURE&&config.layout==CockpitLayout.SPLIT){
+                Text("Landscape split")
+                TextButton(onClick={onChange(config.copy(mapFirst=!config.mapFirst))}){Text("Swap map and music")}
+                Slider(config.mapFraction,{onChange(config.copy(mapFraction=it))},valueRange=0.50f..0.73f)
+                val orientation=androidx.compose.ui.platform.LocalConfiguration.current.orientation
+                if(orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                    TextButton(onClick=onResize,enabled=canResize){Text("Resize split by dragging")}
+            }
             Text("Motion")
             FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)){MotionMode.entries.forEach{m->FilterChip(config.motion==m,{onChange(config.copy(motion=m))},{Text(m.label)})}}
             Text("Visual preferences and live panel resizing are available without GPS.",style=MaterialTheme.typography.bodySmall)

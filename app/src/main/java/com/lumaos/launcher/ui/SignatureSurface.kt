@@ -28,7 +28,11 @@ fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.()
     val c=MaterialTheme.colorScheme
     if(LocalJoinedCockpit.current){
         val shape=RoundedCornerShape(8.dp)
-        Box(modifier.background(c.surfaceContainer,shape).border(0.5.dp,c.outlineVariant,shape)){
+        // A single inexpensive cached finish keeps neighboring panels visually joined.
+        // Never sample the map framebuffer or add a live blur/offscreen composition.
+        val fill=remember(c){Brush.verticalGradient(listOf(lerp(c.surfaceContainer,c.primary,.045f),c.surfaceContainer))}
+        val seam=remember(c){lerp(c.outlineVariant,c.surfaceContainer,.35f)}
+        Box(modifier.background(fill,shape).border(0.5.dp,seam,shape)){
             CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
         }
         return

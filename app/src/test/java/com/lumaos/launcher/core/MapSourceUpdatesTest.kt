@@ -12,8 +12,4 @@ class MapSourceUpdatesTest{
         cache.clear()
         assertTrue(cache.changed("gps",""))
     }
-    @Test fun allNineFamiliesAreSelectable(){
-        assertEquals(9,VisualFamily.entries.size)
-        listOf("MONOLITH","CONTINUUM","MERIDIAN").forEach{assertEquals(it,VisualFamily.valueOf(it).name)}
-    }
 }

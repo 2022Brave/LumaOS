@@ -8,6 +8,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -53,11 +55,11 @@ import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.json.JSONArray
 import org.json.JSONObject
-private fun routeJson(route:DrivingRoute?):String{
+private fun routeJson(points:List<Coordinates>):String{
     val features=JSONArray()
-    if(route!=null){
+    if(points.size>=2){
         val coordinates=JSONArray()
-        route.points.forEach{coordinates.put(JSONArray().put(it.lon).put(it.lat))}
+        points.forEach{coordinates.put(JSONArray().put(it.lon).put(it.lat))}
         features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","LineString").put("coordinates",coordinates)))
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
@@ -70,6 +72,7 @@ private fun markerJson(point:Coordinates?,bearing:Double?):String{
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
+private class RouteLayerState(var generation:Int=-1,var route:DrivingRoute?=null)
 val LiveMapIdentity=SemanticsPropertyKey<Int>("LiveMapIdentity")
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
 val LocalImmersiveMap=compositionLocalOf{false}
@@ -77,14 +80,16 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
 val LocalMapTextureSurface=compositionLocalOf{false}
 
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
+    LiveMap(fix,route,modifier,progress=null,onPin=onPin)
+}
+@Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,progress:Progress?,onPin:(Coordinates)->Unit){
     val context=LocalContext.current
     val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
     val localPath=offline.mapPath.takeIf{offline.mapEnabled}
-    // Style changes are handled by the generation-guarded effect below. Never recreate
-    // the native renderer merely because the offline basemap is enabled or disabled.
-    LiveMapInstance(fix,route,modifier,onPin,localPath)
+    // Preserve the tested v2.1.2 renderer lifetime when basemap sources change.
+    LiveMapInstance(fix,route,modifier,onPin,localPath,progress)
 }
-@Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?){
+@Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?,progress:Progress?){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val latestPin by rememberUpdatedState(onPin)
     val latestFix by rememberUpdatedState(fix)
@@ -120,6 +125,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     var displayBearing by remember{mutableStateOf<Double?>(null)}
     // Deduplicate native-source writes even when Location timestamps advance once per second.
     val sourceUpdates=remember{MapSourceUpdates()}
+    val renderedRoute=remember{RouteLayerState()}
     val meshPose=remember{mutableStateOf<MeshPose?>(null)}
     val markerTracking=remember{MarkerTracking()}
     val hardware=LocalView.current.isHardwareAccelerated
@@ -133,7 +139,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     val glassAllowed=experimental&&route==null&&mapGlassCaptureAllowed(Build.VERSION.SDK_INT,motion.level,viewportWidth,viewportHeight,hardware,cameraMoving)
     val latestGlassAllowed by rememberUpdatedState(glassAllowed)
     val immersive=LocalImmersiveMap.current
-    val line=remember(route){routeJson(route)}
+    val renderDistance=routeRenderDistance(route,progress)
     val density=context.resources.displayMetrics.density
     val richMarker=perspective
     val marker=remember(density,routeColor,perspective,richMarker){if(richMarker)vehicleMeshSprite(density,routeColor,perspective) else navigationArrowSprite(density,routeColor,true)}
@@ -234,10 +240,15 @@ val LocalMapTextureSurface=compositionLocalOf{false}
                                 readableLabelColor(layer.id)?.let{color->layer.setProperties(textColor(color),textHaloColor("#10171C"),textHaloWidth(1.2f))}
                             }
                         }
-                        style.addSource(GeoJsonSource("luma-route",routeJson(null)))
-                        style.addLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(if(dark)"#071014" else "#FFFFFF"),lineWidth(11f),lineCap("round"),lineJoin("round")))
-                        style.addLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(routeColor),lineOpacity(.28f),lineWidth(9f),lineCap("round"),lineJoin("round")))
-                        style.addLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(6f),lineCap("round"),lineJoin("round")))
+                        // Preserve provider labels and road shields above the route when possible.
+                        val anchor=style.layers.filterIsInstance<SymbolLayer>().firstOrNull{readableLabelColor(it.id)!=null||it.id.contains("shield",ignoreCase=true)}?.id
+                        fun addRouteLayer(layer:LineLayer){if(anchor!=null)style.addLayerBelow(layer,anchor)else style.addLayer(layer)}
+                        style.addSource(GeoJsonSource("luma-route-history",routeJson(emptyList())))
+                        style.addSource(GeoJsonSource("luma-route",routeJson(emptyList())))
+                        addRouteLayer(LineLayer("luma-route-history-line","luma-route-history").withProperties(lineColor(if(dark)"#84918E" else "#63716E"),lineOpacity(.48f),lineWidth(3f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(if(dark)"#071014" else "#FFFFFF"),lineWidth(15f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(routeColor),lineOpacity(.35f),lineWidth(13f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(7.5f),lineCap("round"),lineJoin("round")))
                         // One feature/source: switching course quality cannot leave the previous marker behind.
                         style.addSource(GeoJsonSource("luma-position",markerJson(null,null)))
                         style.addImage("luma-neutral-arrow",latestNeutralMarker)
@@ -253,7 +264,30 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         if(!closed&&!ready&&generation==styleGeneration)styleTimedOut=true
     }
     LaunchedEffect(ready,routeColor,marker){if(!closed&&ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.addImage("luma-neutral-arrow",neutralMarker);map?.style?.addImage("luma-vehicle",marker)}}
-    LaunchedEffect(ready,line){if(!closed&&ready&&sourceUpdates.changed("route",line))map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(line)}
+    // Route/style replacement and remaining geometry have a single writer. A cancelled
+    // background slice cannot repopulate a superseded route source after a reroute.
+    LaunchedEffect(ready,styleGeneration,route,renderDistance){
+        if(closed||!ready)return@LaunchedEffect
+        val generation=styleGeneration
+        val replaceRoute=renderedRoute.generation!=generation||renderedRoute.route!==route
+        fun write(id:String,json:String){
+            if(sourceUpdates.changed(id,json))map?.style?.getSourceAs<GeoJsonSource>("luma-"+id)?.setGeoJson(json)
+        }
+        if(replaceRoute){
+            val empty=routeJson(emptyList())
+            write("route-history",empty)
+            write("route",empty)
+        }
+        val (history,remaining)=withContext(Dispatchers.Default){
+            val full=if(replaceRoute)routeJson(route?.points.orEmpty())else null
+            full to routeJson(remainingRoutePoints(route,renderDistance))
+        }
+        if(closed||!ready||generation!=styleGeneration||latestRoute!=route)return@LaunchedEffect
+        if(history!=null)write("route-history",history)
+        write("route",remaining)
+        renderedRoute.generation=generation
+        renderedRoute.route=route
+    }
     LaunchedEffect(ready,fix,liveMesh){
         if(!closed&&ready){
             val shown=markerTracking.update(fix)
