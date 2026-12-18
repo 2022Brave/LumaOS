@@ -7,7 +7,7 @@ class VoicePlanner {
     private var arrival=false
     fun reset(){step=null;stage=0;arrival=false}
     fun prompt(progress:Progress):String?{
-        if(progress.gpsLost||progress.offRoute)return null
+        if(progress.gpsLost||progress.offRoute||progress.matchAmbiguous)return null
         if(progress.arrived){
             if(arrival)return null
             arrival=true

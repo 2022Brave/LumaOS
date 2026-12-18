@@ -12,6 +12,20 @@ class FixArbitrationTest{
         assertEquals(fix(2000,35f),a.best(2000))
         assertNull(a.best(13000))
     }
+    @Test fun latePreciseProviderCannotReplayAnOlderPosition(){
+        val a=FixArbitration()
+        a.offer("network",fix(3000,30f),3000)
+        assertEquals(fix(3000,30f),a.best(3000))
+        a.offer("gps",fix(2500,2f),3100)
+        assertEquals(fix(3000,30f),a.best(3100))
+        a.remove("network")
+        assertNull(a.best(3100))
+        a.offer("gps",fix(4000,5f),4000)
+        assertEquals(fix(4000,5f),a.best(4000))
+        a.clear()
+        a.offer("gps",fix(2500,2f),4000)
+        assertEquals(fix(2500,2f),a.best(4000))
+    }
     @Test fun rejectsStaleImpreciseAndOutOfOrderSamples(){
         val a=FixArbitration()
         a.offer("gps",fix(1000,5f),2000)
