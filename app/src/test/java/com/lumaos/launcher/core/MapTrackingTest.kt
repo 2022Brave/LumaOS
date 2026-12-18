@@ -10,6 +10,13 @@ class MapTrackingTest{
         assertNull(t.update(Fix(offsetPoint(origin,90.0,3.0),12f,0f,2000),false))
         assertNotNull(t.update(Fix(offsetPoint(origin,90.0,30.0),5f,30f,3000),false))
     }
+    @Test fun tinyCameraChangesAccumulateUntilMeaningful(){
+        val tracker=MapTracking()
+        assertNotNull(tracker.update(Fix(origin,5f,25f,1000,0f),true))
+        assertNull(tracker.update(Fix(offsetPoint(origin,0.0,.5),5f,25f,2000,.5f),true))
+        assertNotNull(tracker.update(Fix(offsetPoint(origin,0.0,2.0),5f,25f,3000,0f),true))
+        assertNotNull(tracker.update(Fix(offsetPoint(origin,0.0,2.0),5f,25f,3000,0f),true,force=true))
+    }
     @Test fun resetsAfterLoss(){
         val t=MapTracking();val fix=Fix(origin,5f,0f,1000)
         t.update(fix,true);assertNull(t.update(null,true));assertNotNull(t.update(fix,true))

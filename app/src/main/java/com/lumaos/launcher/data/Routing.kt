@@ -60,7 +60,14 @@ class Routing(private val offline:OfflineAssets?=null) {
         val leg=legs.getJSONObject(0)
         val points=decodePolyline6(leg.getString("shape"))
         val maneuvers=leg.getJSONArray("maneuvers")
-        val steps=(0 until maneuvers.length()).map{i->val m=maneuvers.getJSONObject(i);RouteStep(m.getInt("begin_shape_index"),m.optString("instruction").ifBlank{"Continue"},m.getDouble("time"))}
+        val steps=(0 until maneuvers.length()).map{i->
+            val m=maneuvers.getJSONObject(i)
+            // Valhalla street_names describes this manoeuvre's road segment; no
+            // inferred highway class, reference or speed limit from instruction text.
+            val names=m.optJSONArray("street_names")
+            val name=names?.let{a->(0 until a.length()).firstNotNullOfOrNull{j->roadText(a.optString(j))}}
+            RouteStep(m.getInt("begin_shape_index"),m.optString("instruction").ifBlank{"Continue"},m.getDouble("time"),roadName=name)
+        }
         val summary=trip.getJSONObject("summary")
         return DrivingRoute(to,points,steps,summary.getDouble("length")*1000,summary.getDouble("time"),"Valhalla")
     }
@@ -84,7 +91,7 @@ class Routing(private val offline:OfflineAssets?=null) {
             val start=if(points.lastOrNull()==segment.first())points.lastIndex else points.size
             val maneuver=s.getJSONObject("maneuver");val type=maneuver.optString("type");val modifier=maneuver.optString("modifier")
             val instruction=when(type){"depart"->"Start driving";"arrive"->"Arrive at destination";"roundabout","rotary"->"At roundabout, take exit ${maneuver.optInt("exit",1)}";"turn"->"Turn $modifier";"merge"->"Merge $modifier";"fork"->"Keep $modifier";"on ramp","off ramp"->"Take ramp $modifier";else->"Continue $modifier"}
-            steps.add(RouteStep(start,(instruction+" "+s.optString("name")).trim(),s.getDouble("duration")))
+            steps.add(RouteStep(start,(instruction+" "+s.optString("name")).trim(),s.getDouble("duration"),roadName=roadText(s.optString("name")),roadRef=roadText(s.optString("ref"))))
             points.addAll(if(start<points.size)segment.drop(1) else segment)
             require(points.size<=300000)
         }

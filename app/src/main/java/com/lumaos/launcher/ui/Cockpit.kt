@@ -41,7 +41,7 @@ fun CockpitScreen(
     val latestStyle by rememberUpdatedState(config.music)
     val latestRich by rememberUpdatedState(rich)
     val latestPermission by rememberUpdatedState(onPermission)
-    val localMap=remember{movableContentOf<Modifier>{m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(latestFix,latestRoute,m,latestPin)}}}
+    val localMap=remember{movableContentOf<Modifier>{m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(latestFix,latestRoute,m,onPin=latestPin)}}}
     val retainedMap=sharedMap?:localMap
     val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->paneState.SaveableStateProvider("cockpit-media"){MusicPanel(latestMedia,latestStyle,latestRich,compact,latestPermission,m.orientationReflow(horizontal=false))}}}
     CompositionLocalProvider(LocalJoinedCockpit provides true){
@@ -223,6 +223,7 @@ fun CockpitScreen(
                     p?.gpsLost==true->"GPS unavailable — guidance paused"
                     p?.offRoute==true->"Off route — recalculating when possible"
                     hasNative&&p?.turnDistanceM!=null->p.nextInstruction
+                    p?.matchAmbiguous==true->"Confirming road position"
                     hasNative->"Waiting for route match"
                     guidance!=null->guidance.title
                     else->"Choose a destination"
@@ -230,6 +231,12 @@ fun CockpitScreen(
                 Text(title,style=if(compact)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
                 if(hasNative&&!native.busy&&p?.turnDistanceM!=null&&!p.gpsLost&&!p.offRoute&&!p.arrived)Text(distanceLabel(p.turnDistanceM)+if(compact)"" else " to manoeuvre",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary,maxLines=1)
                 else if(!hasNative)guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)}
+                if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&!p.matchAmbiguous&&!p.arrived&&p.turnDistanceM!=null&&(p.roadName!=null||p.roadRef!=null)){
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        p.roadRef?.let{ref->Surface(shape=RoundedCornerShape(5.dp),color=MaterialTheme.colorScheme.secondaryContainer){Text(ref,Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}}
+                        p.roadName?.let{name->Text(name,modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
+                    }
+                }
                 if(hasNative&&!native.busy) p?.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
                 native.error?.let{Text(it,style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis)}
             }
