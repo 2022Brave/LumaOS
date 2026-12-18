@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.collect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -204,10 +205,19 @@ class MainActivity:ComponentActivity(){
     val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,native.route==null&&!externalActive)
     // Never change layer topology simply because a GPS speed reading oscillates at rest.
     val uiMotion=when{
+        page=="Music" -> motionBudget
+        page=="Map" && motionBudget.level>=2 -> motionBudget.copy(level=1)
         page=="Cockpit"||page=="Map"||page=="Settings"||page=="Search"||page=="Saved"||page=="Control"||page=="Apps"->motionBudget.copy(level=0)
         else->motionBudget.copy(level=minOf(1,motionBudget.level))
     }
-    // System owns the display mode; no automatic preferredDisplayModeId writes during use.
+    // Keep resolution and mode selection with Android. Release the hint on pause.
+    val rateHint by rememberUpdatedState(if(page=="Music" || page=="Map") refreshHint(android.os.Build.VERSION.SDK_INT,device,uiMotion) else null)
+    LaunchedEffect(lifecycle,performance){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            try { snapshotFlow { rateHint }.collect { performance.requestRate(it) } }
+            finally { performance.requestRate(null) }
+        }
+    }
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
     var query by rememberSaveable{mutableStateOf("")}
     val region=remember{

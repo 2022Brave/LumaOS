@@ -48,6 +48,7 @@ fun CockpitScreen(
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)){
         val availableHeight=maxHeight
         val geometry=cockpitGeometry(maxWidth.value,availableHeight.value)
+        val instrumentWeight=instrumentFraction(maxWidth.value)
         val short=geometry==CockpitGeometry.COMPACT_WIDE
         val wide=geometry!=CockpitGeometry.PORTRAIT
         val speed=dashboard.corrected(fix?.speedKmh)
@@ -83,15 +84,15 @@ fun CockpitScreen(
                         FamilyCockpit(config.family,geometry,native,speed,dashboardInfo.overspeed,nav,{m->retainedMap(m)},mediaTile,pinnedName,onPinned,Modifier.weight(1f).fillMaxWidth())
                     }else if(geometry==CockpitGeometry.WIDE){
                         Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)){
-                            Column(Modifier.weight(.24f).fillMaxHeight().then(safeStart),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            Column(Modifier.weight(instrumentWeight).fillMaxHeight().then(safeStart),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 nav()
                                 speedTile(Modifier.weight(1f).fillMaxWidth())
                                 if(native.route!=null)CompactJourney(native,Modifier.fillMaxWidth().heightIn(min=48.dp,max=72.dp).height(64.dp))
                                 if(pinnedName!=null&&native.route==null&&guidance==null)TextButton(onClick=onPinned){Text("★ "+pinnedName,maxLines=1,overflow=TextOverflow.Ellipsis)}
                             }
                             val split=((localFraction-.50f)/.23f).coerceIn(0f,1f)
-                            val mapWeight=.49f+split*.09f
-                            val musicWeight=.76f-mapWeight
+                            val musicWeight=.27f-split*.09f
+                            val mapWeight=1f-instrumentWeight-musicWeight
                             if(config.mapFirst)Box(Modifier.weight(mapWeight).fillMaxHeight()){retainedMap(Modifier.fillMaxSize())}
                             else Column(Modifier.weight(musicWeight).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(2.dp)){mediaTile(Modifier.weight(1f).fillMaxWidth())}
                             if(editEnabled)Box(Modifier.width(24.dp).fillMaxHeight().draggable(rememberDraggableState{delta->localFraction=(localFraction+(if(config.mapFirst)delta else -delta)/widthPx).coerceIn(.50f,.73f)},Orientation.Horizontal,onDragStopped={onChange(config.copy(mapFraction=localFraction))}),contentAlignment=Alignment.Center){Surface(Modifier.width(4.dp).height(44.dp),shape=RoundedCornerShape(4.dp),color=MaterialTheme.colorScheme.primary){}}

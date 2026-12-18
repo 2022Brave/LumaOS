@@ -6,6 +6,15 @@ data class MotionBudget(val level:Int,val refreshHz:Float){
     val durationMs:Int get()=when(level){0->0;1->140;2->240;else->420}
     val continuous:Boolean get()=level>=3
 }
+/** Only request a seamless rate on capable multi-rate displays. */
+fun refreshHint(api:Int, device:DeviceBudget, budget:MotionBudget):Float? {
+    if(api<31 || device.lowRam || device.memoryMb<=4096L || !device.systemAnimations) return null
+    val rates=device.refreshRates.filter { it.isFinite() && it>0f }
+    if(rates.none { it<=60.1f } || rates.none { it>=89f }) return null
+    if(device.powerSave || device.thermal>=2 || budget.level==0) return null
+    return budget.refreshHz.takeIf { it>=89f && it in rates }
+}
+
 object PerformancePolicy{
     fun select(mode:PerformanceMode,motion:MotionMode,device:DeviceBudget,stationary:Boolean):MotionBudget{
         val constrained=device.lowRam||device.memoryMb in 1L..4096L||device.powerSave||device.thermal>=3
