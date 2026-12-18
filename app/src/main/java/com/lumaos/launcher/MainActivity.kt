@@ -323,8 +323,8 @@ class MainActivity:ComponentActivity(){
                                 onSearch={page="Search"},onMap={page="Map"},onMusic={page="Music"},onStop=vm::stopNative,
                                 onPermission=allowNotifications,onLocation=allowLocation,
                                 onPin={point->saving=Destination("Map pin","",point)},onPit={showPit=true},
-                                original=original,onResume=vm::resumeAfterPit,recovery=recovery,
-                                onRecover={recovery?.let{vm.startNative(it);page="Map"}},onDiscard=vm::discardRecovery,
+                                original=original,onResume=vm::resumeAfterPit,recovery=if(externalActive)null else recovery,
+                                onRecover={vm.resumeRecoveredJourney();page="Map"},onDiscard=vm::discardRecovery,
                                 onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap
                                 )
                             }
@@ -334,6 +334,13 @@ class MainActivity:ComponentActivity(){
                                 MusicPanel(media,cockpit.music,uiMotion.level>=2,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                                if(recovery!=null&&native.route==null&&!native.busy&&!externalActive){
+                                    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),verticalAlignment=Alignment.CenterVertically){
+                                        Text("Resume "+recovery?.name.orEmpty(),modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+                                        TextButton(onClick=vm::resumeRecoveredJourney,enabled=valid!=null){Text("Resume")}
+                                        TextButton(onClick=vm::discardRecovery){Text("Discard")}
+                                    }
+                                }
                                 if(native.route!=null||native.busy||native.error!=null||guidance!=null){
                                     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){
                                         NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true)
