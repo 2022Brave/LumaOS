@@ -1,5 +1,6 @@
 package com.lumaos.launcher
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.session.PlaybackState
 import android.os.SystemClock
@@ -15,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lumaos.launcher.core.MediaClock
 import com.lumaos.launcher.core.MusicStyle
+import com.lumaos.launcher.data.CockpitPreferences
+import org.junit.Assert.assertEquals
 import com.lumaos.launcher.ui.LumaTheme
 import com.lumaos.launcher.ui.MusicPanel
 import com.lumaos.launcher.ui.MusicStylePicker
@@ -75,6 +78,20 @@ class MusicLayoutRegressionTest{
         }
     }
 
+    @Test fun legacyMusicPreferenceIsRewrittenWhenPersonalLayoutLoads(){
+        val context=compose.activity.applicationContext
+        val raw=context.getSharedPreferences("luma_cockpit",Context.MODE_PRIVATE)
+        val prefix="regression_music_"
+        val key=prefix+"music"
+        try{
+            raw.edit().putString(key,"VINYL").commit()
+            val store=CockpitPreferences(context)
+            assertEquals(MusicStyle.IMMERSIVE,store.load(prefix).music)
+            assertEquals("IMMERSIVE",raw.getString(key,null))
+            raw.edit().putString(key,"LUMA_GLASS").commit()
+            assertEquals(MusicStyle.LUMA_GLASS,store.load(prefix).music)
+        }finally{raw.edit().remove(key).commit()}
+    }
     private fun checkControls(){
         compose.onNodeWithText("Track fixture").assertIsDisplayed()
         compose.onNodeWithContentDescription("Previous track").assertIsDisplayed().assertIsEnabled()

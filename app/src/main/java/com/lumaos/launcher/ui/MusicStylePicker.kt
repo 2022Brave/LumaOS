@@ -26,6 +26,7 @@ import com.lumaos.launcher.core.MusicStyle
     val c=MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()){
         val columns=if(maxWidth>=300.dp)2 else 1
+        val previewHeight=if(maxWidth>=600.dp)152.dp else 108.dp
         Column(Modifier.widthIn(max=760.dp).fillMaxWidth().align(Alignment.TopCenter).selectableGroup(),verticalArrangement=Arrangement.spacedBy(12.dp)){
             Text("Player style",style=MaterialTheme.typography.titleLarge)
             MusicStyle.entries.chunked(columns).forEach{group->
@@ -40,7 +41,7 @@ import com.lumaos.launcher.core.MusicStyle
                             shape=shape,color=c.surfaceContainer
                         ){
                             Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                Canvas(Modifier.fillMaxWidth().height(if(maxWidth>=600.dp)152.dp else 108.dp)){
+                                Canvas(Modifier.fillMaxWidth().height(previewHeight)){
                                     val w=size.width;val h=size.height
                                     val corner=CornerRadius(12.dp.toPx())
                                     val art=Brush.linearGradient(listOf(c.primary,c.tertiary,Color(0xff161c24)),start=Offset.Zero,end=Offset(w,h))
