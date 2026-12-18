@@ -220,7 +220,7 @@ fun CockpitScreen(
             Column(Modifier.weight(1f)){
                 if(!compact||(!hasNative&&guidance!=null))Text(if(hasNative)"LumaOS navigation" else guidance?.provider?.let{it.label+" · instructions only"}?:"Navigation",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                 val title=when{
-                    native.busy->"Calculating route…"
+                    native.busy->if(native.route!=null)"Recalculating route…" else "Calculating route…"
                     p?.arrived==true->"Arrived"
                     p?.gpsLost==true->"GPS unavailable — guidance paused"
                     p?.offRoute==true->"Off route — recalculating when possible"
