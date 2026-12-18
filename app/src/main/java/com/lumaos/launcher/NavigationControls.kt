@@ -63,7 +63,7 @@ import kotlin.math.roundToInt
                     }
                 }
             }
-            Text("Search is biased ahead on the remaining route; road detour may differ. Your original destination is preserved.",style=MaterialTheme.typography.bodySmall)
+            Text("Nearby results are biased toward the next 30 km of your route. Road detour may differ. Your original destination and route preferences are preserved.",style=MaterialTheme.typography.bodySmall)
         }
     },confirmButton={TextButton(onClick=close){Text("Close")}})
 }
