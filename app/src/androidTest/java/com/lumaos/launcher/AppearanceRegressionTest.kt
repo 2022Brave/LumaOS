@@ -107,6 +107,33 @@ class AppearanceRegressionTest{
             }
         }finally{prefs.edit().putString("family",family).putString("layout",layout).commit()}
     }
+    @Test fun repeatedMapRetirementSurvivesActivityRecreation(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("luma_ui",0).edit()
+            .putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true)
+            .putBoolean("auto_immersive",false).commit()
+        repeat(2){
+            ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                compose.onNodeWithContentDescription("Map").performClick()
+                compose.onNodeWithTag("live-map").assertIsDisplayed()
+                compose.onNodeWithContentDescription("Saved").performClick()
+                compose.onNodeWithText("Saved places",substring=false).assertIsDisplayed()
+                compose.onNodeWithContentDescription("Map").performClick()
+                compose.onNodeWithTag("live-map").assertIsDisplayed()
+                scenario.recreate()
+                compose.onNodeWithTag("live-map").assertIsDisplayed()
+            }
+            // Exercise the native finalizer after the Activity and AndroidView have retired.
+            // Do this on the instrumentation thread, not the UI thread.
+            Runtime.getRuntime().gc()
+            System.runFinalization()
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use{
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithTag("page-Settings").assertIsDisplayed()
+        }
+    }
     @Test fun rapidPageSwitchAndRotateKeepsContent(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).commit()
