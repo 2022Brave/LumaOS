@@ -36,6 +36,25 @@ class RoutePresentationTest{
         val p=tracker.update(Fix(offsetPoint(a,0.0,20.0),5f,20f,1000,0f),1000)
         assertTrue(p.matchAmbiguous);assertNull(p.remainingM);assertFalse(p.offRoute);assertEquals(0.0,p.alongM,.01)
     }
+    @Test fun shortOverlappingBranchesDoNotForceRouteProgress(){
+        val a=start
+        val b=offsetPoint(a,0.0,15.0)
+        val c=offsetPoint(b,90.0,12.0)
+        val d=offsetPoint(c,180.0,15.0)
+        val e=offsetPoint(d,270.0,12.0)
+        val f=offsetPoint(e,0.0,100.0)
+        val r=DrivingRoute(Destination("End","",f),listOf(a,b,c,d,e,f),listOf(RouteStep(0,"Start",30.0)),154.0,30.0,"fixture")
+        val tracker=RouteTracker(r,initialForwardM=100.0)
+        val p=tracker.update(Fix(offsetPoint(a,0.0,8.0),5f,20f,1000,0f),1000)
+        assertTrue(p.matchAmbiguous);assertNull(p.remainingM);assertEquals(0.0,p.alongM,.01)
+    }
+    @Test fun junctionClearanceScalesWithGpsAccuracy(){
+        val tracker=RouteTracker(route)
+        val p=tracker.update(Fix(offsetPoint(start,0.0,20.0),18f,20f,1000,0f),1000)
+        assertNotNull(p.remainingM);assertNull(p.roadName);assertNull(p.roadRef)
+        val clear=tracker.update(Fix(offsetPoint(start,0.0,55.0),18f,20f,4000,0f),4000)
+        assertEquals("Main Road",clear.roadName)
+    }
     @Test fun roadTextDoesNotInventMetadata(){
         assertEquals("NH 7",roadText("  NH   7 "))
         assertNull(roadText("   "))

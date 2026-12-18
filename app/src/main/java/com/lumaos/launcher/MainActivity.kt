@@ -226,7 +226,8 @@ class MainActivity:ComponentActivity(){
     var localMessage by remember{mutableStateOf<String?>(null)}
     val snackbar=remember{SnackbarHostState()}
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
-    val rotationProgress=rememberOrientationProgress(uiMotion)
+    val chromeLevel=continuityChromeLevel(page,motionBudget,device)
+    val rotationProgress=rememberOrientationProgress(motionBudget.copy(level=chromeLevel))
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
     // Single movable native map shared between the two visible map pages. Other pages
@@ -275,7 +276,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
     LaunchedEffect(dark,barController){

@@ -83,8 +83,12 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             if(cost<score){score=cost;best=m}
         }
         val selected=best?:return null
+        // Precise fixes can reveal competing branches at short, tightly spaced junctions.
+        // Keep a wider separation threshold when GPS accuracy is weak to avoid mistaking
+        // adjacent points along one continuous segment for distinct branches.
+        val branchSeparation=max(35.0,fix.accuracyM.toDouble()*2.0).coerceAtMost(65.0)
         val ambiguous=candidates.any{(other,cost)->
-            abs(other.along-selected.along)>=65.0&&
+            abs(other.along-selected.along)>=branchSeparation&&
                 other.cross<=selected.cross+max(4.0,fix.accuracyM*.4)&&cost<=score+6.0
         }
         return selected.copy(ambiguous=ambiguous)
@@ -168,8 +172,10 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val matchedStep=(upperBound(match.along)-1).coerceAtLeast(0)
         val matchedStart=stepStarts[matchedStep]
         val matchedEnd=stepStarts.getOrNull(matchedStep+1)?:route.lengthM
-        val mappedLimit=route.steps[matchedStep].mappedLimitKmh?.takeIf{it in 5..200&& !done&&fix.accuracyM<=15f&&match.cross<=12.0&&match.along-matchedStart>=8.0&&matchedEnd-match.along>=8.0}
-        val road=route.steps[matchedStep].takeIf{!done&&fix.accuracyM<=25f&&match.cross<=max(12.0,fix.accuracyM.toDouble())&&match.along-matchedStart>=8.0&&matchedEnd-match.along>=8.0}
+        val clearance=max(12.0,fix.accuracyM.toDouble()*1.5)
+        val awayFromJunction=match.along-matchedStart>=clearance&&matchedEnd-match.along>=clearance
+        val mappedLimit=route.steps[matchedStep].mappedLimitKmh?.takeIf{it in 5..200&&!done&&fix.accuracyM<=15f&&match.cross<=12.0&&awayFromJunction}
+        val road=route.steps[matchedStep].takeIf{!done&&fix.accuracyM<=25f&&match.cross<=max(12.0,fix.accuracyM.toDouble())&&awayFromJunction}
         progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
             if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
             if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,

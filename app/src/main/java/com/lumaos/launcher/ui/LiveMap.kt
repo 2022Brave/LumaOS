@@ -72,6 +72,7 @@ private fun markerJson(point:Coordinates?,bearing:Double?):String{
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
+private class RouteLayerState(var generation:Int=-1,var route:DrivingRoute?=null)
 val LiveMapIdentity=SemanticsPropertyKey<Int>("LiveMapIdentity")
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
 val LocalImmersiveMap=compositionLocalOf{false}
@@ -123,6 +124,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     var displayBearing by remember{mutableStateOf<Double?>(null)}
     // Deduplicate native-source writes even when Location timestamps advance once per second.
     val sourceUpdates=remember{MapSourceUpdates()}
+    val renderedRoute=remember{RouteLayerState()}
     val meshPose=remember{mutableStateOf<MeshPose?>(null)}
     val markerTracking=remember{MarkerTracking()}
     val hardware=LocalView.current.isHardwareAccelerated
@@ -261,23 +263,29 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         if(!closed&&!ready&&generation==styleGeneration)styleTimedOut=true
     }
     LaunchedEffect(ready,routeColor,marker){if(!closed&&ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.addImage("luma-neutral-arrow",neutralMarker);map?.style?.addImage("luma-vehicle",marker)}}
-    // Full geometry is written only when route/style changes. Slice the bright
-    // remaining section on a background dispatcher at 25 m progress intervals.
-    LaunchedEffect(ready,styleGeneration,route){
-        if(!closed&&ready){
-            // Remove stale route geometry immediately on cancellation/replacement.
-            val empty=routeJson(emptyList())
-            if(sourceUpdates.changed("route-history",empty))map?.style?.getSourceAs<GeoJsonSource>("luma-route-history")?.setGeoJson(empty)
-            if(sourceUpdates.changed("route",empty))map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(empty)
-            val json=withContext(Dispatchers.Default){routeJson(route?.points.orEmpty())}
-            if(!closed&&ready&&sourceUpdates.changed("route-history",json))map?.style?.getSourceAs<GeoJsonSource>("luma-route-history")?.setGeoJson(json)
-        }
-    }
+    // Route/style replacement and remaining geometry have a single writer. A cancelled
+    // background slice cannot repopulate a superseded route source after a reroute.
     LaunchedEffect(ready,styleGeneration,route,renderDistance){
-        if(!closed&&ready){
-            val json=withContext(Dispatchers.Default){routeJson(remainingRoutePoints(route,renderDistance))}
-            if(!closed&&ready&&sourceUpdates.changed("route",json))map?.style?.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(json)
+        if(closed||!ready)return@LaunchedEffect
+        val generation=styleGeneration
+        val replaceRoute=renderedRoute.generation!=generation||renderedRoute.route!==route
+        fun write(id:String,json:String){
+            if(sourceUpdates.changed(id,json))map?.style?.getSourceAs<GeoJsonSource>("luma-"+id)?.setGeoJson(json)
         }
+        if(replaceRoute){
+            val empty=routeJson(emptyList())
+            write("route-history",empty)
+            write("route",empty)
+        }
+        val (history,remaining)=withContext(Dispatchers.Default){
+            val full=if(replaceRoute)routeJson(route?.points.orEmpty())else null
+            full to routeJson(remainingRoutePoints(route,renderDistance))
+        }
+        if(closed||!ready||generation!=styleGeneration||latestRoute!=route)return@LaunchedEffect
+        if(history!=null)write("route-history",history)
+        write("route",remaining)
+        renderedRoute.generation=generation
+        renderedRoute.route=route
     }
     LaunchedEffect(ready,fix,liveMesh){
         if(!closed&&ready){
