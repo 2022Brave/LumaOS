@@ -18,6 +18,7 @@ import com.lumaos.launcher.core.continuityOffsetDp
 
 // Read animated value in draw phase; avoid recomposing the whole map every frame.
 val LocalOrientationProgress=compositionLocalOf<State<Float>>{mutableFloatStateOf(1f)}
+val LocalOrientationChromeLevel=compositionLocalOf{0}
 @Composable
 fun rememberOrientationProgress(budget:MotionBudget):State<Float>{
     val configuration=LocalConfiguration.current
@@ -46,7 +47,7 @@ fun rememberOrientationProgress(budget:MotionBudget):State<Float>{
 @Composable
 fun Modifier.orientationReflow(horizontal:Boolean):Modifier{
     val progress=LocalOrientationProgress.current
-    val distance=with(LocalDensity.current){continuityOffsetDp(LocalMotionBudget.current.level).dp.toPx()}
+    val distance=with(LocalDensity.current){continuityOffsetDp(LocalOrientationChromeLevel.current).dp.toPx()}
     return graphicsLayer{
         val offset=(1f-progress.value.coerceIn(0f,1f))*distance
         if(horizontal)translationX=offset else translationY=offset

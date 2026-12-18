@@ -21,8 +21,11 @@ class MapTracking{
         val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
         val point=if(old!=null&&stationary&&distance(old.point,fix.point)<=min(12.0,max(4.0,fix.accuracyM.toDouble()*.55)))old.point else fix.point
         val next=CameraTarget(point,bearing)
+        // Accumulate tiny camera changes against the last dispatched target rather
+        // than repeatedly submitting near-identical native camera transactions.
+        if(!force&&old!=null&&distance(old.point,next.point)<1.25&&angularDifference(old.bearing,next.bearing)<1.5)return null
         previous=next
-        return if(old==next&&!force)null else next
+        return next
     }
 }
 /** Short geodesic offset for an actual heading indicator, not a projected future position. */

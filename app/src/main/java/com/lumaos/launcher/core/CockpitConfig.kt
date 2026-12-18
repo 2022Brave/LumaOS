@@ -9,7 +9,9 @@ enum class VisualFamily(val label:String,val description:String){
     AQUA("Aqua Bento","Modular map-first information tiles"),
     MONOLITH("Monolith","Continuous navigation canvas and integrated instrument console"),
     CONTINUUM("Continuum","Panoramic map with a joined information rail"),
-    MERIDIAN("Meridian","Driver-focused instrument and media columns around a central map")
+    MERIDIAN("Meridian","Driver-focused instrument and media columns around a central map"),
+    ATLAS("Atlas","Panoramic navigation with a full-width guidance rail and dedicated music panel"),
+    APEX("Apex","Full-height music console alongside map, speed and journey information")
 }
 enum class MusicStyle(val label:String){EXPRESSIVE("Expressive"),IMMERSIVE("Immersive"),VINYL("Vinyl"),BENTO("Modular Bento"),MINIMAL("AMOLED Minimal"),PULSE("Pulse")}
 enum class DockSide(val label:String){LEFT("Left"),RIGHT("Right"),BOTTOM("Bottom")}

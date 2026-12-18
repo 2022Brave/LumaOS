@@ -39,7 +39,7 @@ class OfflineGraph(val nodes:List<Coordinates>,val edges:List<RoadEdge>,val turn
         while(i>=0){chain.add(i);i=prev[i]}
         chain.reverse()
         val points=buildList{add(nodes[start]);chain.forEach{add(nodes[edges[it].to])}}
-        val steps=chain.mapIndexed{index,id->RouteStep(index,"Follow mapped road"+edges[id].name.takeIf{it.isNotBlank()}?.let{" · $it"}.orEmpty(),edges[id].seconds,edges[id].mappedLimitKmh)}+RouteStep(points.lastIndex,"Destination nearby",0.0)
+        val steps=chain.mapIndexed{index,id->RouteStep(index,"Follow mapped road"+edges[id].name.takeIf{it.isNotBlank()}?.let{" · $it"}.orEmpty(),edges[id].seconds,edges[id].mappedLimitKmh,roadName=roadText(edges[id].name))}+RouteStep(points.lastIndex,"Destination nearby",0.0)
         val meters=points.zipWithNext().sumOf{(a,b)->distance(a,b)}
         return DrivingRoute(to,points,steps,meters,best[finish],"Offline graph (experimental)")
     }

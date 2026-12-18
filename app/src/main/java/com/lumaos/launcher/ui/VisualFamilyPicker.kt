@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.core.VisualFamily
 
@@ -21,14 +22,20 @@ import com.lumaos.launcher.core.VisualFamily
         Text("Cockpit design",style=MaterialTheme.typography.titleLarge)
         Text("Choose a layout. Palette and music style are independent.",style=MaterialTheme.typography.bodyMedium)
         if(!enabled)OutlinedButton(onClick=onUnlock){Text("Enable parked visual setup")}
-        VisualFamily.entries.forEach{family->
-            SignatureSurface(Modifier.fillMaxWidth().selectable(selected=selected==family,enabled=enabled,role=Role.RadioButton,onClick={onSelect(family)})){
-                Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    FamilyPreview(family,Modifier.size(width=96.dp,height=64.dp))
-                    Column(Modifier.weight(1f)){Text(family.label,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis);Text(family.description,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)}
-                    RadioButton(selected==family,onClick=null,enabled=enabled)
-                }
+        VisualFamily.entries.forEach{family->VisualFamilyTile(family,selected==family,enabled){onSelect(family)}}
+    }
+}
+
+
+@Composable fun VisualFamilyTile(family:VisualFamily,selected:Boolean,enabled:Boolean,onSelect:()->Unit){
+    SignatureSurface(Modifier.fillMaxWidth().testTag("cockpit-family-${family.name}").selectable(selected=selected,enabled=enabled,role=Role.RadioButton,onClick=onSelect)){
+        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            FamilyPreview(family,Modifier.size(width=96.dp,height=64.dp))
+            Column(Modifier.weight(1f)){
+                Text(family.label,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(family.description,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
+            RadioButton(selected,onClick=null,enabled=enabled)
         }
     }
 }
@@ -68,6 +75,8 @@ import com.lumaos.launcher.core.VisualFamily
             VisualFamily.MONOLITH->{map(0f,0f,.64f,1f);tile(.65f,0f,.35f,.26f,c.surface);gauge(.65f,.27f,.35f,.32f);media(.65f,.60f,.35f,.40f)}
             VisualFamily.CONTINUUM->{map(0f,0f,1f,.63f);gauge(0f,.64f,.17f,.36f);tile(.18f,.64f,.40f,.36f,c.surface);media(.59f,.64f,.41f,.36f)}
             VisualFamily.MERIDIAN->{gauge(0f,0f,.24f,1f);map(.25f,0f,.48f,1f);media(.74f,0f,.26f,1f)}
+            VisualFamily.ATLAS->{gauge(0f,0f,.17f,.27f);tile(.18f,0f,.53f,.27f,c.surface);tile(.72f,0f,.28f,.27f,c.surface);map(0f,.28f,.66f,.72f);media(.67f,.28f,.33f,.72f)}
+            VisualFamily.APEX->{media(0f,0f,.40f,1f);tile(.41f,0f,.59f,.22f,c.surface);map(.41f,.23f,.59f,.52f);gauge(.41f,.76f,.18f,.24f);tile(.60f,.76f,.40f,.24f,c.surface)}
         }
     }
 }

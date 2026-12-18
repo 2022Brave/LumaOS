@@ -41,6 +41,9 @@ import com.lumaos.launcher.MediaBridge
 import com.lumaos.launcher.MediaSnapshot
 import com.lumaos.launcher.core.*
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.sin
 
 @Composable
@@ -205,14 +208,25 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
         else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("♪",style=MaterialTheme.typography.displayMedium,color=MaterialTheme.colorScheme.primary)}
     }
 }
+/** Do not run playback timers in an obscured/stopped activity or for unknown durations. */
+@Composable private fun rememberMediaTime(media:MediaSnapshot):Long{
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
+    LaunchedEffect(media.playing,media.clock,lifecycle){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            now=SystemClock.elapsedRealtime()
+            while(media.playing&&(media.clock?.duration?:0)>0){delay(1000);now=SystemClock.elapsedRealtime()}
+        }
+    }
+    return now
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun MediaProgress(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,showTimes:Boolean=true,onError:()->Unit){
-    var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
-    LaunchedEffect(media.playing,media.clock){now=SystemClock.elapsedRealtime();while(media.playing){delay(1000);now=SystemClock.elapsedRealtime()}}
+    val now=rememberMediaTime(media)
     val clock=media.clock
     val duration=clock?.duration?:0L
     val position=clock?.positionAt(now)
-    var dragging by remember(media.packageName,media.title){mutableStateOf<Float?>(null)}
+    var dragging by remember(media.sessionRevision,media.packageName,media.title){mutableStateOf<Float?>(null)}
     val fraction=dragging?:if(duration>0&&position!=null)(position.toDouble()/duration).toFloat().coerceIn(0f,1f)else 0f
     if(duration>0&&position!=null){
         val interaction=remember{MutableInteractionSource()}
@@ -225,7 +239,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
         val wave=style==MusicStyle.PULSE||style==MusicStyle.EXPRESSIVE
         Slider(value=fraction,onValueChange={dragging=it},onValueChangeFinished={
             val target=dragging;dragging=null
-            if(target!=null&&!MediaBridge.seek((target*duration).toLong()))onError()
+            if(target!=null&&!MediaBridge.seek((target*duration).toLong(),media.sessionRevision))onError()
         },enabled=enabled,interactionSource=interaction,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),
             thumb={_->Box(Modifier.size(if(isDragged)18.dp else 14.dp).background(if(enabled)primary else muted,CircleShape))},
             track={sliderState->
@@ -255,15 +269,14 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
     val radius by animateDpAsState(if(media.playing)16.dp else 32.dp,animationSpec=motionSpec(),label="Play pause shape")
     val canToggle=if(media.playing)media.supports(PlaybackState.ACTION_PAUSE)||media.supports(PlaybackState.ACTION_PLAY_PAUSE) else media.supports(PlaybackState.ACTION_PLAY)||media.supports(PlaybackState.ACTION_PLAY_PAUSE)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-        FilledTonalButton(onClick={result(MediaBridge.previous())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false)}
-        Button(onClick={result(MediaBridge.toggle())},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(if(compactButtons)1.10f else 1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
-        FilledTonalButton(onClick={result(MediaBridge.next())},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){PlaybackGlyph(1,false)}
+        FilledTonalButton(onClick={result(MediaBridge.previous(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false)}
+        Button(onClick={result(MediaBridge.toggle(media.sessionRevision))},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(if(compactButtons)1.10f else 1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
+        FilledTonalButton(onClick={result(MediaBridge.next(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){PlaybackGlyph(1,false)}
     }
 }
 
 @Composable private fun CompactMediaProgress(media:MediaSnapshot){
-    var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
-    LaunchedEffect(media.playing,media.clock){now=SystemClock.elapsedRealtime();while(media.playing){delay(1000);now=SystemClock.elapsedRealtime()}}
+    val now=rememberMediaTime(media)
     val c=media.clock
     val position=c?.positionAt(now)
     if(c!=null&&c.duration>0&&position!=null){

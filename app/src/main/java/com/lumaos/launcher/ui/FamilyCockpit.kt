@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
         val bothSafe=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         val safeNavigation:@Composable (Modifier)->Unit={safe->Box(Modifier.fillMaxWidth().then(safe)){navigation()}}
         when(family){
-            VisualFamily.MONOLITH,VisualFamily.CONTINUUM,VisualFamily.MERIDIAN->JoinedCockpit(family,native,speed,warning,navigation,map,media,Modifier.fillMaxSize())
+            VisualFamily.MONOLITH,VisualFamily.CONTINUUM,VisualFamily.MERIDIAN,VisualFamily.ATLAS,VisualFamily.APEX->JoinedCockpit(family,native,speed,warning,navigation,map,media,Modifier.fillMaxSize())
             VisualFamily.SIGNATURE->map(Modifier.fillMaxSize())
             VisualFamily.HORIZON->{
                 if(wide&&compactHorizonSplit(width.value,height.value)){

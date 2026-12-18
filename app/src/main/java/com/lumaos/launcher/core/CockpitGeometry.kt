@@ -26,5 +26,14 @@ fun cockpitMapCanvasEdge(layout:CockpitLayout,family:VisualFamily,geometry:Cockp
     layout!=CockpitLayout.SPLIT||geometry==CockpitGeometry.PORTRAIT->MapCanvasEdge.NONE
     family==VisualFamily.SIGNATURE&&geometry==CockpitGeometry.COMPACT_WIDE->if(mapFirst)MapCanvasEdge.START else MapCanvasEdge.END
     family==VisualFamily.HORIZON&&geometry==CockpitGeometry.COMPACT_WIDE->MapCanvasEdge.START
+    family==VisualFamily.ATLAS->MapCanvasEdge.START
+    family==VisualFamily.APEX->MapCanvasEdge.END
     else->MapCanvasEdge.NONE
+}
+
+/** Size a joined instrument strip from the actual available viewport, not the device model.
+ * The strip cannot consume more than 35% of a short display. */
+fun adaptiveConsoleHeight(height:Float):Float{
+    if(!height.isFinite()||height<=0f)return 0f
+    return (height*.24f).coerceIn(64f,120f).coerceAtMost(height*.35f)
 }

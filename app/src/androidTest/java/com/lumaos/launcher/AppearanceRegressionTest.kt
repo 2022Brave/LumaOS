@@ -66,7 +66,7 @@ class AppearanceRegressionTest{
         val original=cockpit.getString("family",null)
         val originalLayout=cockpit.getString("layout",null)
         try{
-            for(family in listOf("MONOLITH","CONTINUUM","MERIDIAN")){
+            for(family in listOf("MONOLITH","CONTINUUM","MERIDIAN","ATLAS","APEX")){
                 cockpit.edit().putString("family",family).putString("layout","SPLIT").commit()
                 ActivityScenario.launch(MainActivity::class.java).use{scenario->
                     compose.onNodeWithTag("joined-"+family).assertIsDisplayed()
@@ -83,6 +83,31 @@ class AppearanceRegressionTest{
         }finally{
             cockpit.edit().putString("family",original).putString("layout",originalLayout).commit()
         }
+    }
+    @Test fun newCockpitFamiliesAreSelectableWithoutGps(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("luma_ui",0).edit()
+            .putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true)
+            .putBoolean("auto_immersive",false).commit()
+        val prefs=context.getSharedPreferences("luma_cockpit",0)
+        val family=prefs.getString("family",null)
+        val layout=prefs.getString("layout",null)
+        try{
+            ActivityScenario.launch(MainActivity::class.java).use{
+                compose.onNodeWithContentDescription("Settings").performClick()
+                compose.onNodeWithTag("settings-section-COCKPIT").performClick()
+                for(name in listOf("ATLAS","APEX")){
+                    val tag="cockpit-family-"+name
+                    compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag(tag))
+                    compose.onNodeWithTag(tag).assertIsEnabled().performClick().assertIsSelected()
+                    compose.runOnIdle{assertEquals(name,prefs.getString("family",null))}
+                }
+                compose.onNodeWithContentDescription("Cockpit").performClick()
+                compose.onNodeWithTag("joined-APEX").assertIsDisplayed()
+                compose.onNodeWithTag("live-map").assertIsDisplayed()
+                compose.onNodeWithTag("cockpit-music-panel").assertIsDisplayed()
+            }
+        }finally{prefs.edit().putString("family",family).putString("layout",layout).commit()}
     }
     @Test fun cockpitAndMapShareNativeView(){
         val context=InstrumentationRegistry.getInstrumentation().targetContext

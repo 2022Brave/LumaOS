@@ -194,7 +194,7 @@ class MainActivity:ComponentActivity(){
     val valid by remember{derivedStateOf{currentDisplayFix(fix,now,SystemClock.elapsedRealtime())}}
     // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
     val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
-        rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null))
+        rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false))
         else rawNative
     // Visual preferences do not depend on GPS, speed or navigation state.
     fun requestVisualSetup(section:SettingsSection){page="Settings";settingsSectionName=section.name}
@@ -226,15 +226,17 @@ class MainActivity:ComponentActivity(){
     var localMessage by remember{mutableStateOf<String?>(null)}
     val snackbar=remember{SnackbarHostState()}
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
-    val rotationProgress=rememberOrientationProgress(uiMotion)
+    val chromeLevel=continuityChromeLevel(page,motionBudget,device)
+    val rotationProgress=rememberOrientationProgress(motionBudget.copy(level=chromeLevel))
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
     // Single movable native map shared between the two visible map pages. Other pages
     // deliberately release the surface instead of running an invisible GPU renderer.
     val mapFix by rememberUpdatedState(valid)
     val mapRoute by rememberUpdatedState(native.route)
+    val mapProgress by rememberUpdatedState(native.progress)
     val mapPin by rememberUpdatedState<(Coordinates)->Unit>({point->saving=Destination("Map pin","",point)})
-    val sharedMap=remember{movableContentOf<Modifier>{m->LiveMap(mapFix,mapRoute,m,mapPin)}}
+    val sharedMap=remember{movableContentOf<Modifier>{m->LiveMap(mapFix,mapRoute,m,progress=mapProgress,onPin=mapPin)}}
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
@@ -274,7 +276,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
     LaunchedEffect(dark,barController){
@@ -406,7 +408,15 @@ class MainActivity:ComponentActivity(){
                                             Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Hide controls after 5 seconds. Touch or press Back to reveal; map gestures do not trigger a resize.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(autoImmersive,{autoImmersive=it;prefs.edit().putBoolean("auto_immersive",it).apply()})
                                         }}
-                                        item{VisualFamilyPicker(cockpit.family,canStyle,{requestVisualSetup(SettingsSection.COCKPIT)}){family->if(canStyle)saveCockpit(cockpit.copy(family=family,layout=CockpitLayout.SPLIT))}}
+
+                                        item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
+                                        // Keep each selectable family in its own lazy item. Large nested
+                                        // columns made off-screen options expensive and awkward to scroll.
+                                        items(VisualFamily.entries,key={"cockpit-family-"+it.name}){family->
+                                            VisualFamilyTile(family,cockpit.family==family,canStyle){
+                                                if(canStyle){resizeCockpit=false;saveCockpit(cockpit.copy(family=family,layout=CockpitLayout.SPLIT))}
+                                            }
+                                        }
                                         item{DashboardSettingsPanel(dashboard,true,::saveDashboard)}
                                         item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
                                     }
