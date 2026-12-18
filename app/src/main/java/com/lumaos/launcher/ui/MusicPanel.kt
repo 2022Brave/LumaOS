@@ -2,12 +2,9 @@ package com.lumaos.launcher.ui
 
 import android.media.session.PlaybackState
 import android.os.SystemClock
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -18,12 +15,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -44,16 +39,20 @@ import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlin.math.sin
 
 @Composable
 fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier,onStyleSettings:(()->Unit)?=null,dedicated:Boolean=false){
+    val glass=style==MusicStyle.LUMA_GLASS
     val baseScheme=MaterialTheme.colorScheme
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
     // Preserve the OEM identity; album artwork adds a controlled secondary influence.
-    val paletteColor = artColor?.let{lerp(baseScheme.primary,it,.32f)}?:baseScheme.primary
+    val mixed = artColor?.let{lerp(baseScheme.primary,it,.32f)}?:baseScheme.primary
+    val paletteColor=if(glass&&mixed.luminance()<.30f)lerp(mixed,Color.White,.50f)else mixed
     val ink=if(paletteColor.luminance()>.179f)Color.Black else Color.White
-    val scheme=remember(baseScheme,paletteColor,ink){baseScheme.copy(primary=paletteColor,onPrimary=ink,primaryContainer=lerp(baseScheme.surface,paletteColor,.22f),onPrimaryContainer=baseScheme.onSurface)}
+    val scheme=remember(baseScheme,paletteColor,ink,glass){
+        baseScheme.copy(primary=paletteColor,onPrimary=ink,primaryContainer=lerp(baseScheme.surface,paletteColor,.22f),onPrimaryContainer=baseScheme.onSurface,
+            onSurface=if(glass)Color.White else baseScheme.onSurface,onSurfaceVariant=if(glass)Color.White.copy(alpha=.76f)else baseScheme.onSurfaceVariant)
+    }
     val motion=LocalMotionBudget.current
     MaterialTheme(colorScheme=scheme){
     var message by remember{mutableStateOf<String?>(null)}
@@ -62,18 +61,28 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     LaunchedEffect(message){if(message!=null){delay(2500);message=null}}
     val active=media.packageName!=null
     val immersive=style==MusicStyle.IMMERSIVE
-    val background=if(style==MusicStyle.MINIMAL||immersive)Color.Black else scheme.surface
-    val textColor=if(style==MusicStyle.MINIMAL||immersive)Color.White else scheme.onSurface
+    val background=if(glass)Color.Transparent else Color.Black
+    val textColor=Color.White
     val joined=LocalJoinedCockpit.current
-    Card(modifier,shape=RoundedCornerShape(if(joined)8.dp else 28.dp),colors=CardDefaults.cardColors(containerColor=background,contentColor=textColor)){
-        BoxWithConstraints(Modifier.fillMaxSize()){
+    val panelShape=RoundedCornerShape(if(joined)8.dp else 28.dp)
+    Card(modifier,shape=panelShape,colors=CardDefaults.cardColors(containerColor=background,contentColor=textColor)){
+        BoxWithConstraints(Modifier.fillMaxSize().then(if(glass)Modifier.border(1.dp,glassRim(),panelShape)else Modifier)){
             val panelWidth = maxWidth
             val panelHeight = maxHeight
-            if(!immersive&&style!=MusicStyle.MINIMAL){
-                Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(lerp(background,paletteColor,.14f),background,lerp(background,paletteColor,.06f)))))
+            val shortLandscape=!compact&&panelWidth>=360.dp&&panelWidth>panelHeight*1.15f&&panelHeight<300.dp
+            if(media.artwork!=null){
+                ArtworkTransition(media.artwork,Modifier.fillMaxSize().artworkRefraction(glassMusic=glass&&!compact&&!shortLandscape),null)
             }
-            if(immersive&&media.artwork!=null){
-                ArtworkTransition(media.artwork,Modifier.fillMaxSize().artworkRefraction(),null)
+            if(glass){
+                // A translucent surface over the real art (or the underlying cockpit when art is absent).
+                // This static scrim stays identical during thermal and refresh-rate changes.
+                Box(Modifier.matchParentSize().background(
+                    remember(paletteColor,compact,media.artwork!=null){
+                        if(compact||media.artwork==null)Brush.verticalGradient(listOf(
+                            Color.Black.copy(alpha=.66f),Color.Black.copy(alpha=.74f),lerp(Color.Black,paletteColor,.12f).copy(alpha=.76f)))
+                        else Brush.verticalGradient(listOf(Color.Black.copy(alpha=.22f),Color.Black.copy(alpha=.37f),Color.Black.copy(alpha=.68f)))
+                    }))
+            }else if(media.artwork!=null){
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha=0.42f),Color.Black.copy(alpha=0.95f)))))
             }
             if(!active){
@@ -84,34 +93,31 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                 }
             }else{
                 val controls: @Composable () -> Unit = {
-                    TrackDetails(media,style)
+                    TrackDetails(media)
                     Spacer(Modifier.height(8.dp))
-                    MediaProgress(media,style,richMotion){message="Seek unavailable"}
+                    MediaProgress(media,richMotion){message="Seek unavailable"}
                     Spacer(Modifier.height(8.dp))
-                    PlaybackButtons(media,style,richMotion){ok->if(!ok)message="Control unavailable in this player"}
+                    PlaybackButtons(media,style){ok->if(!ok)message="Control unavailable in this player"}
                     message?.let{Text(it,style=MaterialTheme.typography.labelSmall)}
                 }
-                val showArt=style!=MusicStyle.MINIMAL&&!immersive
-                if(!compact&&panelWidth>=360.dp&&panelWidth>panelHeight*1.15f&&panelHeight<300.dp){
+                if(shortLandscape){
                     Row(Modifier.fillMaxSize().padding(8.dp).testTag("dedicated-landscape-player"),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
-                        if(style!=MusicStyle.MINIMAL){
-                            Box(Modifier.weight(.40f).fillMaxHeight(),contentAlignment=Alignment.Center){
-                                AlbumArtwork(media,style,false,Modifier.size(minOf(panelWidth*.36f,panelHeight-16.dp).coerceAtLeast(48.dp)))
-                            }
+                        Box(Modifier.weight(.40f).fillMaxHeight(),contentAlignment=Alignment.Center){
+                            AlbumArtwork(media,Modifier.size(minOf(panelWidth*.36f,panelHeight-16.dp).coerceAtLeast(48.dp)),glassMusic=glass)
                         }
-                        Column(Modifier.weight(if(style==MusicStyle.MINIMAL)1f else .60f).fillMaxHeight(),verticalArrangement=Arrangement.Center){
+                        Column(Modifier.weight(.60f).fillMaxHeight().then(if(glass)Modifier.musicGlassChrome().padding(horizontal=8.dp,vertical=4.dp).testTag("luma-glass-controls")else Modifier),verticalArrangement=Arrangement.Center){
                             Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             if(panelHeight>=125.dp)Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            if(panelHeight>=166.dp)MediaProgress(media,style,richMotion,showTimes=panelHeight>=210.dp){message="Seek unavailable"}
+                            if(panelHeight>=(if(glass)174.dp else 166.dp))MediaProgress(media,richMotion,showTimes=panelHeight>=(if(glass)220.dp else 210.dp)){message="Seek unavailable"}
                             else if(panelHeight>=130.dp)CompactMediaProgress(media)
-                            PlaybackButtons(media,style,richMotion,compactButtons=true){ok->if(!ok)message="Control unavailable"}
+                            PlaybackButtons(media,style,compactButtons=true){ok->if(!ok)message="Control unavailable"}
                             if(panelHeight>=210.dp)message?.let{Text(it,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
                         }
                     }
                 }else if(compact&&panelHeight<100.dp&&panelWidth<310.dp){
                     Column(Modifier.fillMaxSize().padding(4.dp),verticalArrangement=Arrangement.Center){
                         Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        PlaybackButtons(media,style,false,compactButtons=true){ok->if(!ok)message="Control unavailable"}
+                        PlaybackButtons(media,style,compactButtons=true){ok->if(!ok)message="Control unavailable"}
                     }
                 }else if(compact&&panelHeight<100.dp){
                     Row(Modifier.fillMaxSize().padding(6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
@@ -119,45 +125,45 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                             Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
-                        Box(Modifier.weight(.60f)){PlaybackButtons(media,style,false,compactButtons=true){ok->if(!ok)message="Control unavailable"}}
+                        Box(Modifier.weight(.60f)){PlaybackButtons(media,style,compactButtons=true){ok->if(!ok)message="Control unavailable"}}
                     }
-                }else if(compact&&panelHeight>=150.dp&&panelWidth>=280.dp&&panelWidth>panelHeight*1.05f&&showArt){
+                }else if(compact&&panelHeight>=150.dp&&panelWidth>=280.dp&&panelWidth>panelHeight*1.05f&&glass){
                     Row(Modifier.fillMaxSize().padding(10.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                        AlbumArtwork(media,style,false,Modifier.size(minOf(panelHeight-20.dp,panelWidth*.34f,176.dp)))
+                        AlbumArtwork(media,Modifier.size(minOf(panelHeight-20.dp,panelWidth*.34f,176.dp)))
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                             Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            if(panelHeight>=174.dp)MediaProgress(media,style,richMotion,showTimes=panelHeight>=210.dp){message="Seek unavailable"}
+                            if(panelHeight>=174.dp)MediaProgress(media,richMotion,showTimes=panelHeight>=210.dp){message="Seek unavailable"}
                             else CompactMediaProgress(media)
-                            PlaybackButtons(media,style,richMotion,compactButtons=true){ok->if(!ok)message="Control unavailable"}
+                            PlaybackButtons(media,style,compactButtons=true){ok->if(!ok)message="Control unavailable"}
                         }
                     }
                 }else if(compact&&panelHeight<240.dp){
                     Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=if(panelHeight>=180.dp)Arrangement.SpaceEvenly else Arrangement.Center){
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            if(showArt&&panelHeight>=124.dp&&panelWidth>=150.dp)AlbumArtwork(media,style,false,Modifier.size(if(panelHeight>=145.dp)64.dp else 40.dp))
+                            if(glass&&panelHeight>=124.dp&&panelWidth>=150.dp)AlbumArtwork(media,Modifier.size(if(panelHeight>=145.dp)64.dp else 40.dp))
                             Column(Modifier.weight(1f)){
                                 Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 if(panelHeight>=100.dp)Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                             }
                         }
                         if(panelHeight>=145.dp)CompactMediaProgress(media)
-                        PlaybackButtons(media,style,richMotion,compactButtons=true){ok->if(!ok)message="Control unavailable"}
+                        PlaybackButtons(media,style,compactButtons=true){ok->if(!ok)message="Control unavailable"}
                     }
                 }else if(immersive&&!compact&&!showControls){
                     TextButton(onClick={showControls=true},modifier=Modifier.align(Alignment.BottomCenter).padding(16.dp)){Text("Show controls",color=Color.White)}
-                }else if(!compact&&maxWidth>=440.dp&&showArt){
-                    Row(Modifier.fillMaxSize().padding(18.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically){
-                        Box(Modifier.weight(0.46f),contentAlignment=Alignment.Center){AlbumArtwork(media,style,richMotion,Modifier.size(minOf(panelWidth*.42f,panelHeight-36.dp).coerceAtLeast(48.dp)))}
-                        Column(Modifier.weight(0.54f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.Center){controls()}
+                }else if(glass&&!compact){
+                    // On wide screens artwork occupies the left side; on portrait the panel floats at the bottom.
+                    val sidePanel=panelWidth>=440.dp&&panelWidth>panelHeight*1.15f
+                    Column(Modifier.align(if(sidePanel)Alignment.CenterEnd else Alignment.BottomCenter)
+                        .fillMaxWidth(if(sidePanel).52f else 1f).padding(if(sidePanel)16.dp else 14.dp)
+                        .heightIn(max=(panelHeight-32.dp).coerceAtLeast(48.dp))
+                        .musicGlassChrome().verticalScroll(rememberScrollState()).padding(18.dp)
+                        .testTag("luma-glass-controls"),verticalArrangement=Arrangement.Center){
+                        controls()
                     }
                 }else{
-                    Column(Modifier.fillMaxSize().padding(if(compact)12.dp else 20.dp).verticalScroll(rememberScrollState()),verticalArrangement=if(immersive)Arrangement.Bottom else Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
-                        if(showArt){
-                            val side=if(compact)minOf(panelWidth*0.84f,(panelHeight-140.dp).coerceAtLeast(48.dp),200.dp) else minOf(panelWidth*0.82f,panelHeight*0.48f,360.dp)
-                            AlbumArtwork(media,style,richMotion,Modifier.size(side.coerceAtLeast(48.dp)))
-                            Spacer(Modifier.height(8.dp))
-                        }
+                    Column(Modifier.fillMaxSize().padding(if(compact)12.dp else 20.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.Bottom,horizontalAlignment=Alignment.CenterHorizontally){
                         controls()
                     }
                 }
@@ -167,38 +173,27 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     }
     }
 }
-@Composable private fun TrackDetails(media:MediaSnapshot,style:MusicStyle){
+@Composable private fun TrackDetails(media:MediaSnapshot){
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
         Text(media.appName.uppercase(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary,maxLines=1,overflow=TextOverflow.Ellipsis)
-        if(style==MusicStyle.EXPRESSIVE&&LocalMotionBudget.current.level>=2){
-            AnimatedContent(media.title.ifBlank{"Unknown track"},label="Track title"){title->Text(title,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)}
-        }else Text(media.title.ifBlank{"Unknown track"},style=if(style==MusicStyle.MINIMAL||style==MusicStyle.IMMERSIVE)MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+        Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.headlineMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
         Text(media.artist.ifBlank{"Unknown artist"},style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
-@Composable private fun AlbumArtwork(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,modifier:Modifier){
-    val primary=MaterialTheme.colorScheme.primary
-    val surface=MaterialTheme.colorScheme.primaryContainer
-    val vinyl=style==MusicStyle.VINYL
-    val spin=remember{Animatable(0f)}
-    LaunchedEffect(vinyl,richMotion,media.playing){
-        if(vinyl&&richMotion&&media.playing){
-            while(true){
-                spin.animateTo(spin.value+360f,animationSpec=tween(18000,easing=LinearEasing))
-                spin.snapTo(spin.value%360f)
-            }
-        }
-    }
-    val shape=if(vinyl)CircleShape else RoundedCornerShape(if(style==MusicStyle.BENTO)16.dp else 28.dp)
-    Box(modifier.clip(shape).background(surface),contentAlignment=Alignment.Center){
-        val image=media.artwork
-        ArtworkTransition(image,Modifier.fillMaxSize().graphicsLayer{rotationZ=if(vinyl)spin.value else 0f}.clip(shape).then(if(vinyl)Modifier else Modifier.artworkRefraction()),"Album artwork")
-        if(vinyl){
-            Canvas(Modifier.fillMaxSize()){
-                repeat(6){i->drawCircle(primary.copy(alpha=0.28f),radius=size.minDimension*(0.48f-i*0.055f),style=Stroke(width=1.dp.toPx()))}
-                drawCircle(surface,radius=size.minDimension*0.075f)
-            }
-        }
+/** Cached translucent tint and reflective rim; no map readback or continuously animated shader. */
+@Composable private fun glassRim():Brush=remember {
+    Brush.linearGradient(listOf(Color.White.copy(alpha=.48f),Color.White.copy(alpha=.09f),Color.White.copy(alpha=.23f)))
+}
+@Composable private fun Modifier.musicGlassChrome():Modifier {
+    val shape=RoundedCornerShape(24.dp)
+    val tint=remember { Brush.verticalGradient(listOf(Color.Black.copy(alpha=.47f),Color.Black.copy(alpha=.59f))) }
+    val sheen=remember { Brush.verticalGradient(listOf(Color.White.copy(alpha=.17f),Color.White.copy(alpha=.04f))) }
+    return this.clip(shape).background(tint).background(sheen).border(1.dp,glassRim(),shape)
+}
+@Composable private fun AlbumArtwork(media:MediaSnapshot,modifier:Modifier,glassMusic:Boolean=false){
+    val shape=RoundedCornerShape(if(glassMusic)20.dp else 28.dp)
+    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){
+        ArtworkTransition(media.artwork,Modifier.fillMaxSize().artworkRefraction(glassMusic=glassMusic),"Album artwork")
     }
 }
 @Composable private fun ArtworkTransition(artwork:android.graphics.Bitmap?,modifier:Modifier,description:String?){
@@ -209,26 +204,33 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     }
 }
 /** Do not run playback timers in an obscured/stopped activity or for unknown durations. */
-@Composable private fun rememberMediaTime(media:MediaSnapshot):Long{
+@Composable private fun rememberMediaTime(media:MediaSnapshot,intervalMs:Long=1000L):Long{
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
-    LaunchedEffect(media.playing,media.clock,lifecycle){
+    LaunchedEffect(media.playing,media.clock,lifecycle,intervalMs){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             now=SystemClock.elapsedRealtime()
-            while(media.playing&&(media.clock?.duration?:0)>0){delay(1000);now=SystemClock.elapsedRealtime()}
+            while(media.playing&&(media.clock?.duration?:0)>0){delay(intervalMs);now=SystemClock.elapsedRealtime()}
         }
     }
     return now
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun MediaProgress(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,showTimes:Boolean=true,onError:()->Unit){
-    val now=rememberMediaTime(media)
+@Composable private fun MediaProgress(media:MediaSnapshot,richMotion:Boolean,showTimes:Boolean=true,onError:()->Unit){
+    val smooth=richMotion&&LocalMotionBudget.current.level>=2&&media.playing
+    val now=rememberMediaTime(media,if(smooth)500L else 1000L)
     val clock=media.clock
     val duration=clock?.duration?:0L
     val position=clock?.positionAt(now)
     var dragging by remember(media.sessionRevision,media.packageName,media.title){mutableStateOf<Float?>(null)}
     val fraction=dragging?:if(duration>0&&position!=null)(position.toDouble()/duration).toFloat().coerceIn(0f,1f)else 0f
     if(duration>0&&position!=null){
+        val visualFraction=key(media.sessionRevision,media.title,media.packageName){
+            val animated by animateFloatAsState(fraction,
+                animationSpec=if(smooth&&dragging==null)tween(420,easing=LinearEasing)else snap(),
+                label="Playback progress")
+            dragging?:animated
+        }
         val interaction=remember{MutableInteractionSource()}
         val isDragged by interaction.collectIsDraggedAsState()
         val level=LocalMotionBudget.current.level
@@ -236,8 +238,8 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
         val enabled=media.supports(PlaybackState.ACTION_SEEK_TO)
         val primary=MaterialTheme.colorScheme.primary
         val muted=MaterialTheme.colorScheme.onSurface.copy(alpha=.22f)
-        val wave=style==MusicStyle.PULSE||style==MusicStyle.EXPRESSIVE
-        Slider(value=fraction,onValueChange={dragging=it},onValueChangeFinished={
+
+        Slider(value=visualFraction,onValueChange={dragging=it},onValueChangeFinished={
             val target=dragging;dragging=null
             if(target!=null&&!MediaBridge.seek((target*duration).toLong(),media.sessionRevision))onError()
         },enabled=enabled,interactionSource=interaction,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),
@@ -248,9 +250,10 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                     val rtl=layoutDirection==LayoutDirection.Rtl
                     val path=Path()
                     fun x(t:Float)=if(rtl)size.width*(1f-t) else size.width*t
-                    val amplitude=if(wave)2.dp.toPx() else 0f
-                    for(i in 0..48){
-                        val t=i/48f
+                    val amplitude=0f
+                    val segments=if(elastic<=.001f)1 else 48
+                    for(i in 0..segments){
+                        val t=i.toFloat()/segments
                         val y=size.height/2+seekTrackOffset(t,f,elastic,amplitude,4.dp.toPx())
                         if(i==0)path.moveTo(x(t),y)else path.lineTo(x(t),y)
                     }
@@ -264,14 +267,23 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     }else Text("Playback position unavailable",style=MaterialTheme.typography.labelSmall)
 }
 private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",ms/60000,(ms/1000)%60)
-@Composable private fun PlaybackButtons(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compactButtons:Boolean=false,result:(Boolean)->Unit){
-    val shape=if(style==MusicStyle.BENTO)RoundedCornerShape(18.dp)else CircleShape
+@Composable private fun PlaybackButtons(media:MediaSnapshot,style:MusicStyle,compactButtons:Boolean=false,result:(Boolean)->Unit){
+    val shape=CircleShape
+    val glass=style==MusicStyle.LUMA_GLASS
+    val tonalColors=if(glass)ButtonDefaults.filledTonalButtonColors(
+        containerColor=Color.White.copy(alpha=.15f),contentColor=Color.White,
+        disabledContainerColor=Color.White.copy(alpha=.06f),disabledContentColor=Color.White.copy(alpha=.38f))
+        else ButtonDefaults.filledTonalButtonColors()
+    val mainColors=if(glass)ButtonDefaults.buttonColors(
+        containerColor=MaterialTheme.colorScheme.primary.copy(alpha=.82f),contentColor=MaterialTheme.colorScheme.onPrimary,
+        disabledContainerColor=Color.White.copy(alpha=.06f),disabledContentColor=Color.White.copy(alpha=.38f))
+        else ButtonDefaults.buttonColors()
     val radius by animateDpAsState(if(media.playing)16.dp else 32.dp,animationSpec=motionSpec(),label="Play pause shape")
     val canToggle=if(media.playing)media.supports(PlaybackState.ACTION_PAUSE)||media.supports(PlaybackState.ACTION_PLAY_PAUSE) else media.supports(PlaybackState.ACTION_PLAY)||media.supports(PlaybackState.ACTION_PLAY_PAUSE)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-        FilledTonalButton(onClick={result(MediaBridge.previous(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false)}
-        Button(onClick={result(MediaBridge.toggle(media.sessionRevision))},enabled=canToggle,shape=RoundedCornerShape(radius),contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(if(compactButtons)1.10f else 1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
-        FilledTonalButton(onClick={result(MediaBridge.next(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){PlaybackGlyph(1,false)}
+        FilledTonalButton(onClick={result(MediaBridge.previous(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,colors=tonalColors,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false)}
+        Button(onClick={result(MediaBridge.toggle(media.sessionRevision))},enabled=canToggle,shape=RoundedCornerShape(radius),colors=mainColors,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(if(compactButtons)1.10f else 1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
+        FilledTonalButton(onClick={result(MediaBridge.next(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,colors=tonalColors,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){PlaybackGlyph(1,false)}
     }
 }
 
