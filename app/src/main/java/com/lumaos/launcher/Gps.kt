@@ -48,7 +48,7 @@ class Gps(context:Context):LocationListener {
             .mapNotNull{provider->runCatching{if(manager?.isProviderEnabled(provider)==true)manager.getLastKnownLocation(provider)else null}.getOrNull()}
             .filter{it.hasAccuracy()&&it.accuracy.isFinite()&&it.accuracy in 0f..50f&&SystemClock.elapsedRealtime()-it.elapsedRealtimeNanos/1_000_000L in 0..10000L}
             .sortedByDescending{it.elapsedRealtimeNanos}
-        candidates.forEach(::onLocationChanged)
+        candidates.forEach{acceptLocation(it,publishAfter=false)}
         publish(SystemClock.elapsedRealtime())
     }
     private fun publish(now:Long){
@@ -73,7 +73,8 @@ class Gps(context:Context):LocationListener {
     override fun onProviderEnabled(provider:String){
         if(running){register();refresh()}
     }
-    override fun onLocationChanged(location:Location){
+    override fun onLocationChanged(location:Location)=acceptLocation(location,publishAfter=true)
+    private fun acceptLocation(location:Location,publishAfter:Boolean){
         if(!running)return
         val provider=location.provider?:return
         if(provider !in providers)return
@@ -88,7 +89,7 @@ class Gps(context:Context):LocationListener {
         }
         if(observations[provider]?.measuredAt?.let{time<it}!=true)
             observations[provider]=ProviderObservation(provider,accuracy,time,reason)
-        if(reason!="Usable"){publish(now);return}
+        if(reason!="Usable"){if(publishAfter)publish(now);return}
         val point=runCatching{Coordinates(location.latitude,location.longitude)}.getOrNull()?:return
         val speed=location.speed.takeIf{location.hasSpeed()&&it.isFinite()&&it>=0}?.times(3.6f)
         val rawBearing=location.bearing.takeIf{location.hasBearing()&&it.isFinite()&&location.hasBearingAccuracy()&&location.bearingAccuracyDegrees in 0f..35f}
@@ -96,7 +97,7 @@ class Gps(context:Context):LocationListener {
         val history=courseHistory.getOrPut(provider){CourseHistory()}
         val fix=history.accept(raw)
         arbitration.offer(provider,fix,now)
-        publish(now)
+        if(publishAfter)publish(now)
     }
     override fun onProviderDisabled(provider:String){
         arbitration.remove(provider);courseHistory.remove(provider)

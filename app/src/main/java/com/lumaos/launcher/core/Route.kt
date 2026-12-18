@@ -53,6 +53,11 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     private val stepStarts=route.steps.map{route.cumulative[it.pointIndex]}
     private val suffixSeconds=DoubleArray(route.steps.size+1).also{a->for(i in route.steps.lastIndex downTo 0){val end=stepStarts.getOrNull(i+1)?:route.lengthM;a[i]=a[i+1]+if(end>stepStarts[i])route.steps[i].seconds else 0.0}}
     private fun upperBound(value:Double):Int{var lo=0;var hi=stepStarts.size;while(lo<hi){val mid=(lo+hi)/2;if(stepStarts[mid]<=value)lo=mid+1 else hi=mid};return lo}
+    // GPS precision is not road identity: a near parallel road can look close to
+    // the route. Require a tighter match for accurate fixes and hold guidance
+    // in the uncertain band before accumulating clear departure evidence.
+    private fun matchTolerance(fix:Fix):Double=(fix.accuracyM*1.5).coerceIn(18.0,42.0)
+    private fun departureTolerance(fix:Fix):Double=matchTolerance(fix)+max(5.0,fix.accuracyM*.5)
     private fun nearest(fix:Fix, maxForward:Double):Match?{
         var best:Match?=null
         var score=Double.MAX_VALUE
@@ -74,12 +79,12 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             val high=((hi-route.cumulative[i])/len).coerceIn(0.0,1.0)
             val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(low,high)
             val m=Match(route.cumulative[i]+len*t,hypot(ax+dx*t,ay+dy*t))
-            val heading=fix.bearing?.takeIf{it.isFinite()&&(fix.speedKmh?:0f)>=15f}
-            val error=heading?.let{angularDifference(it.toDouble(),Math.toDegrees(atan2(dx,dy)))}?:0.0
+            val heading=vehicleMarkerHeading(fix)
+            val error=heading?.let{angularDifference(it,Math.toDegrees(atan2(dx,dy)))}?:0.0
             // Strong contrary heading is rejected while moving, even directly on the route.
             if(heading!=null && error>125)continue
             val cost=m.cross+abs(m.along-along)*0.025+error/180.0*28
-            if(m.cross<=max(28.0,fix.accuracyM*1.5))candidates.add(m to cost)
+            if(m.cross<=matchTolerance(fix))candidates.add(m to cost)
             if(cost<score){score=cost;best=m}
         }
         val selected=best?:return null
@@ -114,7 +119,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val recovery=if(lastMatchedTime!=null&&sinceMatch>10.0)min(500.0,sinceMatch*max(8.0,speed+4)+fix.accuracyM*2)else normal
         val forward=if(lastMatchedTime==null)max(normal,initialWindow) else max(normal,recovery)
         var match=nearest(fix,forward)
-        val acceptable=max(28.0,fix.accuracyM*1.5)
+        val acceptable=matchTolerance(fix)
         // After a genuine prolonged outage, a moving car may be beyond the usual
         // recovery window. Require precise position AND reliable course, and confirm
         // a consistent nearby projection on a second distinct measurement before jumping.
@@ -144,7 +149,16 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=true)
             return progress
         }
-        if(match==null||match.cross>acceptable){
+        // A moving fix clearly behind confirmed route progress is separate
+        // evidence of reversal, even when it is still on the same road.
+        val backwards=match!=null&&match.cross<=acceptable&&along-match.along>max(15.0,fix.accuracyM*2.0)&&
+            fix.speedKmh?.let{it.isFinite()&&it>=5f}==true
+        if(match!=null&&!backwards&&match.cross>acceptable&&match.cross<=departureTolerance(fix)){
+            offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+            progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=true)
+            return progress
+        }
+        if(match==null||match.cross>acceptable||backwards){
             arrivalSince=null;arrivalCount=0
             // Low-quality fixes may pause guidance but cannot independently trigger rerouting.
             if(fix.accuracyM>35f){offSince=null;offCount=0}
@@ -153,8 +167,11 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             return progress
         }
         offSince=null;offCount=0
+        val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
+        val driftTolerance=(fix.accuracyM*2.0).coerceIn(8.0,22.0)
+        val holdStationary=lastMatchedTime!=null&&stationary&&match.along-along in 0.0..driftTolerance
         lastMatchedTime=t
-        along=max(along,match.along).coerceAtMost(route.lengthM)
+        if(!holdStationary)along=max(along,match.along).coerceAtMost(route.lengthM)
         val remaining=(route.lengthM-along).coerceAtLeast(0.0)
         val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
         if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}

@@ -16,7 +16,7 @@ class MapTracking{
     fun update(fix:Fix?,headingUp:Boolean,force:Boolean=false):CameraTarget?{
         if(fix==null){reset();return null}
         val old=previous
-        val heading=reliableHeading(fix)
+        val heading=vehicleMarkerHeading(fix)
         val bearing=if(!headingUp)0.0 else if(heading!=null){if(old==null)heading else blendHeading(old.bearing,heading,.65)}else old?.bearing?:0.0
         val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
         val point=if(old!=null&&stationary&&distance(old.point,fix.point)<=min(12.0,max(4.0,fix.accuracyM.toDouble()*.55)))old.point else fix.point
@@ -73,7 +73,7 @@ class MapViewportMemory{
 
 /** Camera framing only: the GPS marker and route coordinates remain at their measured positions. */
 fun forwardCameraPoint(target:CameraTarget,fix:Fix?,headingUp:Boolean,zoom:Double,viewportHeightPx:Int):Coordinates{
-    val bearing=reliableHeading(fix)?:return target.point
+    val bearing=vehicleMarkerHeading(fix)?:return target.point
     if(!headingUp||!zoom.isFinite()||zoom<12.0||viewportHeightPx<160)return target.point
     val metersPerPixel=156543.03392*cos(Math.toRadians(target.point.lat))/2.0.pow(zoom.coerceIn(12.0,22.0))
     val ahead=(metersPerPixel*viewportHeightPx*.17).coerceIn(0.0,150.0)
