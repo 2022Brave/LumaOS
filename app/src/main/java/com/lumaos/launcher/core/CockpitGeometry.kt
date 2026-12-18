@@ -1,4 +1,8 @@
 package com.lumaos.launcher.core
+/** Let the map absorb extra tablet width while preserving the resize control. */
+fun instrumentFraction(widthDp:Float):Float =
+    if(widthDp.isFinite() && widthDp>0f) (288f/widthDp).coerceIn(.16f,.24f) else .24f
+
 enum class CockpitGeometry{PORTRAIT,WIDE,COMPACT_WIDE}
 fun cockpitGeometry(width:Float,height:Float):CockpitGeometry=when{
     width>=480f&&width>height*1.18f&&height>=360f&&width>=850f->CockpitGeometry.WIDE
