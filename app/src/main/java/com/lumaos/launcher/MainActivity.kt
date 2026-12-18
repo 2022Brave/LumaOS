@@ -331,7 +331,7 @@ class MainActivity:ComponentActivity(){
                             "Apps"->AppDrawer(launcherCatalog,true)
                             "Control"->ControlCentre(activity,valid,true,automotiveStatus,launcherCatalog)
                             "Music"->Box(Modifier.fillMaxSize()){
-                                MusicPanel(media,cockpit.music,uiMotion.continuous,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
+                                MusicPanel(media,cockpit.music,uiMotion.level>=2,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(native.route!=null||native.busy||native.error!=null||guidance!=null){

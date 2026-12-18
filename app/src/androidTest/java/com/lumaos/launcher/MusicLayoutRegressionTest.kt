@@ -2,17 +2,22 @@ package com.lumaos.launcher
 
 import android.content.pm.ActivityInfo
 import android.media.session.PlaybackState
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.lumaos.launcher.core.MediaClock
 import com.lumaos.launcher.core.MusicStyle
 import com.lumaos.launcher.ui.LumaTheme
 import com.lumaos.launcher.ui.MusicPanel
+import com.lumaos.launcher.ui.MusicStylePicker
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,20 +25,57 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MusicLayoutRegressionTest{
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
-    @Test fun shortDedicatedMusicShowsPlaybackControls(){
+    private fun fixture()=MediaSnapshot(connected=true,packageName="test.fixture",appName="Fixture",title="Track fixture",artist="Artist fixture",
+        actions=PlaybackState.ACTION_PLAY or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SEEK_TO,
+        clock=MediaClock(20000,180000,SystemClock.elapsedRealtime(),false,1f))
+
+    @Test fun shortImmersiveMusicShowsPlaybackControls()=shortLandscape(MusicStyle.IMMERSIVE)
+    @Test fun shortGlassMusicShowsPlaybackControls()=shortLandscape(MusicStyle.LUMA_GLASS)
+    private fun shortLandscape(style:MusicStyle){
         compose.runOnUiThread{compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
         compose.waitForIdle()
         compose.setContent{
             LumaTheme(0,true){
                 Box(Modifier.size(360.dp,180.dp)){
-                    MusicPanel(
-                        MediaSnapshot(connected=true,packageName="test.fixture",appName="Fixture",title="Track fixture",artist="Artist fixture",actions=PlaybackState.ACTION_PLAY or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SKIP_TO_NEXT),
-                        MusicStyle.BENTO,false,false,{},Modifier.size(360.dp,180.dp)
-                    )
+                    MusicPanel(fixture(),style,false,false,{},Modifier.fillMaxSize())
                 }
             }
         }
         compose.onNodeWithTag("dedicated-landscape-player").assertIsDisplayed()
+        if(style==MusicStyle.LUMA_GLASS)compose.onNodeWithTag("luma-glass-controls").assertIsDisplayed()
+        checkControls()
+    }
+
+    @Test fun portraitGlassMusicShowsPlaybackControls(){
+        compose.runOnUiThread{compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}
+        compose.waitForIdle()
+        compose.setContent{
+            LumaTheme(0,true){
+                Box(Modifier.size(300.dp,440.dp)){
+                    MusicPanel(fixture(),MusicStyle.LUMA_GLASS,false,false,{},Modifier.fillMaxSize(),dedicated=true)
+                }
+            }
+        }
+        compose.onNodeWithTag("luma-glass-controls").assertIsDisplayed()
+        checkControls()
+    }
+
+    @Test fun playerPickerOffersOnlyTwoStyles(){
+        compose.setContent{
+            LumaTheme(0,true){
+                var selection by remember{mutableStateOf(MusicStyle.IMMERSIVE)}
+                MusicStylePicker(selection){selection=it}
+            }
+        }
+        compose.onNodeWithTag("music-style-IMMERSIVE").assertIsSelected()
+        compose.onNodeWithTag("music-style-LUMA_GLASS").performClick().assertIsSelected()
+        compose.onNodeWithTag("music-style-IMMERSIVE").assertIsNotSelected()
+        for(id in listOf("EXPRESSIVE","VINYL","BENTO","MINIMAL","PULSE")){
+            compose.onNodeWithTag("music-style-"+id).assertDoesNotExist()
+        }
+    }
+
+    private fun checkControls(){
         compose.onNodeWithText("Track fixture").assertIsDisplayed()
         compose.onNodeWithContentDescription("Previous track").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithContentDescription("Play").assertIsDisplayed().assertIsEnabled()

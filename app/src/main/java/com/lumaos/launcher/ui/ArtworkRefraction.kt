@@ -44,11 +44,11 @@ private fun createLens(width:Int,height:Int):RenderEffect?=runCatching{
     android.graphics.RenderEffect.createRuntimeShaderEffect(shader,"artwork").asComposeRenderEffect()
 }.getOrNull()
 
-@Composable internal fun Modifier.artworkRefraction():Modifier{
+@Composable internal fun Modifier.artworkRefraction(glassMusic:Boolean=false):Modifier{
     val level=LocalMotionBudget.current.level
     val view=LocalView.current
     var dimensions by remember{mutableStateOf(IntSize.Zero)}
-    val enabled=LocalExperimentalMapEffects.current&&artworkRefractionAllowed(Build.VERSION.SDK_INT,level,dimensions.width,dimensions.height,view.isHardwareAccelerated)
+    val enabled=(glassMusic||LocalExperimentalMapEffects.current)&&artworkRefractionAllowed(Build.VERSION.SDK_INT,level,dimensions.width,dimensions.height,view.isHardwareAccelerated)
     val effect=remember(enabled,dimensions){
         if(enabled&&Build.VERSION.SDK_INT>=33)createLens(dimensions.width,dimensions.height) else null
     }

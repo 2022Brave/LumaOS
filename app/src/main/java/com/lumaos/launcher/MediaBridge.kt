@@ -1,4 +1,6 @@
 package com.lumaos.launcher
+import android.app.ActivityManager
+import android.os.Build
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
@@ -12,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import com.lumaos.launcher.core.MediaClock
+import com.lumaos.launcher.core.mediaArtworkMaxEdge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -37,12 +40,19 @@ object MediaBridge{
     private var callback:MediaController.Callback?=null
     private var lastArt:Bitmap?=null
     private var scaledArt:Bitmap?=null
+    private var artworkEdge=512
     private var cachedLabelPackage:String?=null
     private var cachedLabel:String=""
     private val sessionsListener=MediaSessionManager.OnActiveSessionsChangedListener{list->updateSessions(list.orEmpty())}
     fun connect(c:Context,listener:ComponentName){
         disconnect()
         context=c.applicationContext
+        artworkEdge=runCatching{
+            val manager=c.getSystemService(ActivityManager::class.java)
+            val info=ActivityManager.MemoryInfo().also{manager?.getMemoryInfo(it)}
+            val display=c.resources.displayMetrics
+            mediaArtworkMaxEdge(Build.VERSION.SDK_INT,info.totalMem/(1024L*1024L),manager?.isLowRamDevice?:true,maxOf(display.widthPixels,display.heightPixels))
+        }.getOrDefault(512)
         val m=c.getSystemService(MediaSessionManager::class.java)?:return
         manager=m;component=listener
         try{
@@ -102,7 +112,7 @@ object MediaBridge{
             lastArt=raw
             scaledArt=runCatching{raw?.let{
                 val longest=maxOf(it.width,it.height)
-                if(longest<=512)it else Bitmap.createScaledBitmap(it,(it.width*512.0/longest).toInt().coerceAtLeast(1),(it.height*512.0/longest).toInt().coerceAtLeast(1),true)
+                if(longest<=artworkEdge)it else Bitmap.createScaledBitmap(it,(it.width*artworkEdge.toDouble()/longest).toInt().coerceAtLeast(1),(it.height*artworkEdge.toDouble()/longest).toInt().coerceAtLeast(1),true)
             }}.getOrNull()
         }
         if(cachedLabelPackage!=c.packageName){
