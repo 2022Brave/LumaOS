@@ -77,10 +77,12 @@ val LocalExperimentalMapEffects=compositionLocalOf{false}
 val LocalMapTextureSurface=compositionLocalOf{false}
 
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
-    val context=LocalContext.current;val owner=LocalLifecycleOwner.current
+    val context=LocalContext.current
     val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
     val localPath=offline.mapPath.takeIf{offline.mapEnabled}
-    key(localPath){LiveMapInstance(fix,route,modifier,onPin,localPath)}
+    // Style changes are handled by the generation-guarded effect below. Never recreate
+    // the native renderer merely because the offline basemap is enabled or disabled.
+    LiveMapInstance(fix,route,modifier,onPin,localPath)
 }
 @Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
