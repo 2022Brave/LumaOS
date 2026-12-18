@@ -54,17 +54,6 @@ internal fun navigationArrowSprite(density:Float,accent:Int,known:Boolean):Bitma
     return bitmap
 }
 
-/** Symmetric measured-position glyph: no implied direction at a stop or uncertain course. */
-internal fun neutralPositionSprite(density:Float,accent:Int):Bitmap{
-    val d=density.coerceIn(1f,3f)
-    val side=(30*d).toInt()
-    val bitmap=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
-    bitmap.density=(160*d).toInt()
-    val canvas=Canvas(bitmap)
-    val p=Paint(Paint.ANTI_ALIAS_FLAG)
-    val c=side/2f
-    p.color=0x55000000;canvas.drawCircle(c,c,c*.91f,p)
-    p.color=Color.WHITE;canvas.drawCircle(c,c,c*.61f,p)
-    p.color=accent;canvas.drawCircle(c,c,c*.45f,p)
-    return bitmap
-}
+/** Ringed arrow indicates a measured position without a measured direction. The map layer is screen-aligned. */
+internal fun neutralPositionSprite(density:Float,accent:Int):Bitmap=
+    navigationArrowSprite(density,accent,false)

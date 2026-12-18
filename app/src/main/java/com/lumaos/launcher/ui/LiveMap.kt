@@ -141,8 +141,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     val immersive=LocalImmersiveMap.current
     val renderDistance=routeRenderDistance(route,progress)
     val density=context.resources.displayMetrics.density
-    val richMarker=perspective
-    val marker=remember(density,routeColor,perspective,richMarker){if(richMarker)vehicleMeshSprite(density,routeColor,perspective) else navigationArrowSprite(density,routeColor,true)}
+    val marker=remember(density,routeColor){navigationArrowSprite(density,routeColor,true)}
     val neutralMarker=remember(density,routeColor){neutralPositionSprite(density,routeColor)}
     val latestNeutralMarker by rememberUpdatedState(neutralMarker)
     val latestMarker by rememberUpdatedState(marker)
@@ -253,7 +252,14 @@ val LocalMapTextureSurface=compositionLocalOf{false}
                         style.addSource(GeoJsonSource("luma-position",markerJson(null,null)))
                         style.addImage("luma-neutral-arrow",latestNeutralMarker)
                         style.addImage("luma-vehicle",latestMarker)
-                        style.addLayer(SymbolLayer("luma-position-marker","luma-position").withProperties(iconImage(Expression.get("sprite")),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
+                        style.addLayer(SymbolLayer("luma-position-marker","luma-position")
+                            .withFilter(Expression.eq(Expression.get("sprite"),Expression.literal("luma-vehicle")))
+                            .withProperties(iconImage("luma-vehicle"),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
+                        // The ringed arrow is deliberately screen-aligned while course is unknown.
+                        // It never points toward a guessed north/course on a rotated map.
+                        style.addLayer(SymbolLayer("luma-position-unknown-course","luma-position")
+                            .withFilter(Expression.eq(Expression.get("sprite"),Expression.literal("luma-neutral-arrow")))
+                            .withProperties(iconImage("luma-neutral-arrow"),iconRotationAlignment("viewport"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
                 // Some styles initialize the camera at world scale; restore presentation only.
                 if(m.cameraPosition.zoom<3.0)viewport.initial(latestFix,latestRoute)?.let{applyViewport(m,it)}
                 ready=true
@@ -376,7 +382,9 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         Surface(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).padding(4.dp),shape=RoundedCornerShape(6.dp),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
             Text(if(localPath==null)"© OpenStreetMap · OpenFreeMap" else "© OpenStreetMap contributors",modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall)
         }
-        if(ready&&fix==null)Surface(Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).padding(5.dp),shape=RoundedCornerShape(10.dp)){Text("Waiting for reliable GPS",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)}
+        if(ready&&(fix==null||(!immersive&&vehicleMarkerHeading(fix)==null)))Surface(Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)).padding(5.dp),shape=RoundedCornerShape(10.dp)){
+            Text(if(fix==null)"Waiting for reliable GPS" else "Course unavailable",Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall)
+        }
         if(!ready)Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background),contentAlignment=Alignment.Center){
             Surface(shape=RoundedCornerShape(12.dp)){
                 Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)){

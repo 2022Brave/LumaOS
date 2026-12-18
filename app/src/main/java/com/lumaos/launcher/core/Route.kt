@@ -66,8 +66,8 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             if(route.cumulative[i]>hi)break
             if(route.cumulative[i+1]<lo)continue
             val a=route.points[i];val b=route.points[i+1]
-            val ax=(a.lon-fix.point.lon)*scale;val ay=(a.lat-fix.point.lat)*111195.0
-            val dx=(b.lon-a.lon)*scale;val dy=(b.lat-a.lat)*111195.0
+            val ax=wrappedLongitudeDelta(fix.point.lon,a.lon)*scale;val ay=(a.lat-fix.point.lat)*111195.0
+            val dx=wrappedLongitudeDelta(a.lon,b.lon)*scale;val dy=(b.lat-a.lat)*111195.0
             val len=route.cumulative[i+1]-route.cumulative[i]
             if(len<0.01)continue
             val low=((lo-route.cumulative[i])/len).coerceIn(0.0,1.0)
@@ -112,7 +112,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         // the time since a rejected fix. Bound expansion and keep heading/cross-track tests.
         val normal=max(70.0,dt*max(18.0,speed+12)+fix.accuracyM*2)
         val recovery=if(lastMatchedTime!=null&&sinceMatch>10.0)min(500.0,sinceMatch*max(8.0,speed+4)+fix.accuracyM*2)else normal
-        val forward=if(lastMatchedTime==null&&prev==null)max(normal,initialWindow) else max(normal,recovery)
+        val forward=if(lastMatchedTime==null)max(normal,initialWindow) else max(normal,recovery)
         var match=nearest(fix,forward)
         val acceptable=max(28.0,fix.accuracyM*1.5)
         // After a genuine prolonged outage, a moving car may be beyond the usual
@@ -184,4 +184,5 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     }
 }
 
+internal fun wrappedLongitudeDelta(from:Double,to:Double):Double=((to-from+540)%360)-180
 fun angularDifference(a:Double,b:Double):Double=abs(((a-b)%360+540)%360-180)

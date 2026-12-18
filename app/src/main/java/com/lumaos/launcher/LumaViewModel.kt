@@ -34,6 +34,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var routeJob:Job?=null
     private var preparingPreview=false
     private var lastRouteRequest=-60000L
+    private val rerouteGate=RerouteGate()
     private var generation=0L
     private val recovery=JourneyRecovery(app)
     private val preferences=app.getSharedPreferences("luma_navigation",0)
@@ -136,11 +137,19 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         viewModelScope.launch{
             while(isActive){
                 gps.refresh()
+                val now=SystemClock.elapsedRealtime()
+                val liveFix=gps.fixes.value
+                _preview.value?.let{choice->
+                    if(routePreviewExpired(choice.origin,choice.created,liveFix,now)){
+                        _preview.value=null
+                        _message.value="Route choices expired. Search for a fresh route."
+                    }
+                }
                 val state=_native.value
                 val route=state.route
                 val current=tracker
                 if(route!=null&&current!=null&&!state.busy){
-                    val progress=current.update(gps.fixes.value,SystemClock.elapsedRealtime())
+                    val progress=current.update(liveFix,now)
                     _native.value=state.copy(progress=progress)
                     if(progress.arrived&&_original.value==null && _resume.value!=null)discardRecovery()
                     if(route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute||(!progress.arrived&&progress.turnDistanceM==null))voice.stop()
@@ -149,12 +158,11 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                         // Stop the service at arrival, but allow the short foreground announcement.
                         disableBackground()
                     }
-                    if(!preparingPreview&&routeJob?.isActive!=true&&_preview.value==null&&!GuidanceBus.anyActive.value&&progress.offRoute&&!progress.arrived&&SystemClock.elapsedRealtime()-lastRouteRequest>=45000L){
-                        gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}?.let{requestRoute(it.point,route.destination,true)}
+                    if((foreground||serviceActive)&&!preparingPreview&&routeJob?.isActive!=true&&_preview.value==null&&!GuidanceBus.anyActive.value&&rerouteGate.canRequest(progress,liveFix,now)){
+                        liveFix?.let{requestReroute(it,route.destination)}
                     }
                 }
                 if(state.busy || state.route==null || GuidanceBus.anyActive.value)voice.stop()
-                val now=SystemClock.elapsedRealtime()
                 if((foreground||serviceActive)&&state.progress?.arrived!=true&&gps.fixes.value?.usable(now)!=true&&now-lastGpsRecovery>=30000){lastGpsRecovery=now;gps.recover()}
                 delay(1000)
             }
@@ -199,7 +207,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         if(GuidanceBus.anyActive.value){_message.value="Stop external navigation first.";return}
         if(!foreground){_message.value="Open LumaOS to start the selected route.";return}
         val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
-        if(fix==null||distance(fix.point,preview.origin)>150||SystemClock.elapsedRealtime()-preview.created>120000){
+        if(fix==null||routePreviewExpired(preview.origin,preview.created,fix,SystemClock.elapsedRealtime())){
             _preview.value=null;_message.value="Location changed or route expired. Search for a fresh route.";return
         }
         if(preview.pit){
@@ -209,34 +217,48 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }else{_original.value=null}
         activeOptions=preview.options
         generation++
-        planner.reset();voice.stop()
+        planner.reset();voice.stop();rerouteGate.reset()
         tracker=RouteTracker(selected,initialForwardM=distance(fix.point,preview.origin)+fix.accuracyM+30.0)
         rememberJourney(_original.value?:selected.destination)
         _native.value=NativeState(route=selected,progress=tracker?.update(fix,SystemClock.elapsedRealtime()))
         _preview.value=null;dismissPit()
         enableBackground()
     }
-    private fun requestRoute(from:Coordinates,d:Destination,reroute:Boolean){
+    private fun requestReroute(origin:Fix,d:Destination){
         val token=++generation
-        lastRouteRequest=SystemClock.elapsedRealtime()
+        val requestedAt=SystemClock.elapsedRealtime()
+        lastRouteRequest=requestedAt
+        rerouteGate.started()
         val previous=_native.value
-        _native.value=if(reroute)previous.copy(busy=true,error=null) else NativeState(busy=true)
+        _native.value=previous.copy(busy=true,error=null)
         voice.stop()
         planner.reset()
-        if(!reroute)tracker=null
         routeJob=viewModelScope.launch{
             try{
-                val route=routing.route(from,d,activeOptions)
+                val route=routing.route(origin.point,d,activeOptions)
                 if(token!=generation)return@launch
-                tracker=RouteTracker(route)
+                val now=SystemClock.elapsedRealtime()
+                if(GuidanceBus.anyActive.value){
+                    // A newly active external navigation session takes priority.
+                    _native.value=previous.copy(busy=false)
+                    rerouteGate.finished(now,success=true)
+                    return@launch
+                }
+                val fresh=gps.fixes.value
+                val next=trackerForReroute(route,origin,requestedAt,fresh,now)
+                tracker=next
                 rememberJourney(_original.value?:route.destination)
-                _native.value=NativeState(route=route,progress=tracker?.update(gps.fixes.value,SystemClock.elapsedRealtime()))
+                _native.value=NativeState(route=route,progress=next.update(fresh?.takeIf{it.receivedAtMs>=origin.receivedAtMs},now))
+                rerouteGate.finished(now,success=true)
             }catch(e:CancellationException){throw e}catch(e:Exception){
-                if(token==generation)_native.value=if(reroute)previous.copy(busy=false,error="Reroute unavailable. Waiting to retry.") else NativeState(error="Route unavailable. Check connection or select another provider.")
+                if(token==generation){
+                    rerouteGate.finished(SystemClock.elapsedRealtime(),success=false)
+                    _native.value=previous.copy(busy=false,error="Reroute unavailable. Waiting to retry.")
+                }
             }
         }
     }
-    fun stopNative(){generation++;preparingPreview=false;routeJob?.cancel();tracker=null;voice.stop();planner.reset();dismissPreview();dismissPit();_original.value=null;discardRecovery();_native.value=NativeState();disableBackground()}
+    fun stopNative(){generation++;preparingPreview=false;routeJob?.cancel();rerouteGate.reset();tracker=null;voice.stop();planner.reset();dismissPreview();dismissPit();_original.value=null;discardRecovery();_native.value=NativeState();disableBackground()}
 
     init { viewModelScope.launch { try{withContext(Dispatchers.IO){repo.migrateLegacy()}}catch(e:Exception){if(e is CancellationException)throw e;_message.value="Saved places migration failed; original records retained."} } }
     private var requestedSearch=""
