@@ -61,3 +61,7 @@ class ThermalRecovery(private val recoveryMs:Long=30000L){
     /** A gap in observation does not count as continuous cooling. */
     fun interrupt(){coolerSince=null;candidate=null}
 }
+
+/** Keep camera easing separate from shell transitions. Active navigation can use
+ * one short native camera animation without re-enabling expensive UI effects. */
+fun mapCameraMotionLevel(budget:MotionBudget):Int=budget.level.coerceIn(0,1)

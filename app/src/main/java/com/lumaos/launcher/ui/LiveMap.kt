@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -55,15 +56,6 @@ import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.json.JSONArray
 import org.json.JSONObject
-private fun routeJson(points:List<Coordinates>):String{
-    val features=JSONArray()
-    if(points.size>=2){
-        val coordinates=JSONArray()
-        points.forEach{coordinates.put(JSONArray().put(it.lon).put(it.lat))}
-        features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","LineString").put("coordinates",coordinates)))
-    }
-    return JSONObject().put("type","FeatureCollection").put("features",features).toString()
-}
 private fun markerJson(point:Coordinates?,bearing:Double?):String{
     val features=JSONArray()
     if(point!=null){
@@ -72,12 +64,21 @@ private fun markerJson(point:Coordinates?,bearing:Double?):String{
     }
     return JSONObject().put("type","FeatureCollection").put("features",features).toString()
 }
-private class RouteLayerState(var generation:Int=-1,var route:DrivingRoute?=null)
+private class InstalledRoute(val generation:Int,val plan:RouteRenderPlan){
+    var firstCompleteChunk=Int.MAX_VALUE
+}
+private val completeRouteLayers=listOf("luma-complete-casing","luma-complete-halo","luma-complete-line")
+private fun chunkFilter(first:Int)=Expression.gte(Expression.get("chunk"),Expression.literal(first))
+/** Only the three intact-chunk layers share this filter; the partial source is separate. */
+private fun setUpcomingFilter(style:Style,first:Int){
+    completeRouteLayers.forEach{id->style.getLayerAs<LineLayer>(id)?.setFilter(chunkFilter(first))}
+}
 val LiveMapIdentity=SemanticsPropertyKey<Int>("LiveMapIdentity")
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
 val LocalImmersiveMap=compositionLocalOf{false}
 val LocalExperimentalMapEffects=compositionLocalOf{false}
 val LocalMapTextureSurface=compositionLocalOf{false}
+val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
 
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     LiveMap(fix,route,modifier,progress=null,onPin=onPin)
@@ -97,8 +98,9 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     val localViewport=remember{MapViewportMemory()}
     val viewport=LocalMapViewport.current?:localViewport
     val motion=LocalMotionBudget.current
-    val currentMotion by rememberUpdatedState(motion.level)
+    val currentMotion by rememberUpdatedState(LocalMapCameraMotionLevel.current?:motion.level)
     val routeColor=MaterialTheme.colorScheme.primary.toArgb()
+    val latestRouteColor by rememberUpdatedState(routeColor)
     val dark=LocalLumaDark.current
     val texture=LocalMapTextureSurface.current
     // Choose once per native view. TextureView integrates with Compose overlays on capable phones;
@@ -125,7 +127,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     var displayBearing by remember{mutableStateOf<Double?>(null)}
     // Deduplicate native-source writes even when Location timestamps advance once per second.
     val sourceUpdates=remember{MapSourceUpdates()}
-    val renderedRoute=remember{RouteLayerState()}
+    var installedRoute by remember{mutableStateOf<InstalledRoute?>(null)}
     val meshPose=remember{mutableStateOf<MeshPose?>(null)}
     val markerTracking=remember{MarkerTracking()}
     val hardware=LocalView.current.isHardwareAccelerated
@@ -226,6 +228,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         ready=false
         styleTimedOut=false
         sourceUpdates.clear()
+        installedRoute=null
         mapGlass=null
         val builder=if(localPath==null)Style.Builder().fromUri(onlineMapStyle(dark)) else Style.Builder().fromJson(localStyle(localPath,dark))
         m.setStyle(builder){style->
@@ -242,12 +245,18 @@ val LocalMapTextureSurface=compositionLocalOf{false}
                         // Preserve provider labels and road shields above the route when possible.
                         val anchor=style.layers.filterIsInstance<SymbolLayer>().firstOrNull{readableLabelColor(it.id)!=null||it.id.contains("shield",ignoreCase=true)}?.id
                         fun addRouteLayer(layer:LineLayer){if(anchor!=null)style.addLayerBelow(layer,anchor)else style.addLayer(layer)}
-                        style.addSource(GeoJsonSource("luma-route-history",routeJson(emptyList())))
-                        style.addSource(GeoJsonSource("luma-route",routeJson(emptyList())))
+                        style.addSource(GeoJsonSource("luma-route-history",EMPTY_ROUTE_GEOJSON))
+                        style.addSource(GeoJsonSource("luma-route",EMPTY_ROUTE_GEOJSON))
                         addRouteLayer(LineLayer("luma-route-history-line","luma-route-history").withProperties(lineColor(if(dark)"#84918E" else "#63716E"),lineOpacity(.48f),lineWidth(3f),lineCap("round"),lineJoin("round")))
-                        addRouteLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(if(dark)"#071014" else "#FFFFFF"),lineWidth(15f),lineCap("round"),lineJoin("round")))
-                        addRouteLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(routeColor),lineOpacity(.35f),lineWidth(13f),lineCap("round"),lineJoin("round")))
-                        addRouteLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(routeColor),lineWidth(7.5f),lineCap("round"),lineJoin("round")))
+                        // Intact upcoming chunks require only a filter change at a
+                        // chunk boundary. The partial head has its own small source.
+                        val casing=if(dark)"#071014" else "#FFFFFF"
+                        addRouteLayer(LineLayer("luma-complete-casing","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(casing),lineWidth(15f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(casing),lineWidth(15f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-complete-halo","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(latestRouteColor),lineOpacity(.35f),lineWidth(13f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(latestRouteColor),lineOpacity(.35f),lineWidth(13f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-complete-line","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(latestRouteColor),lineWidth(7.5f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(latestRouteColor),lineWidth(7.5f),lineCap("round"),lineJoin("round")))
                         // One feature/source: switching course quality cannot leave the previous marker behind.
                         style.addSource(GeoJsonSource("luma-position",markerJson(null,null)))
                         style.addImage("luma-neutral-arrow",latestNeutralMarker)
@@ -269,32 +278,52 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         delay(15000)
         if(!closed&&!ready&&generation==styleGeneration)styleTimedOut=true
     }
-    LaunchedEffect(ready,routeColor,marker){if(!closed&&ready){map?.style?.getLayerAs<LineLayer>("luma-route-line")?.setProperties(lineColor(routeColor));map?.style?.getLayerAs<LineLayer>("luma-route-halo")?.setProperties(lineColor(routeColor));map?.style?.addImage("luma-neutral-arrow",neutralMarker);map?.style?.addImage("luma-vehicle",marker)}}
-    // Route/style replacement and remaining geometry have a single writer. A cancelled
-    // background slice cannot repopulate a superseded route source after a reroute.
-    LaunchedEffect(ready,styleGeneration,route,renderDistance){
+    LaunchedEffect(ready,styleGeneration,routeColor,marker){
+        if(!closed&&ready){
+            val style=map?.style?:return@LaunchedEffect
+            listOf("luma-route-line","luma-route-halo","luma-complete-line","luma-complete-halo").forEach{id->
+                style.getLayerAs<LineLayer>(id)?.setProperties(lineColor(routeColor))
+            }
+            style.addImage("luma-neutral-arrow",neutralMarker)
+            style.addImage("luma-vehicle",marker)
+        }
+    }
+    // One static geometry transaction per route/style lifetime. GPS progress
+    // cannot cancel a long-route build. A replacement immediately clears old
+    // geometry, and a superseded background job can never repopulate it.
+    LaunchedEffect(ready,styleGeneration,route){
         if(closed||!ready)return@LaunchedEffect
         val generation=styleGeneration
-        val replaceRoute=renderedRoute.generation!=generation||renderedRoute.route!==route
-        fun write(id:String,json:String){
-            if(sourceUpdates.changed(id,json))map?.style?.getSourceAs<GeoJsonSource>("luma-"+id)?.setGeoJson(json)
+        val style=map?.style?:return@LaunchedEffect
+        installedRoute=null
+        setUpcomingFilter(style,Int.MAX_VALUE)
+        style.getSourceAs<GeoJsonSource>("luma-route-history")?.setGeoJson(EMPTY_ROUTE_GEOJSON)
+        if(sourceUpdates.changed("route",EMPTY_ROUTE_GEOJSON))
+            style.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(EMPTY_ROUTE_GEOJSON)
+        val current=route?:return@LaunchedEffect
+        val (plan,json)=withContext(Dispatchers.Default){
+            val plan=RouteRenderPlan(current){ensureActive()}
+            plan to plan.staticGeoJson{ensureActive()}
         }
-        if(replaceRoute){
-            val empty=routeJson(emptyList())
-            write("route-history",empty)
-            write("route",empty)
-        }
-        val (history,remaining)=withContext(Dispatchers.Default){
-            val full=if(replaceRoute)routeJson(route?.points.orEmpty())else null
-            full to routeJson(remainingRoutePoints(route,renderDistance))
-        }
-        if(closed||!ready||generation!=styleGeneration||latestRoute!=route)return@LaunchedEffect
-        if(history!=null)write("route-history",history)
-        write("route",remaining)
-        renderedRoute.generation=generation
-        renderedRoute.route=route
+        if(closed||!ready||generation!=styleGeneration||latestRoute!==current)return@LaunchedEffect
+        // No persistent second copy of a potentially large static GeoJSON.
+        map?.style?.getSourceAs<GeoJsonSource>("luma-route-history")?.setGeoJson(json)
+        installedRoute=InstalledRoute(generation,plan)
     }
-    LaunchedEffect(ready,fix,liveMesh){
+    LaunchedEffect(ready,styleGeneration,installedRoute,renderDistance){
+        val active=installedRoute?:return@LaunchedEffect
+        if(closed||!ready||active.generation!=styleGeneration||active.plan.route!==latestRoute)return@LaunchedEffect
+        val style=map?.style?:return@LaunchedEffect
+        val cut=active.plan.cut(renderDistance)
+        if(active.firstCompleteChunk!=cut.firstCompleteChunk){
+            setUpcomingFilter(style,cut.firstCompleteChunk)
+            active.firstCompleteChunk=cut.firstCompleteChunk
+        }
+        val json=partialRouteGeoJson(cut.partial)
+        if(sourceUpdates.changed("route",json))
+            style.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(json)
+    }
+    LaunchedEffect(ready,styleGeneration,fix,liveMesh){
         if(!closed&&ready){
             val shown=markerTracking.update(fix)
             val measured=vehicleMarkerHeading(fix)
@@ -327,7 +356,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
     LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
     var lastFramingHeight by remember{mutableIntStateOf(-1)}
     var lastFramingWidth by remember{mutableIntStateOf(-1)}
-    LaunchedEffect(ready,fix,follow,headingUp,perspective,viewportHeight,viewportWidth){
+    LaunchedEffect(ready,styleGeneration,fix,follow,headingUp,perspective,viewportHeight,viewportWidth){
         if(closed||!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
         if(viewportHeight<=0||viewportWidth<=0)return@LaunchedEffect
         val resized=lastFramingHeight!=viewportHeight||lastFramingWidth!=viewportWidth
@@ -347,7 +376,7 @@ val LocalMapTextureSurface=compositionLocalOf{false}
         if(!follow||fix==null){
             val m=map?:return
             val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).tilt(preferredMapTilt(perspective)).build())
-            if(motion.level==0)m.moveCamera(update)else m.animateCamera(update,220)
+            if(currentMotion==0)m.moveCamera(update)else m.animateCamera(update,220)
         }
     }
     val identity=remember(view){System.identityHashCode(view)}

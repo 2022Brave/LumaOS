@@ -211,7 +211,8 @@ class MainActivity:ComponentActivity(){
         else->motionBudget.copy(level=minOf(1,motionBudget.level))
     }
     // Keep resolution and mode selection with Android. Release the hint on pause.
-    val rateHint by rememberUpdatedState(if(page=="Music" || page=="Map") refreshHint(android.os.Build.VERSION.SDK_INT,device,uiMotion) else null)
+    val mapCameraLevel=mapCameraMotionLevel(motionBudget)
+    val rateHint by rememberUpdatedState(if(page=="Music" || page=="Map" || page=="Cockpit") refreshHint(android.os.Build.VERSION.SDK_INT,device,motionBudget) else null)
     LaunchedEffect(lifecycle,performance){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             try { snapshotFlow { rateHint }.collect { performance.requestRate(it) } }
@@ -286,7 +287,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
     val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
     LaunchedEffect(dark,barController){

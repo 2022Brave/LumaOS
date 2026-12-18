@@ -13,4 +13,15 @@ class PerformancePolicyTest{
         assertEquals(60f,severe.refreshHz,0f);assertEquals(0,severe.level)
     }
     @Test fun noUnsupportedRefresh(){assertEquals(90f,PerformancePolicy.select(PerformanceMode.ECO,MotionMode.FLUID,high.copy(refreshRates=listOf(90f)),true).refreshHz,0f)}
+    @Test fun navigationCameraMotionIsBoundedAndHonorsReducedMotion(){
+        val driving=PerformancePolicy.select(PerformanceMode.ADAPTIVE,MotionMode.ADAPTIVE,high,false)
+        assertEquals(1,mapCameraMotionLevel(driving))
+        assertEquals(144f,refreshHint(35,high,driving)!!,0f)
+        val headUnit=high.copy(memoryMb=4096)
+        val light=PerformancePolicy.select(PerformanceMode.ADAPTIVE,MotionMode.ADAPTIVE,headUnit,false)
+        assertEquals(1,mapCameraMotionLevel(light));assertNull(refreshHint(30,headUnit,light))
+        assertEquals(0,mapCameraMotionLevel(PerformancePolicy.select(PerformanceMode.ADAPTIVE,MotionMode.ADAPTIVE,high.copy(systemAnimations=false),false)))
+        assertEquals(0,mapCameraMotionLevel(PerformancePolicy.select(PerformanceMode.ADAPTIVE,MotionMode.ADAPTIVE,high.copy(thermal=4),false)))
+        assertEquals(1,mapCameraMotionLevel(MotionBudget(3,144f)))
+    }
 }
