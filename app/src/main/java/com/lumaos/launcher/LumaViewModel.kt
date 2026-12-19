@@ -17,7 +17,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     val gps=Gps(app)
     private val repo=PlaceRepository(app)
     val places=repo.places.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
-    val guidance=GuidanceBus.guidance
+    val externalNavigation=GuidanceBus.session
     val connected=GuidanceBus.connected
     private val _search=MutableStateFlow(SearchState())
     val search=_search.asStateFlow()
@@ -87,7 +87,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     fun dismissPit(){pitJob?.cancel();_pit.value=PitState();pitAlongM=0.0}
     private fun pitProgress(state:NativeState):Progress?=state.progress?.takeIf{
         !state.busy&&!it.arrived&&!it.gpsLost&&!it.offRoute&&!it.matchAmbiguous&&it.remainingM!=null&&
-            _original.value==null&&!GuidanceBus.anyActive.value&&gps.fixes.value?.usable(SystemClock.elapsedRealtime())==true
+            _original.value==null&&!externalNavigation.value.active&&gps.fixes.value?.usable(SystemClock.elapsedRealtime())==true
     }
     private fun refreshPit(state:NativeState){
         val current=_pit.value
@@ -169,6 +169,11 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     }
 
     init{
+        // External guidance owns the active journey as soon as its notification is
+        // detected. Cancellation is independent of the one-second GPS tracking loop.
+        viewModelScope.launch {
+            externalNavigation.collect { if(it.active)pauseNativeForExternal() }
+        }
         viewModelScope.launch{
             while(isActive){
                 gps.refresh()
@@ -180,6 +185,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                         _message.value="Route choices expired. Search for a fresh route."
                     }
                 }
+                if(externalNavigation.value.active)pauseNativeForExternal()
                 val state=_native.value
                 val route=state.route
                 val current=tracker
@@ -197,20 +203,20 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     _native.value=updated
                     refreshPit(updated)
                     if(progress.arrived&&_original.value==null&&_resume.value!=null)discardRecovery()
-                    if(updated.busy||route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute||(!progress.arrived&&progress.turnDistanceM==null))voice.stop()
+                    if(updated.busy||route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||externalNavigation.value.active||progress.gpsLost||progress.offRoute||(!progress.arrived&&progress.turnDistanceM==null))voice.stop()
                     else if(voice.available())planner.prompt(progress)?.let(voice::speak)
                     if(progress.arrived&&!updated.busy&&(serviceActive||serviceRequested)){
                         // Stop the service at arrival, but allow the short foreground announcement.
                         disableBackground()
                     }
-                    if((foreground||serviceActive)&&!GuidanceBus.anyActive.value){
+                    if((foreground||serviceActive)&&!externalNavigation.value.active){
                         val action=rerouteGate.action(progress,liveFix,now,updated.busy,
                             preparingPreview||_preview.value!=null,routeJob?.isActive==true)
                         if(action!=RerouteAction.WAIT)
                             liveFix?.let{requestReroute(it,route.destination,preemptPreview=action==RerouteAction.PREEMPT_PREVIEW)}
                     }
                 }
-                if(_native.value.busy||_native.value.route==null||GuidanceBus.anyActive.value)voice.stop()
+                if(_native.value.busy||_native.value.route==null||externalNavigation.value.active)voice.stop()
                 if((foreground||serviceActive)&&state.progress?.arrived!=true&&gps.fixes.value?.usable(now)!=true&&now-lastGpsRecovery>=30000){lastGpsRecovery=now;gps.recover()}
                 delay(1000)
             }
@@ -218,7 +224,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     }
     fun startNative(d:Destination){prepare(d,false)}
     private fun prepare(d:Destination,pit:Boolean,optionsOverride:RouteOptions?=null){
-        if(GuidanceBus.anyActive.value){_message.value="Stop external navigation before starting a native route.";return}
+        if(externalNavigation.value.active){_message.value="Stop external navigation before starting a native route.";return}
         val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
         if(fix==null){_message.value="A reliable GPS fix is required to start navigation.";return}
         if(routeJob?.isActive==true)return
@@ -239,7 +245,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 val result=routing.routes(fix.point,d,opts)
                 if(token==generation){
                     if(previous.route==null)_native.value=_native.value.copy(busy=false)
-                    if(!GuidanceBus.anyActive.value)_preview.value=Preview(result,opts,fix.point,requestedAt,pit)
+                    if(!externalNavigation.value.active)_preview.value=Preview(result,opts,fix.point,requestedAt,pit)
                 }
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
@@ -252,7 +258,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     fun chooseRoute(index:Int){
         val preview=_preview.value?:return
         val selected=preview.routes.getOrNull(index)?:return
-        if(GuidanceBus.anyActive.value){_message.value="Stop external navigation first.";return}
+        if(externalNavigation.value.active){_message.value="Stop external navigation first.";return}
         if(!foreground){_message.value="Open LumaOS to start the selected route.";return}
         val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
         if(fix==null||routePreviewExpired(preview.origin,preview.created,fix,SystemClock.elapsedRealtime())){
@@ -299,7 +305,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 val latest=_native.value
                 val oldProgress=tracker?.update(fresh,now)?:latest.progress
                 val rejoined=oldProgress?.let{rerouteGate.confirmedRejoin(it,fresh,now)}==true
-                if(GuidanceBus.anyActive.value||fresh==null||rejoined){
+                if(externalNavigation.value.active||fresh==null||rejoined){
                     // Never replace current geometry with an obsolete answer after
                     // a confirmed rejoin, GPS loss, or an external session takeover.
                     _native.value=latest.copy(busy=false,progress=oldProgress,error=null)
@@ -323,7 +329,21 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
             }
         }
     }
-    fun stopNative(){generation++;preparingPreview=false;routeJob?.cancel();rerouteGate.reset();tracker=null;voice.stop();planner.reset();dismissPreview();dismissPit();_original.value=null;discardRecovery();_native.value=NativeState();disableBackground()}
+    private fun clearNativeSession(){
+        generation++;preparingPreview=false;routeJob?.cancel();routeJob=null
+        rerouteGate.reset();tracker=null;voice.stop();planner.reset()
+        dismissPreview();dismissPit();_original.value=null;_native.value=NativeState();disableBackground()
+    }
+    /** Preserve the stored original destination/options, not the old route or GPS.
+     * Resuming after another navigator ends requires a fresh route choice. */
+    fun pauseNativeForExternal(){
+        val state=_native.value
+        if(state.route==null&&!state.busy&&state.error==null&&!preparingPreview&&_preview.value==null)return
+        val resumable=recoveryRecord!=null
+        clearNativeSession()
+        if(resumable)_message.value="Native journey paused. Resume it after external navigation ends."
+    }
+    fun stopNative(){clearNativeSession();discardRecovery()}
 
     init { viewModelScope.launch { try{withContext(Dispatchers.IO){repo.migrateLegacy()}}catch(e:Exception){if(e is CancellationException)throw e;_message.value="Saved places migration failed; original records retained."} } }
     private var requestedSearch=""

@@ -10,17 +10,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 object GuidanceBus {
-    private val _guidance=MutableStateFlow<Guidance?>(null)
-    val guidance=_guidance.asStateFlow()
-    private val _anyActive=MutableStateFlow(false)
-    val anyActive=_anyActive.asStateFlow()
+    private val _session=MutableStateFlow(ExternalNavigationSession())
+    val session=_session.asStateFlow()
     private val _connected=MutableStateFlow(false)
     val connected=_connected.asStateFlow()
-    fun connection(connected:Boolean){_connected.value=connected;if(!connected){latest=emptyList();_anyActive.value=false;_guidance.value=null}}
+    fun connection(connected:Boolean){_connected.value=connected;if(!connected)snapshot(emptyList())}
     private var preferred:Provider?=null
     private var latest:List<NotificationSample> = emptyList()
-    fun prefer(provider:Provider?){preferred=provider;_guidance.value=GuidanceReducer.choose(latest,preferred)}
-    fun snapshot(samples:List<NotificationSample>){latest=samples;_anyActive.value=GuidanceReducer.choose(samples)!=null;_guidance.value=GuidanceReducer.choose(samples,preferred)}
+    fun prefer(provider:Provider?){preferred=provider;_session.value=GuidanceReducer.session(latest,preferred)}
+    fun snapshot(samples:List<NotificationSample>){latest=samples;_session.value=GuidanceReducer.session(samples,preferred)}
 
 }
 class GuidanceListener:NotificationListenerService(){

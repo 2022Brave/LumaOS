@@ -16,6 +16,8 @@ data class Fix(val point: Coordinates, val accuracyM: Float, val speedKmh: Float
 fun currentDisplayFix(fix:Fix?,tick:Long,clock:Long):Fix?=fix?.takeIf{it.usable(maxOf(tick,clock))}
 data class Guidance(val provider: Provider, val key: String, val title: String, val detail: String, val postedAt: Long)
 data class NotificationSample(val pkg: String, val key: String, val category: String?, val channel: String?, val ongoing: Boolean, val summary: Boolean, val title: String, val detail: String, val postedAt: Long)
+/** A single atomic view of external sessions, including active but unselected providers. */
+data class ExternalNavigationSession(val active:Boolean=false,val guidance:Guidance?=null)
 object GuidanceReducer {
     fun parse(s: NotificationSample): Guidance? {
         val p = Provider.fromPackage(s.pkg) ?: return null
@@ -32,11 +34,13 @@ object GuidanceReducer {
         return Guidance(p,s.key,title,detail,s.postedAt)
     }
     // Active notification snapshots, not guesses from GPS. Multiple providers are never merged.
-    fun choose(samples: List<NotificationSample>, preferred: Provider? = null): Guidance? {
+    fun session(samples: List<NotificationSample>, preferred: Provider? = null): ExternalNavigationSession {
         val candidates = samples.mapNotNull(::parse)
-        return candidates.filter { it.provider == preferred }.maxByOrNull { it.postedAt }
+        val selected = candidates.filter { it.provider == preferred }.maxByOrNull { it.postedAt }
             ?: if(preferred==null)candidates.maxByOrNull { it.postedAt } else null
+        return ExternalNavigationSession(candidates.isNotEmpty(),selected)
     }
+    fun choose(samples: List<NotificationSample>, preferred: Provider? = null): Guidance? = session(samples,preferred).guidance
 }
 
 /** Derive a presentation hint only from explicitly reported guidance text. */

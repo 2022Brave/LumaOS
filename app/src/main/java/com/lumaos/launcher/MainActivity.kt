@@ -169,7 +169,9 @@ class MainActivity:ComponentActivity(){
     val settingsSection=SettingsSection.entries.firstOrNull{it.name==settingsSectionName}
     androidx.activity.compose.BackHandler(page=="Settings"&&settingsSection!=null){settingsSectionName=""}
     val fix by vm.gps.fixes.collectAsStateWithLifecycle()
-    val guidance by vm.guidance.collectAsStateWithLifecycle()
+    val external by vm.externalNavigation.collectAsStateWithLifecycle()
+    val guidance=external.guidance
+    val externalActive=external.active
     val rawNative by vm.native.collectAsStateWithLifecycle()
     val recovery by vm.resumeDestination.collectAsStateWithLifecycle()
     val voiceEnabled by vm.voiceEnabled.collectAsStateWithLifecycle()
@@ -178,7 +180,6 @@ class MainActivity:ComponentActivity(){
     val pit by vm.pit.collectAsStateWithLifecycle()
     val original by vm.originalDestination.collectAsStateWithLifecycle()
     val preferred by vm.preferredProvider.collectAsStateWithLifecycle()
-    val externalActive by GuidanceBus.anyActive.collectAsStateWithLifecycle()
     val exportBackup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->uri?.let(vm::exportPlaces)}
     val importBackup=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->uri?.let(vm::importPlaces)}
     val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){}
@@ -194,7 +195,10 @@ class MainActivity:ComponentActivity(){
     // because the UI ticker has not run yet. The tick remains a dependency for expiry.
     val valid by remember{derivedStateOf{currentDisplayFix(fix,now,SystemClock.elapsedRealtime())}}
     // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
-    val native=if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
+    // Never display stale native geometry or ETA during external navigation,
+    // including the short interval before the ViewModel completes the handoff.
+    val native=if(externalActive)LumaViewModel.NativeState()
+        else if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
         rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false))
         else rawNative
     // Visual preferences do not depend on GPS, speed or navigation state.
@@ -326,7 +330,7 @@ class MainActivity:ComponentActivity(){
                                 onPin={point->saving=Destination("Map pin","",point)},onPit={showPit=true},
                                 original=original,onResume=vm::resumeAfterPit,recovery=if(externalActive)null else recovery,
                                 onRecover={vm.resumeRecoveredJourney();page="Map"},onDiscard=vm::discardRecovery,
-                                onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap
+                                externalActive=externalActive,onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap
                                 )
                             }
                             "Apps"->AppDrawer(launcherCatalog,true)
@@ -342,10 +346,9 @@ class MainActivity:ComponentActivity(){
                                         TextButton(onClick=vm::discardRecovery){Text("Discard")}
                                     }
                                 }
-                                if(native.route!=null||native.busy||native.error!=null||guidance!=null){
+                                if(native.route!=null||native.busy||native.error!=null||externalActive){
                                     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){
-                                        NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true)
-                                        if(native.route==null&&guidance!=null)Text("External instructions only · route line unavailable",style=MaterialTheme.typography.labelSmall,maxLines=1)
+                                        NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true,externalActive=externalActive)
                                     }
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()){
@@ -532,16 +535,17 @@ class MainActivity:ComponentActivity(){
                 TextButton(onClick={
                     val lat=d.point.lat;val lon=d.point.lon
                     val uri=when(p){Provider.GOOGLE->Uri.parse("google.navigation:q=$lat,$lon");Provider.WAZE->Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes");else->Uri.parse("geo:$lat,$lon?q=$lat,$lon")}
-                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.stopNative();vm.preferExternal(p);target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
+                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.pauseNativeForExternal();vm.preferExternal(p);target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
                 }){Text(p.label)}
             }
-            if(guidance!=null)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)
+            if(externalActive)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick={target=null}){Text("Close")}})}
         if(editCockpit)CockpitEditor(cockpit,::saveCockpit,{preset->
             saveCockpit(if(preset==CockpitPreset.PERSONAL&&cockpitStore.hasPersonal())cockpitStore.load("personal_")else presetConfig(preset,cockpit))
         },{cockpitStore.save(cockpit,"personal_")},{editCockpit=false;resizeCockpit=true;saveCockpit(cockpit.copy(layout=CockpitLayout.SPLIT));page="Cockpit"},{editCockpit=false;resizeCockpit=false},canResize=true)
-        preview?.let{RouteChoicesDialog(it,vm::dismissPreview,vm::chooseRoute)}
-        if(showPit)PitDialog(pit,vm::searchPit,{d->showPit=false;vm.previewPit(d)},{showPit=false;vm.dismissPit()})
+        LaunchedEffect(externalActive){if(externalActive)showPit=false}
+        if(!externalActive)preview?.let{RouteChoicesDialog(it,vm::dismissPreview,vm::chooseRoute)}
+        if(showPit&&!externalActive)PitDialog(pit,vm::searchPit,{d->showPit=false;vm.previewPit(d)},{showPit=false;vm.dismissPit()})
         saving?.let{d->PlaceDialog(d.name,"Personal",{saving=null}){n,c->vm.save(d,n,c);saving=null}}
         editing?.let{p->PlaceDialog(p.name,p.category,{editing=null}){n,c->vm.rename(p,n,c);editing=null}}
         deleting?.let{p->AlertDialog(onDismissRequest={deleting=null},title={Text("Remove ${p.name}?")},confirmButton={TextButton(onClick={vm.delete(p);deleting=null}){Text("Remove")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
