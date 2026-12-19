@@ -20,9 +20,10 @@ import java.util.Date
 import kotlin.math.roundToInt
 
 data class DashboardInfo(val clock:String="",val date:String="",val weather:String?=null,val overspeed:Boolean=false)
-@Composable fun rememberDashboardInfo(settings:DashboardSettings,fix:Fix?,nativeActive:Boolean,externalActive:Boolean):DashboardInfo{
+@Composable fun rememberDashboardInfoState(settings:DashboardSettings,fix:State<Fix?>,nativeActive:Boolean,externalActive:Boolean):State<DashboardInfo>{
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val latestFix by rememberUpdatedState(fix)
+    val latestSettings by rememberUpdatedState(settings)
     val suppressSound by rememberUpdatedState(nativeActive||externalActive)
     var wall by remember{mutableLongStateOf(System.currentTimeMillis())}
     var weather by remember{mutableStateOf<WeatherReading?>(null)}
@@ -30,12 +31,11 @@ data class DashboardInfo(val clock:String="",val date:String="",val weather:Stri
     var warning by remember{mutableStateOf(false)}
     val monitor=remember{OverspeedMonitor()}
     val client=remember{WeatherClient()}
-    val scope=rememberCoroutineScope()
     LaunchedEffect(lifecycle,settings){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             while(true){
                 wall=System.currentTimeMillis()
-                val result=monitor.update(latestFix,SystemClock.elapsedRealtime(),settings)
+                val result=monitor.update(latestFix.value,SystemClock.elapsedRealtime(),settings)
                 warning=result.active
                 if(result.beep&&!suppressSound){
                     // A brief notification-stream tone, never during native or external guidance.
@@ -53,7 +53,7 @@ data class DashboardInfo(val clock:String="",val date:String="",val weather:Stri
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             while(true){
                 val now=SystemClock.elapsedRealtime()
-                val point=latestFix?.takeIf{it.usable(now)}?.point
+                val point=latestFix.value?.takeIf{it.usable(now)}?.point
                 if(point!=null&&now-lastRequest>=900000L){
                     lastRequest=now
                     try{weather=client.current(point)}catch(e:CancellationException){throw e}catch(_:Exception){}
@@ -62,13 +62,18 @@ data class DashboardInfo(val clock:String="",val date:String="",val weather:Stri
             }
         }
     }
-    val reading=weather?.takeIf{wall-it.receivedAt in 0L..3600000L}
-    val text=if(!settings.weather)null else reading?.let{
-        val age=((wall-it.receivedAt)/60000).coerceAtLeast(0)
-        val moved=fix?.let{f->weatherGrid(f.point)!=it.point}?:true
-        "${it.temperature.roundToInt()}°C · ${weatherLabel(it.code)}"+if(moved||age>30)" · last location, ${age}m ago" else ""
-    }?:"Weather unavailable"
-    return DashboardInfo(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(wall)),DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(wall)),text,settings.warning&&warning)
+    // Formatting and weather labels are read only by the dashboard instead of
+    // invalidating Settings (or the app shell) on every telemetry/clock callback.
+    return remember{derivedStateOf(structuralEqualityPolicy()){
+        val current=latestSettings
+        val reading=weather?.takeIf{wall-it.receivedAt in 0L..3600000L}
+        val text=if(!current.weather)null else reading?.let{
+            val age=((wall-it.receivedAt)/60000).coerceAtLeast(0)
+            val moved=latestFix.value?.let{f->weatherGrid(f.point)!=it.point}?:true
+            "${it.temperature.roundToInt()}°C · ${weatherLabel(it.code)}"+if(moved||age>30)" · last location, ${age}m ago" else ""
+        }?:"Weather unavailable"
+        DashboardInfo(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(wall)),DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(wall)),text,current.warning&&warning)
+    }}
 }
 @Composable fun DashboardSettingsPanel(settings:DashboardSettings,enabled:Boolean,onChange:(DashboardSettings)->Unit){
     // Draft slider state remains stable while GPS and dashboard telemetry update.

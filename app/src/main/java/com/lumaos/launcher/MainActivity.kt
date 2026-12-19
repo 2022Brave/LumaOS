@@ -168,11 +168,9 @@ class MainActivity:ComponentActivity(){
     var settingsSectionName by rememberSaveable{mutableStateOf("")}
     val settingsSection=SettingsSection.entries.firstOrNull{it.name==settingsSectionName}
     androidx.activity.compose.BackHandler(page=="Settings"&&settingsSection!=null){settingsSectionName=""}
-    val fix by vm.gps.fixes.collectAsStateWithLifecycle()
-    val external by vm.externalNavigation.collectAsStateWithLifecycle()
-    val guidance=external.guidance
-    val externalActive=external.active
-    val rawNative by vm.native.collectAsStateWithLifecycle()
+    val fixes=vm.gps.fixes.collectAsStateWithLifecycle()
+    val external=vm.externalNavigation.collectAsStateWithLifecycle()
+    val rawNative=vm.native.collectAsStateWithLifecycle()
     val recovery by vm.resumeDestination.collectAsStateWithLifecycle()
     val voiceEnabled by vm.voiceEnabled.collectAsStateWithLifecycle()
     val options by vm.options.collectAsStateWithLifecycle()
@@ -188,25 +186,22 @@ class MainActivity:ComponentActivity(){
     val saved by vm.places.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
-    var now by remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
-    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now=SystemClock.elapsedRealtime();delay(1000)}}}
-    // A GPS callback can arrive between UI clock ticks. Compare with the actual monotonic
-    // clock as well as the observed tick; never reject a new measurement as "future" merely
-    // because the UI ticker has not run yet. The tick remains a dependency for expiry.
-    val valid by remember{derivedStateOf{currentDisplayFix(fix,now,SystemClock.elapsedRealtime())}}
-    // Presentation must not show a stale manoeuvre/ETA when the current fix has expired.
-    // Never display stale native geometry or ETA during external navigation,
-    // including the short interval before the ViewModel completes the handoff.
-    val native=if(externalActive)LumaViewModel.NativeState()
-        else if(valid==null&&rawNative.route!=null&&rawNative.progress?.arrived!=true)
-        rawNative.copy(progress=(rawNative.progress?:Progress()).copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false))
-        else rawNative
+    val now=remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
+    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now.longValue=SystemClock.elapsedRealtime();delay(1000)}}}
+    val presentation=rememberNavigationPresentation(fixes,now,rawNative,external)
+    val valid by presentation.valid
+    val native by presentation.native
+    val guidance by presentation.guidance
+    val externalActive by presentation.externalActive
+    val nativeHasRoute by presentation.hasRoute
+    val nativeBusy by presentation.busy
+    val nativeActive=nativeHasRoute||nativeBusy
     // Visual preferences do not depend on GPS, speed or navigation state.
     fun requestVisualSetup(section:SettingsSection){page="Settings";settingsSectionName=section.name}
     val canStyle=true
-    val dashboardInfo=rememberDashboardInfo(dashboard,fix,native.route!=null||native.busy,externalActive)
+    val dashboardInfo by rememberDashboardInfoState(dashboard,fixes,nativeActive,externalActive)
     // Do not oscillate the whole UI between animation tiers as a stationary GPS fix expires.
-    val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,native.route==null&&!externalActive)
+    val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,!nativeHasRoute&&!externalActive)
     // Never change layer topology simply because a GPS speed reading oscillates at rest.
     val uiMotion=when{
         page=="Music" -> motionBudget
@@ -247,11 +242,13 @@ class MainActivity:ComponentActivity(){
     val mapViewport=remember{MapViewportMemory()}
     // Single movable native map shared between the two visible map pages. Other pages
     // deliberately release the surface instead of running an invisible GPU renderer.
-    val mapFix by rememberUpdatedState(valid)
-    val mapRoute by rememberUpdatedState(native.route)
-    val mapProgress by rememberUpdatedState(native.progress)
+    val mapPresentation by rememberUpdatedState(presentation)
     val mapPin by rememberUpdatedState<(Coordinates)->Unit>({point->saving=Destination("Map pin","",point)})
-    val sharedMap=remember{movableContentOf<Modifier>{m->LiveMap(mapFix,mapRoute,m,progress=mapProgress,onPin=mapPin)}}
+    val sharedMap=remember{movableContentOf<Modifier>{m->
+        val live=mapPresentation
+        val route=live.native.value
+        LiveMap(live.valid.value,route.route,m,progress=route.progress,onPin=mapPin)
+    }}
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
@@ -292,8 +289,15 @@ class MainActivity:ComponentActivity(){
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
     CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
-    val hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),hour)
+    // The old per-second dashboard recomposition also happened to drive auto-night.
+    // Keep that feature independent of GPS, media and the clock shown on Cockpit.
+    var hour by remember(themeMode){mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))}
+    LaunchedEffect(lifecycle,themeMode){
+        if(themeMode==ThemeMode.AUTO_NIGHT)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            while(true){hour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);delay(30000)}
+        }
+    }
+    val dark=darkTheme(themeMode,androidx.compose.foundation.isSystemInDarkTheme(),if(themeMode==ThemeMode.AUTO_NIGHT)hour else 0)
     LaunchedEffect(dark,barController){
         barController.isAppearanceLightStatusBars=!dark
         barController.isAppearanceLightNavigationBars=!dark
@@ -443,7 +447,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                     SettingsSection.NAVIGATION->{
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
-                                        item{OfflinePanel(native.route==null&&!native.busy)}
+                                        item{OfflinePanel(!nativeActive)}
                                         item{RoutePreferenceControls(options,vm::setOptions)}
                                         item{ExternalProviderControls(preferred,vm::preferExternal)}
                                         item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
@@ -477,7 +481,7 @@ class MainActivity:ComponentActivity(){
                                             Column(Modifier.weight(1f)){Text("Automatically download updates",style=MaterialTheme.typography.titleMedium);Text("Check on launch and download using Wi-Fi or mobile data, including while the display is off.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(autoDownload,{autoDownload=it;prefs.edit().putBoolean("auto_update_download",it).apply()})
                                         }}
-                                        item{UpdatePanel(controller=ota,navigating=native.route!=null||native.busy||externalActive)}
+                                        item{UpdatePanel(controller=ota,navigating=nativeActive||externalActive)}
                                     }
                                     SettingsSection.ADVANCED->{
                                         item{BenchmarkPanel(activity,true)}
@@ -529,7 +533,7 @@ class MainActivity:ComponentActivity(){
         }
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
             Text("Choose navigation provider")
-            TextButton(onClick={vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!native.busy&&!externalActive){Text("LumaOS · native route")}
+            TextButton(onClick={vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text("LumaOS · native route")}
             if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
                 TextButton(onClick={
@@ -549,8 +553,8 @@ class MainActivity:ComponentActivity(){
         saving?.let{d->PlaceDialog(d.name,"Personal",{saving=null}){n,c->vm.save(d,n,c);saving=null}}
         editing?.let{p->PlaceDialog(p.name,p.category,{editing=null}){n,c->vm.rename(p,n,c);editing=null}}
         deleting?.let{p->AlertDialog(onDismissRequest={deleting=null},title={Text("Remove ${p.name}?")},confirmButton={TextButton(onClick={vm.delete(p);deleting=null}){Text("Remove")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
-        LaunchedEffect(native.route,native.busy,externalActive,motionBudget.level){if(native.route!=null||native.busy||externalActive||motionBudget.level==0){showStartup=false;StartupSession.shown=true}}
-        if(showStartup&&native.route==null&&!native.busy&&!externalActive&&motionBudget.level>0)androidx.compose.ui.window.Dialog(onDismissRequest={showStartup=false;StartupSession.shown=true},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){StartupReveal({showStartup=false;StartupSession.shown=true})}
+        LaunchedEffect(nativeActive,externalActive,motionBudget.level){if(nativeActive||externalActive||motionBudget.level==0){showStartup=false;StartupSession.shown=true}}
+        if(showStartup&&!nativeActive&&!externalActive&&motionBudget.level>0)androidx.compose.ui.window.Dialog(onDismissRequest={showStartup=false;StartupSession.shown=true},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){StartupReveal({showStartup=false;StartupSession.shown=true})}
     }
     }
 }
