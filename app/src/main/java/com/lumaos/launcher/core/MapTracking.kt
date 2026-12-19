@@ -36,7 +36,7 @@ fun offsetPoint(point:Coordinates,heading:Double,meters:Double):Coordinates{
     val resultLon=lon+atan2(sin(a)*sin(d)*cos(lat),cos(d)-sin(lat)*sin(resultLat))
     return Coordinates(Math.toDegrees(resultLat),((Math.toDegrees(resultLon)+540)%360)-180)
 }
-enum class ManoeuvreGlyph{LEFT,RIGHT,STRAIGHT,UTURN,ROUNDABOUT,ARRIVAL,UNKNOWN}
+enum class ManoeuvreGlyph{LEFT,RIGHT,SLIGHT_LEFT,SLIGHT_RIGHT,SHARP_LEFT,SHARP_RIGHT,STRAIGHT,UTURN,ROUNDABOUT,ARRIVAL,UNKNOWN}
 /** Conservative English-only presentation hint. Unrecognized instructions retain text only. */
 fun manoeuvreGlyph(instruction:String):ManoeuvreGlyph{
     // Provider notification titles sometimes prepend an explicit manoeuvre distance.

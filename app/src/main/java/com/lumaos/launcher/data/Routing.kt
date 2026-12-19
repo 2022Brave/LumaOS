@@ -60,7 +60,7 @@ class Routing(private val offline:OfflineAssets?=null) {
         }
         return results.distinctBy{it.points}
     }
-    private fun parseTrip(trip:JSONObject,to:Destination):DrivingRoute{
+    internal fun parseTrip(trip:JSONObject,to:Destination):DrivingRoute{
         require(trip.optInt("status",0)==0)
         val legs=trip.getJSONArray("legs");require(legs.length()==1)
         val leg=legs.getJSONObject(0)
@@ -72,7 +72,8 @@ class Routing(private val offline:OfflineAssets?=null) {
             // inferred highway class, reference or speed limit from instruction text.
             val names=m.optJSONArray("street_names")
             val name=names?.let{a->(0 until a.length()).firstNotNullOfOrNull{j->roadText(a.optString(j))}}
-            RouteStep(m.getInt("begin_shape_index"),m.optString("instruction").ifBlank{"Continue"},m.getDouble("time"),roadName=name)
+            val guidance=valhallaManoeuvre(m.optInt("type",-1).takeIf{it>=0},m.optString("instruction").takeUnless{m.isNull("instruction")}.orEmpty())
+            RouteStep(m.getInt("begin_shape_index"),guidance.instruction,m.getDouble("time"),roadName=name,manoeuvre=guidance.glyph)
         }
         val summary=trip.getJSONObject("summary")
         return DrivingRoute(to,points,steps,summary.getDouble("length")*1000,summary.getDouble("time"),"Valhalla")
@@ -86,7 +87,7 @@ class Routing(private val offline:OfflineAssets?=null) {
         for(i in 1 until minOf(3,routes.length()))runCatching{parseOsrm(routes.getJSONObject(i),to)}.getOrNull()?.let{result.add(it)}
         return result.distinctBy{it.points}
     }
-    private fun parseOsrm(r:JSONObject,to:Destination):DrivingRoute{
+    internal fun parseOsrm(r:JSONObject,to:Destination):DrivingRoute{
         val legs=r.getJSONArray("legs");require(legs.length()==1)
         val stepsJson=legs.getJSONObject(0).getJSONArray("steps")
         val points=mutableListOf<Coordinates>();val steps=mutableListOf<RouteStep>()
@@ -95,9 +96,11 @@ class Routing(private val offline:OfflineAssets?=null) {
             if(coords.length()==0)continue
             val segment=(0 until coords.length()).map{j->val c=coords.getJSONArray(j);Coordinates(c.getDouble(1),c.getDouble(0))}
             val start=if(points.lastOrNull()==segment.first())points.lastIndex else points.size
-            val maneuver=s.getJSONObject("maneuver");val type=maneuver.optString("type");val modifier=maneuver.optString("modifier")
-            val instruction=when(type){"depart"->"Start driving";"arrive"->"Arrive at destination";"roundabout","rotary"->"At roundabout, take exit ${maneuver.optInt("exit",1)}";"turn"->"Turn $modifier";"merge"->"Merge $modifier";"fork"->"Keep $modifier";"on ramp","off ramp"->"Take ramp $modifier";else->"Continue $modifier"}
-            steps.add(RouteStep(start,(instruction+" "+s.optString("name")).trim(),s.getDouble("duration"),roadName=roadText(s.optString("name")),roadRef=roadText(s.optString("ref"))))
+            val maneuver=s.getJSONObject("maneuver")
+            val name=roadText(s.optString("name").takeUnless{s.isNull("name")});val ref=roadText(s.optString("ref").takeUnless{s.isNull("ref")})
+            val guidance=osrmManoeuvre(maneuver.optString("type"),maneuver.optString("modifier"),
+                maneuver.optInt("exit",-1).takeIf{it>0},name?:ref)
+            steps.add(RouteStep(start,guidance.instruction,s.getDouble("duration"),roadName=name,roadRef=ref,manoeuvre=guidance.glyph))
             points.addAll(if(start<points.size)segment.drop(1) else segment)
             require(points.size<=300000)
         }

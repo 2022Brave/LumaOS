@@ -215,7 +215,7 @@ fun CockpitScreen(
     val hasNative=!externalActive&&(native.route!=null||native.busy)
     SignatureSurface(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-            val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)manoeuvreGlyph(p.nextInstruction) else if(!hasNative&&guidance!=null)externalManoeuvreGlyph(guidance) else ManoeuvreGlyph.UNKNOWN
+            val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)progressManoeuvre(p) else if(!hasNative&&guidance!=null)externalManoeuvreGlyph(guidance) else ManoeuvreGlyph.UNKNOWN
             if(hint!=ManoeuvreGlyph.UNKNOWN)ManoeuvreIcon(hint)
             Column(Modifier.weight(1f)){
                 if(!compact||externalActive)Text(if(hasNative)"LumaOS navigation" else if(externalActive)guidance?.provider?.let{it.label+" · instructions only"}?:"External navigation active" else "Navigation",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
