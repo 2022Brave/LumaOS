@@ -183,22 +183,34 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 val state=_native.value
                 val route=state.route
                 val current=tracker
-                if(route!=null&&current!=null&&!state.busy){
+                if(route!=null&&current!=null){
+                    // Keep measuring the original journey while a replacement is
+                    // fetched. A driver can rejoin that road before the answer arrives.
                     val progress=current.update(liveFix,now)
-                    _native.value=state.copy(progress=progress)
-                    refreshPit(_native.value)
-                    if(progress.arrived&&_original.value==null && _resume.value!=null)discardRecovery()
-                    if(route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute||(!progress.arrived&&progress.turnDistanceM==null))voice.stop()
+                    val rejoined=state.busy&&rerouteGate.confirmedRejoin(progress,liveFix,now)
+                    if(rejoined){
+                        generation++;routeJob?.cancel();routeJob=null
+                        rerouteGate.finished(now,success=true)
+                    }
+                    val updated=state.copy(progress=progress,busy=state.busy&&!rejoined,
+                        error=if(rejoined||(!state.busy&&confirmedRouteMatch(progress)))null else state.error)
+                    _native.value=updated
+                    refreshPit(updated)
+                    if(progress.arrived&&_original.value==null&&_resume.value!=null)discardRecovery()
+                    if(updated.busy||route.source.startsWith("Offline graph")||(!foreground&&!serviceActive)||!_voiceEnabled.value||GuidanceBus.anyActive.value||progress.gpsLost||progress.offRoute||(!progress.arrived&&progress.turnDistanceM==null))voice.stop()
                     else if(voice.available())planner.prompt(progress)?.let(voice::speak)
-                    if(progress.arrived&&(serviceActive||serviceRequested)){
+                    if(progress.arrived&&!updated.busy&&(serviceActive||serviceRequested)){
                         // Stop the service at arrival, but allow the short foreground announcement.
                         disableBackground()
                     }
-                    if((foreground||serviceActive)&&!preparingPreview&&routeJob?.isActive!=true&&_preview.value==null&&!GuidanceBus.anyActive.value&&rerouteGate.canRequest(progress,liveFix,now)){
-                        liveFix?.let{requestReroute(it,route.destination)}
+                    if((foreground||serviceActive)&&!GuidanceBus.anyActive.value){
+                        val action=rerouteGate.action(progress,liveFix,now,updated.busy,
+                            preparingPreview||_preview.value!=null,routeJob?.isActive==true)
+                        if(action!=RerouteAction.WAIT)
+                            liveFix?.let{requestReroute(it,route.destination,preemptPreview=action==RerouteAction.PREEMPT_PREVIEW)}
                     }
                 }
-                if(state.busy || state.route==null || GuidanceBus.anyActive.value)voice.stop()
+                if(_native.value.busy||_native.value.route==null||GuidanceBus.anyActive.value)voice.stop()
                 if((foreground||serviceActive)&&state.progress?.arrived!=true&&gps.fixes.value?.usable(now)!=true&&now-lastGpsRecovery>=30000){lastGpsRecovery=now;gps.recover()}
                 delay(1000)
             }
@@ -260,8 +272,16 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         _preview.value=null;dismissPit()
         enableBackground()
     }
-    private fun requestReroute(origin:Fix,d:Destination){
+    private fun requestReroute(origin:Fix,d:Destination,preemptPreview:Boolean){
         val token=++generation
+        if(preemptPreview){
+            // Invalidate speculative results before cancellation. They must not
+            // reopen a stale chooser or block the current journey's wrong-turn recovery.
+            routeJob?.cancel()
+            preparingPreview=false
+            _preview.value=null
+            _message.value="Route changed. Current journey takes priority; search again afterwards."
+        }
         val requestedAt=SystemClock.elapsedRealtime()
         lastRouteRequest=requestedAt
         rerouteGate.started()
@@ -275,21 +295,30 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 val route=routing.route(origin.point,d,activeOptions)
                 if(token!=generation)return@launch
                 val now=SystemClock.elapsedRealtime()
-                if(GuidanceBus.anyActive.value){
-                    // A newly active external navigation session takes priority.
-                    _native.value=previous.copy(busy=false)
+                val fresh=freshRerouteFix(origin,gps.fixes.value,now)
+                val latest=_native.value
+                val oldProgress=tracker?.update(fresh,now)?:latest.progress
+                val rejoined=oldProgress?.let{rerouteGate.confirmedRejoin(it,fresh,now)}==true
+                if(GuidanceBus.anyActive.value||fresh==null||rejoined){
+                    // Never replace current geometry with an obsolete answer after
+                    // a confirmed rejoin, GPS loss, or an external session takeover.
+                    _native.value=latest.copy(busy=false,progress=oldProgress,error=null)
                     rerouteGate.finished(now,success=true)
                     return@launch
                 }
-                val fresh=gps.fixes.value
                 val next=trackerForReroute(route,origin,requestedAt,fresh,now)
                 tracker=next
-                _native.value=NativeState(route=route,progress=next.update(fresh?.takeIf{it.receivedAtMs>=origin.receivedAtMs},now))
+                _native.value=NativeState(route=route,progress=next.update(fresh,now))
                 rerouteGate.finished(now,success=true)
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
-                    rerouteGate.finished(SystemClock.elapsedRealtime(),success=false)
-                    _native.value=previous.copy(busy=false,error="Reroute unavailable. Waiting to retry.")
+                    val latest=_native.value
+                    val now=SystemClock.elapsedRealtime()
+                    val fresh=freshRerouteFix(origin,gps.fixes.value,now)
+                    val progress=tracker?.update(fresh,now)?:latest.progress
+                    val rejoined=progress?.let{rerouteGate.confirmedRejoin(it,fresh,now)}==true
+                    rerouteGate.finished(now,success=rejoined)
+                    _native.value=latest.copy(busy=false,progress=progress,error=if(progress?.let(::confirmedRouteMatch)==true)null else "Reroute unavailable. Waiting to retry.")
                 }
             }
         }

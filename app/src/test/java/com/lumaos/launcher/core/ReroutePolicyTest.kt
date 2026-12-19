@@ -90,4 +90,72 @@ class ReroutePolicyTest {
         assertNotNull(p.remainingM)
         assertTrue(p.alongM in 120.0..150.0)
     }
+
+    @Test fun wrongTurnPreemptsSpeculativePreviewButNotAnInFlightReroute(){
+        val gate=RerouteGate();val f=fix(5000)
+        assertEquals(RerouteAction.REQUEST,gate.action(departed,f,5000,false,false,false))
+        assertEquals(RerouteAction.PREEMPT_PREVIEW,gate.action(departed,f,5000,false,true,true))
+        assertEquals(RerouteAction.PREEMPT_PREVIEW,gate.action(departed,f,5000,false,true,false))
+        assertEquals(RerouteAction.WAIT,gate.action(departed,f,5000,true,true,true))
+        assertEquals(RerouteAction.WAIT,gate.action(departed.copy(matchAmbiguous=true),f,5000,false,true,true))
+        assertEquals(RerouteAction.WAIT,gate.action(departed,f,16000,false,true,true))
+        gate.started()
+        assertEquals(RerouteAction.WAIT,gate.action(departed,f,5000,false,true,true))
+    }
+
+    @Test fun rejoinRequiresTwoDistinctPreciseConfirmedFixes(){
+        val gate=RerouteGate()
+        val matched=Progress(alongM=200.0,remainingM=1800.0,turnDistanceM=100.0,gpsLost=false)
+        assertFalse(gate.confirmedRejoin(matched,fix(1000),1000))
+        gate.started()
+        assertFalse(gate.confirmedRejoin(matched,fix(1000),1000))
+        assertFalse(gate.confirmedRejoin(matched,fix(1000),2000))
+        assertFalse(gate.confirmedRejoin(matched,fix(1500),1500))
+        assertTrue(gate.confirmedRejoin(matched,fix(2000),2000))
+        gate.finished(2000,true)
+        assertFalse(gate.confirmedRejoin(matched,fix(3000),3000))
+        gate.started()
+        assertFalse(gate.confirmedRejoin(matched,fix(4000),4000))
+        assertFalse(gate.confirmedRejoin(matched.copy(matchAmbiguous=true),fix(5000),5000))
+        assertFalse(gate.confirmedRejoin(matched,fix(6000),6000))
+        assertFalse(gate.confirmedRejoin(matched,fix(7000,30f),7000))
+        assertFalse(gate.confirmedRejoin(matched,fix(8000),19000))
+        assertFalse(gate.confirmedRejoin(matched,fix(20000),20000))
+        assertFalse(gate.confirmedRejoin(matched,fix(27000),27000))
+        assertTrue(gate.confirmedRejoin(matched,fix(28000),28000))
+    }
+
+    @Test fun measuredDepartureAndRejoinWhileNetworkIsPending(){
+        val tracker=RouteTracker(route())
+        tracker.update(fix(1000),1000)
+        fun wrong(t:Long,ahead:Double)=fix(t,metres=ahead).let{it.copy(point=offsetPoint(it.point,90.0,28.0))}
+        assertFalse(tracker.update(wrong(2000,10.0),2000).offRoute)
+        assertFalse(tracker.update(wrong(6000,20.0),6000).offRoute)
+        val departedFix=wrong(10000,30.0)
+        val departure=tracker.update(departedFix,10000)
+        assertTrue(departure.offRoute)
+        val gate=RerouteGate()
+        assertEquals(RerouteAction.PREEMPT_PREVIEW,gate.action(departure,departedFix,10000,false,true,true))
+        gate.started()
+        val first=fix(11000,metres=40.0)
+        val p=tracker.update(first,11000)
+        assertTrue(confirmedRouteMatch(p))
+        assertFalse(gate.confirmedRejoin(p,first,11000))
+        val second=fix(13000,metres=80.0)
+        assertTrue(gate.confirmedRejoin(tracker.update(second,13000),second,13000))
+        gate.reset();gate.started()
+        assertTrue(gate.confirmedRejoin(Progress(arrived=true,remainingM=0.0,gpsLost=false),second,13000))
+        assertTrue(gate.confirmedRejoin(Progress(arrived=true,remainingM=0.0,gpsLost=false),null,20000))
+        assertFalse(confirmedRouteMatch(Progress(gpsLost=false,offRoute=false)))
+    }
+
+    @Test fun staleOrRegressedLocationCannotInstallReroute(){
+        val origin=fix(10000)
+        assertNull(freshRerouteFix(origin,null,12000))
+        assertNull(freshRerouteFix(origin,fix(9999),12000))
+        assertNull(freshRerouteFix(origin,fix(10000),21000))
+        assertNull(freshRerouteFix(origin,fix(13000),12000))
+        assertEquals(origin,freshRerouteFix(origin,origin,12000))
+        assertEquals(fix(12000),freshRerouteFix(origin,fix(12000),12000))
+    }
 }
