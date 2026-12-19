@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.Build
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 
@@ -24,7 +25,8 @@ class NavigationService:Service(){
         val stop=PendingIntent.getService(this,1,Intent(this,NavigationService::class.java).setAction("stop"),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n=Notification.Builder(this,"luma-navigation").setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentTitle("LumaOS navigation active").setContentText("Tap to return to the cockpit").setContentIntent(open).setOngoing(true).addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_menu_close_clear_cancel),"Stop navigation",stop).build()).build()
         try{
-            startForeground(318,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            if(Build.VERSION.SDK_INT>=29)startForeground(318,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            else startForeground(318,n)
             vm.backgroundServiceReady()
         }catch(e:Exception){vm.backgroundServiceFailed();stopSelf()}
         return START_NOT_STICKY

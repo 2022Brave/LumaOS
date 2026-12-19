@@ -86,8 +86,11 @@ val LocalMotionBudget=compositionLocalOf{MotionBudget(1,60f)}
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){PerformanceMode.entries.forEach{m->FilterChip(mode==m,{onChange(m)},{Text(m.label)})}}
         Text("Render budget: ${budget.refreshHz.toInt()} Hz · system-managed display",style=MaterialTheme.typography.bodyMedium)
         Text("Current display: "+(device.currentRefreshHz?.let{"${it.toInt()} Hz"}?:"Unavailable"),style=MaterialTheme.typography.bodyMedium)
-        Text("RAM: ${device.memoryMb} MiB · thermal status: ${device.reportedThermal}"+if(device.powerSave)" · power saver" else "",style=MaterialTheme.typography.bodySmall)
-        if(device.thermal>device.reportedThermal)Text("Cooling recovery: conservative rendering remains active.",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+        Text("Android API ${android.os.Build.VERSION.SDK_INT} · RAM: ${device.memoryMb} MiB",style=MaterialTheme.typography.bodySmall)
+        Text("Thermal status: ${device.reportedThermal?.toString()?:"Not exposed"}"+if(device.powerSave)" · power saver" else "",style=MaterialTheme.typography.bodySmall)
+        if(device.memoryPressure)Text("Android reports low available memory; conservative rendering active.",style=MaterialTheme.typography.labelMedium)
+        if(device.reportedThermal==null)Text("Thermal monitoring unavailable; conservative rendering active.",style=MaterialTheme.typography.labelMedium)
+        else if(device.thermal>device.reportedThermal)Text("Cooling recovery: conservative rendering remains active.",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
         Text("Motion level ${budget.level}/3. Display refresh is not measured app FPS.",style=MaterialTheme.typography.bodySmall)
     }
 }

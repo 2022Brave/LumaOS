@@ -19,6 +19,14 @@ class ThermalRecoveryTest{
         assertEquals(3,r.update(2,33000))
         assertEquals(2,r.update(2,62000))
     }
+    @Test fun missingTelemetryDoesNotCancelKnownThermalConstraint(){
+        val r=ThermalRecovery()
+        assertEquals(0,r.unavailable())
+        r.update(4,0);r.update(0,1000)
+        assertEquals(4,r.unavailable())
+        assertEquals(4,r.update(0,60000))
+        assertEquals(0,r.update(0,90000))
+    }
     @Test fun backgroundGapDoesNotCount(){
         val r=ThermalRecovery()
         r.update(4,0);r.update(0,1000);r.interrupt()

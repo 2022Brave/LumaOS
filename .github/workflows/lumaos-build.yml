@@ -47,13 +47,13 @@ jobs:
           if-no-files-found: error
   android-runtime:
     needs: verify
-    if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate'))
+    if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        api: [28, 30, 35]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -170,6 +170,12 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           # Reuse the exact APK pair compiled by verify; no second Gradle/plugin resolution.
           [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "$TEST_API" ]]
+          # API 28's portrait base rotates to the reported head-unit 1280x800,
+          # 288 dpi landscape viewport in the existing orientation tests.
+          if [[ "$TEST_API" == 28 ]]; then
+            adb shell wm size 800x1280
+            adb shell wm density 288
+          fi
           shopt -s nullglob
           APP_APKS=("$RUNNER_TEMP"/luma-runtime/app/*.apk)
           TEST_APKS=("$RUNNER_TEMP"/luma-runtime/test/*.apk)
@@ -300,6 +306,9 @@ jobs:
           BADGING=$("$TOOLS/aapt" dump badging "$APK")
           HEADER=$(printf '%s\n' "$BADGING" | sed -n '1p')
           [[ "$HEADER" == *"name='com.lumaos.launcher'"* && "$HEADER" == *"versionCode='$CODE'"* && "$HEADER" == *"versionName='$VERSION'"* ]]
+          MIN_SDK=$(sed -n 's/^[[:space:]]*minSdk \([0-9]*\)[[:space:]]*$/\1/p' app/build.gradle)
+          [[ "$MIN_SDK" == 28 ]]
+          grep -Fx "sdkVersion:'$MIN_SDK'" <<< "$BADGING"
           printf 'VERSION=%s\nCODE=%s\nAPK=%s\n' "$VERSION" "$CODE" "$APK" >> "$GITHUB_ENV"
           (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")") > "$APK.sha256"
           echo "Verified LumaOS $VERSION (versionCode $CODE), signer $ACTUAL" >> "$GITHUB_STEP_SUMMARY"

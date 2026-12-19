@@ -1,14 +1,14 @@
 package com.lumaos.launcher.core
 
 enum class PerformanceMode(val label:String){ECO("Eco"),BALANCED("Balanced"),PERFORMANCE("Performance"),ULTRA("Ultra"),ADAPTIVE("Adaptive")}
-data class DeviceBudget(val memoryMb:Long,val lowRam:Boolean,val powerSave:Boolean,val thermal:Int,val refreshRates:List<Float>,val systemAnimations:Boolean=true,val reportedThermal:Int=thermal,val currentRefreshHz:Float?=null)
+data class DeviceBudget(val memoryMb:Long,val lowRam:Boolean,val powerSave:Boolean,val thermal:Int,val refreshRates:List<Float>,val systemAnimations:Boolean=true,val reportedThermal:Int?=thermal,val currentRefreshHz:Float?=null,val memoryPressure:Boolean=false)
 data class MotionBudget(val level:Int,val refreshHz:Float){
     val durationMs:Int get()=when(level){0->0;1->140;2->240;else->420}
     val continuous:Boolean get()=level>=3
 }
 /** Only request a seamless rate on capable multi-rate displays. */
 fun refreshHint(api:Int, device:DeviceBudget, budget:MotionBudget):Float? {
-    if(api<31 || device.lowRam || device.memoryMb<=4096L || !device.systemAnimations) return null
+    if(api<31 || device.lowRam || device.memoryMb<=4096L || device.memoryPressure || device.reportedThermal==null || !device.systemAnimations) return null
     val rates=device.refreshRates.filter { it.isFinite() && it>0f }
     if(rates.none { it<=60.1f } || rates.none { it>=89f }) return null
     if(device.powerSave || device.thermal>=2 || budget.level==0) return null
@@ -17,7 +17,7 @@ fun refreshHint(api:Int, device:DeviceBudget, budget:MotionBudget):Float? {
 
 object PerformancePolicy{
     fun select(mode:PerformanceMode,motion:MotionMode,device:DeviceBudget,stationary:Boolean):MotionBudget{
-        val constrained=device.lowRam||device.memoryMb in 1L..4096L||device.powerSave||device.thermal>=3
+        val constrained=device.lowRam||device.memoryMb in 1L..4096L||device.memoryPressure||device.reportedThermal==null||device.powerSave||device.thermal>=3
         val limit=when{
             device.thermal>=2->60f
             constrained||mode==PerformanceMode.ECO||mode==PerformanceMode.BALANCED->60f
@@ -58,6 +58,8 @@ class ThermalRecovery(private val recoveryMs:Long=30000L){
         }
         return requireNotNull(effective)
     }
+    /** Sensor unavailable: retain any previous thermal constraint and reset recovery. */
+    fun unavailable():Int{interrupt();return effective?:0}
     /** A gap in observation does not count as continuous cooling. */
     fun interrupt(){coolerSince=null;candidate=null}
 }

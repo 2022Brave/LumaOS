@@ -5,6 +5,19 @@ class PerformancePolicyTest{
     private val high=DeviceBudget(12000,false,false,0,listOf(60f,90f,120f,144f))
     @Test fun honorsDisplayModes(){assertEquals(144f,PerformancePolicy.select(PerformanceMode.ADAPTIVE,MotionMode.CINEMATIC,high,true).refreshHz,0f);assertEquals(120f,PerformancePolicy.select(PerformanceMode.PERFORMANCE,MotionMode.CINEMATIC,high,true).refreshHz,0f)}
     @Test fun constrained(){val b=PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,high.copy(memoryMb=4000),true);assertEquals(60f,b.refreshHz,0f);assertEquals(1,b.level)}
+    @Test fun legacyAndMemoryPressureKeepRenderingBounded(){
+        for(device in listOf(high.copy(reportedThermal=null),high.copy(memoryPressure=true))){
+            val budget=PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,device,true)
+            assertEquals(60f,budget.refreshHz,0f)
+            assertEquals(1,budget.level)
+            assertNull(refreshHint(35,device,budget))
+        }
+        val headUnit=high.copy(memoryMb=3814,refreshRates=listOf(60.000004f),reportedThermal=null)
+        val budget=PerformancePolicy.select(PerformanceMode.ADAPTIVE,MotionMode.ADAPTIVE,headUnit,true)
+        assertEquals(60f,budget.refreshHz,0.01f)
+        assertEquals(1,budget.level)
+        assertNull(refreshHint(28,headUnit,budget))
+    }
     @Test fun motionReduced(){assertEquals(0,PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,high.copy(systemAnimations=false),true).level);assertEquals(1,PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,high,false).level);assertEquals(2,PerformancePolicy.select(PerformanceMode.BALANCED,MotionMode.CINEMATIC,high,true).level)}
     @Test fun thermalDerating(){
         val warm=PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,high.copy(thermal=2),true)

@@ -10,10 +10,10 @@ android {
     compileSdk 36
     defaultConfig {
         applicationId 'com.lumaos.launcher'
-        minSdk 30
+        minSdk 28
         targetSdk 35
-        versionCode 26
-        versionName '2.2.9'
+        versionCode 27
+        versionName '2.3.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     signingConfigs {
@@ -61,7 +61,7 @@ dependencies {
     implementation 'androidx.activity:activity-ktx:1.10.1'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
-    // Keep the conservative OpenGL path for Android 11 head units; use the maintained native renderer.
+    // Keep the conservative OpenGL path for legacy Android head units; use the maintained native renderer.
     implementation 'org.maplibre.gl:android-sdk-opengl:13.5.5'
     implementation 'androidx.room:room-runtime:2.7.2'
     implementation 'androidx.room:room-ktx:2.7.2'
