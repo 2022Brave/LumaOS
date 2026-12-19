@@ -26,6 +26,17 @@ class NavigationTest{
         assertEquals(ManoeuvreGlyph.UNKNOWN,externalManoeuvreGlyph(g.copy(title="450 m Right Road",detail="")))
     }
     @Test fun explicitProviderDoesNotFallBack(){assertNull(GuidanceReducer.choose(listOf(sample()),Provider.WAZE))}
+    @Test fun unselectedProviderStillOwnsActiveExternalSession(){
+        val list=listOf(sample())
+        val hidden=GuidanceReducer.session(list,Provider.WAZE)
+        assertTrue(hidden.active)
+        assertNull(hidden.guidance)
+        val visible=GuidanceReducer.session(list,Provider.GOOGLE)
+        assertTrue(visible.active)
+        assertEquals(Provider.GOOGLE,visible.guidance?.provider)
+        assertEquals(ExternalNavigationSession(),GuidanceReducer.session(emptyList(),Provider.GOOGLE))
+        assertEquals(ExternalNavigationSession(),GuidanceReducer.session(listOf(sample(ongoing=false))))
+    }
     @Test fun emptySnapshotClears(){assertNull(GuidanceReducer.choose(emptyList()))}
     @Test fun providersNeverMerged(){val s=listOf(sample(),sample("com.waze",time=2));assertEquals(Provider.WAZE,GuidanceReducer.choose(s)?.provider);assertEquals(Provider.GOOGLE,GuidanceReducer.choose(s,Provider.GOOGLE)?.provider)}
     @Test fun staleOrInaccurateFix(){val f=Fix(Coordinates(30.0,78.0),10f,50f,1000);assertTrue(f.usable(2000));assertFalse(f.usable(12000));assertFalse(f.copy(accuracyM=100f).usable(2000));assertFalse(f.usable(900))}

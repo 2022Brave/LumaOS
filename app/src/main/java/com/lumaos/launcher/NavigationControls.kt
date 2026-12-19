@@ -30,7 +30,7 @@ import kotlin.math.roundToInt
             FilterChip(preferred==null,{onChange(null)},{Text("Auto")})
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->FilterChip(preferred==p,{onChange(p)},{Text(p.label)})}
         }
-        Text("Only active notification guidance is shown; full external route geometry is not available.",style=MaterialTheme.typography.bodySmall)
+        Text("Only active notification guidance is shown; full external route geometry is not available. Native navigation pauses when any external navigation is detected. Resume from a fresh route when it ends.",style=MaterialTheme.typography.bodySmall)
     }
 }
 @Composable fun RouteChoicesDialog(preview:LumaViewModel.Preview,onClose:()->Unit,onSelect:(Int)->Unit){

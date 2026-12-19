@@ -29,7 +29,7 @@ fun CockpitScreen(
     canEdit:Boolean,editEnabled:Boolean,onChange:(CockpitConfig)->Unit,onCustomize:()->Unit,onFinishEdit:()->Unit,onSearch:()->Unit,onMap:()->Unit,
     onMusic:()->Unit,onStop:()->Unit,onPermission:()->Unit,onLocation:()->Unit,onPin:(Coordinates)->Unit,
     onPit:()->Unit,original:Destination?,onResume:()->Unit,recovery:Destination?,onRecover:()->Unit,
-    onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,onVisualSetup:()->Unit=onCustomize,onControls:()->Unit=onVisualSetup,sharedMap:(@Composable (Modifier)->Unit)?=null
+    onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,onVisualSetup:()->Unit=onCustomize,onControls:()->Unit=onVisualSetup,sharedMap:(@Composable (Modifier)->Unit)?=null,externalActive:Boolean=guidance!=null
 ){
     val rich=LocalMotionBudget.current.continuous
     // Move the same composition between row/column parents instead of destroying the map.
@@ -55,7 +55,7 @@ fun CockpitScreen(
         var localFraction by remember(config.mapFraction){mutableFloatStateOf(config.mapFraction)}
         val widthPx=with(LocalDensity.current){maxWidth.toPx()}.coerceAtLeast(1f)
         val nav: @Composable () -> Unit = {
-            NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=true)
+            NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=true,externalActive=externalActive)
         }
         val speedTile: @Composable (Modifier) -> Unit = {m->SignatureSpeed(speed,dashboardInfo.overspeed,m)}
         val mediaTile: @Composable (Modifier) -> Unit = {m->retainedMedia(m.testTag("cockpit-music-panel"),true)}
@@ -210,16 +210,17 @@ fun CockpitScreen(
     }
 }
 
-@Composable fun NavigationIsland(native:LumaViewModel.NativeState,guidance:Guidance?,onSearch:()->Unit,onStop:()->Unit,onPit:()->Unit,original:Destination?,onResume:()->Unit,compact:Boolean=false){
-    val p=native.progress
-    val hasNative=native.route!=null||native.busy
+@Composable fun NavigationIsland(native:LumaViewModel.NativeState,guidance:Guidance?,onSearch:()->Unit,onStop:()->Unit,onPit:()->Unit,original:Destination?,onResume:()->Unit,compact:Boolean=false,externalActive:Boolean=guidance!=null){
+    val p=native.progress.takeUnless{externalActive}
+    val hasNative=!externalActive&&(native.route!=null||native.busy)
     SignatureSurface(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
             val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)manoeuvreGlyph(p.nextInstruction) else if(!hasNative&&guidance!=null)externalManoeuvreGlyph(guidance) else ManoeuvreGlyph.UNKNOWN
             if(hint!=ManoeuvreGlyph.UNKNOWN)ManoeuvreIcon(hint)
             Column(Modifier.weight(1f)){
-                if(!compact||(!hasNative&&guidance!=null))Text(if(hasNative)"LumaOS navigation" else guidance?.provider?.let{it.label+" · instructions only"}?:"Navigation",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(!compact||externalActive)Text(if(hasNative)"LumaOS navigation" else if(externalActive)guidance?.provider?.let{it.label+" · instructions only"}?:"External navigation active" else "Navigation",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                 val title=when{
+                    externalActive->guidance?.title?:"Selected source not reporting guidance"
                     native.busy->if(native.route!=null)"Recalculating route…" else "Calculating route…"
                     p?.arrived==true->"Arrived"
                     p?.gpsLost==true->"GPS unavailable — guidance paused"
@@ -240,7 +241,8 @@ fun CockpitScreen(
                     }
                 }
                 if(hasNative&&!native.busy) p?.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
-                native.error?.let{Text(it,style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis)}
+                if(externalActive)Text("External route line unavailable",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                else native.error?.let{Text(it,style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis)}
             }
             if(hasNative&&compact){
                 var actions by remember{mutableStateOf(false)}
