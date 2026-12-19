@@ -1,7 +1,7 @@
 package com.lumaos.launcher.core
 import kotlin.math.*
 
-data class RouteStep(val pointIndex:Int,val instruction:String,val seconds:Double,val mappedLimitKmh:Int?=null,val roadName:String?=null,val roadRef:String?=null)
+data class RouteStep(val pointIndex:Int,val instruction:String,val seconds:Double,val mappedLimitKmh:Int?=null,val roadName:String?=null,val roadRef:String?=null,val manoeuvre:ManoeuvreGlyph?=null)
 data class DrivingRoute(val destination:Destination,val points:List<Coordinates>,val steps:List<RouteStep>,val distanceM:Double,val durationS:Double,val source:String){
     init{
         require(points.size in 2..300000 && steps.isNotEmpty())
@@ -33,7 +33,7 @@ fun decodePolyline6(encoded:String):List<Coordinates>{
     return buildList{while(index<encoded.length){require(size<300000);lat+=next();lon+=next();add(Coordinates(lat/1e6,lon/1e6))}}
 }
 data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
-                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null,val mappedLimitKmh:Int?=null,val roadName:String?=null,val roadRef:String?=null,val matchAmbiguous:Boolean=false)
+                    val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null,val mappedLimitKmh:Int?=null,val roadName:String?=null,val roadRef:String?=null,val matchAmbiguous:Boolean=false,val nextManoeuvre:ManoeuvreGlyph?=null)
 private data class Match(val along:Double,val cross:Double,val ambiguous:Boolean=false)
 class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     // A route preview may have been calculated from an earlier position. Bound first acquisition;
@@ -196,7 +196,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         progress=Progress(along,if(done)"Arrived" else next?.instruction?:"Continue to destination",
             if(done)0.0 else next?.let{(route.cumulative[it.pointIndex]-along).coerceAtLeast(0.0)}?:remaining,
             if(done)0.0 else remaining/route.lengthM.coerceAtLeast(1.0)*route.distanceM,
-            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false,stepIndex=nextIndex,mappedLimitKmh=mappedLimit,roadName=road?.roadName,roadRef=road?.roadRef)
+            if(done)0.0 else remainingSeconds,arrived=done,gpsLost=false,stepIndex=nextIndex,mappedLimitKmh=mappedLimit,roadName=road?.roadName,roadRef=road?.roadRef,nextManoeuvre=if(done)ManoeuvreGlyph.ARRIVAL else next?.manoeuvre)
         return progress
     }
 }

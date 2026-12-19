@@ -573,7 +573,7 @@ private object StartupSession{var shown=false}
             progress?.offRoute==true->Text("Off route — waiting to recalculate")
             progress?.matchAmbiguous==true->Text("Confirming road position")
             progress?.turnDistanceM!=null->{
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){ManoeuvreIcon(manoeuvreGlyph(progress.nextInstruction));Column(Modifier.weight(1f)){Text(progress.nextInstruction,style=MaterialTheme.typography.headlineSmall);Text(formatDistance(progress.turnDistanceM)+" to next manoeuvre",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)}}
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){ManoeuvreIcon(progressManoeuvre(progress));Column(Modifier.weight(1f)){Text(progress.nextInstruction,style=MaterialTheme.typography.headlineSmall);Text(formatDistance(progress.turnDistanceM)+" to next manoeuvre",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)}}
                 progress.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall)}
                 val remaining=progress.remainingM;val seconds=progress.remainingS
                 if(remaining!=null&&seconds!=null){
