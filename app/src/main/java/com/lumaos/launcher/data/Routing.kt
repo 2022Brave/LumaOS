@@ -16,27 +16,33 @@ class Routing(private val offline:OfflineAssets?=null) {
             return@withContext listOf(offline?.route(from,to,options)?:error("No route within imported graph"))
         }
         try{valhalla(from,to,options,alternatives)}catch(e:CancellationException){throw e}catch(e:Exception){
+            currentCoroutineContext().ensureActive()
             if(e is HttpFailure && e.status in 400..499)throw e
             if(options.avoidTolls||options.avoidHighways)throw e // fallback profile cannot promise equivalent costing
             osrm(from,to,alternatives)
         }
     }
-    private fun request(url:String):JSONObject{
+    private suspend fun request(url:String):JSONObject{
+        val callContext=currentCoroutineContext()
+        callContext.ensureActive()
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=12000;c.readTimeout=20000
             c.setRequestProperty("User-Agent","LumaOS/2.0-development (github.com/2022Brave/LumaOS)")
             c.setRequestProperty("Accept","application/json")
-            val code=c.responseCode;if(code!=200)throw HttpFailure(code)
+            val code=c.responseCode
+            callContext.ensureActive()
+            if(code!=200)throw HttpFailure(code)
             val body=c.inputStream.bufferedReader().use{reader->
                 val buffer=CharArray(8192);val result=StringBuilder()
-                while(true){val n=reader.read(buffer);if(n<0)break;require(result.length+n<=12_000_000);result.append(buffer,0,n)}
+                while(true){callContext.ensureActive();val n=reader.read(buffer);if(n<0)break;require(result.length+n<=12_000_000);result.append(buffer,0,n)}
                 result.toString()
             }
+            callContext.ensureActive()
             return JSONObject(body)
         }finally{c.disconnect()}
     }
-    private fun valhalla(from:Coordinates,to:Destination,options:RouteOptions,alternatives:Boolean):List<DrivingRoute>{
+    private suspend fun valhalla(from:Coordinates,to:Destination,options:RouteOptions,alternatives:Boolean):List<DrivingRoute>{
         fun location(c:Coordinates)=JSONObject().put("lat",c.lat).put("lon",c.lon)
         val query=JSONObject().put("locations",JSONArray().put(location(from)).put(location(to.point)))
             .put("costing","auto").put("units","kilometers").put("shape_format","polyline6")
@@ -71,7 +77,7 @@ class Routing(private val offline:OfflineAssets?=null) {
         val summary=trip.getJSONObject("summary")
         return DrivingRoute(to,points,steps,summary.getDouble("length")*1000,summary.getDouble("time"),"Valhalla")
     }
-    private fun osrm(from:Coordinates,to:Destination,alternatives:Boolean):List<DrivingRoute>{
+    private suspend fun osrm(from:Coordinates,to:Destination,alternatives:Boolean):List<DrivingRoute>{
         val root=request("https://routing.openstreetmap.de/routed-car/route/v1/driving/${from.lon},${from.lat};${to.point.lon},${to.point.lat}?steps=true&overview=full&geometries=geojson&alternatives=${if(alternatives)2 else 0}")
         require(root.getString("code")=="Ok")
         val routes=root.getJSONArray("routes")

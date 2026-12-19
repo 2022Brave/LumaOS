@@ -89,7 +89,21 @@ jobs:
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           IMAGE="system-images;android-$TEST_API;google_apis;x86_64"
-          sdkmanager --install "$IMAGE"
+          # Hosted-runner SDK downloads can fail with truncated ZIP archives.
+          # Retry package installation only; AVD, boot and all instrumentation
+          # gates below are still mandatory and are never retried or masked here.
+          SDK_READY=0
+          for attempt in 1 2 3; do
+            if sdkmanager --install "$IMAGE" 2>&1 | tee -a "$RUNNER_TEMP/luma-sdk-install.log"; then
+              SDK_READY=1
+              break
+            fi
+            if (( attempt < 3 )); then
+              echo "::warning::SDK installation attempt $attempt failed; retrying"
+              sleep "$((attempt * 15))"
+            fi
+          done
+          [[ "$SDK_READY" == 1 ]] || { echo "::error::SDK installation failed after three attempts"; exit 1; }
           # Use the same explicit Android configuration root for avdmanager and emulator.
           # Avoid runner-specific HOME/ANDROID_SDK_HOME differences.
           unset ANDROID_SDK_HOME
@@ -193,6 +207,7 @@ jobs:
             ${{ runner.temp }}/luma-native-crash.txt
             ${{ runner.temp }}/luma-emulator-preflight.log
             ${{ runner.temp }}/luma-avd-create.log
+            ${{ runner.temp }}/luma-sdk-install.log
           if-no-files-found: warn
   signed-release:
     needs: [verify, android-runtime]
