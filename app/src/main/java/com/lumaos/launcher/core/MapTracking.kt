@@ -10,14 +10,38 @@ fun blendHeading(previous:Double,next:Double,amount:Double):Double{
     val delta=((next-previous+540)%360)-180
     return ((previous+delta*amount.coerceIn(0.0,1.0))%360+360)%360
 }
+/** Retain a measured course briefly across one missing callback, but never
+ * indefinitely while moving or through GPS/accuracy loss. Stationary vehicles
+ * keep their last known orientation without inventing a new heading. */
+class HeadingTracking(private val movingGraceMs:Long=4000L,private val blendAmount:Double=.70){
+    private var previous:Double?=null
+    private var measuredAt:Long?=null
+    fun reset(){previous=null;measuredAt=null}
+    fun update(fix:Fix?):Double?{
+        if(fix==null||!fix.accuracyM.isFinite()||fix.accuracyM !in 0f..25f){reset();return null}
+        val measured=vehicleMarkerHeading(fix)
+        if(measured!=null){
+            val next=previous?.let{blendHeading(it,measured,blendAmount)}?:measured
+            previous=next;measuredAt=fix.receivedAtMs
+            return next
+        }
+        val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
+        if(stationary)return previous
+        val last=measuredAt
+        if(previous!=null&&last!=null&&fix.receivedAtMs-last in 0L..movingGraceMs)return previous
+        reset();return null
+    }
+}
+
 class MapTracking{
     private var previous:CameraTarget?=null
-    fun reset(){previous=null}
+    private val headingTracking=HeadingTracking(blendAmount=.65)
+    fun reset(){previous=null;headingTracking.reset()}
     fun update(fix:Fix?,headingUp:Boolean,force:Boolean=false):CameraTarget?{
         if(fix==null){reset();return null}
         val old=previous
-        val heading=vehicleMarkerHeading(fix)
-        val bearing=if(!headingUp)0.0 else if(heading!=null){if(old==null)heading else blendHeading(old.bearing,heading,.65)}else old?.bearing?:0.0
+        val heading=headingTracking.update(fix)
+        val bearing=if(!headingUp)0.0 else heading?:0.0
         val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
         val point=if(old!=null&&stationary&&distance(old.point,fix.point)<=min(12.0,max(4.0,fix.accuracyM.toDouble()*.55)))old.point else fix.point
         val next=CameraTarget(point,bearing)

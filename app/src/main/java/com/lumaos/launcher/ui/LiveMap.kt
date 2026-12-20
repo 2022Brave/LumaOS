@@ -125,6 +125,7 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
     var viewportHeight by remember{mutableIntStateOf(0)}
     var viewportWidth by remember{mutableIntStateOf(0)}
     var displayBearing by remember{mutableStateOf<Double?>(null)}
+    val markerHeadingTracking=remember{HeadingTracking()}
     // Deduplicate native-source writes even when Location timestamps advance once per second.
     val sourceUpdates=remember{MapSourceUpdates()}
     var installedRoute by remember{mutableStateOf<InstalledRoute?>(null)}
@@ -326,8 +327,7 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
     LaunchedEffect(ready,styleGeneration,fix,liveMesh){
         if(!closed&&ready){
             val shown=markerTracking.update(fix)
-            val measured=vehicleMarkerHeading(fix)
-            displayBearing=measured?.let{next->displayBearing?.let{blendHeading(it,next,.70)}?:next}
+            displayBearing=markerHeadingTracking.update(fix)
             map?.let(::updateMeshPose)
             val position=if(liveMesh&&meshPose.value!=null)null else shown
             val json=markerJson(position,displayBearing)
