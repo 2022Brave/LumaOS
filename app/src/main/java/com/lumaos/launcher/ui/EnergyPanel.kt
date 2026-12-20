@@ -1,5 +1,4 @@
 package com.lumaos.launcher.ui
-import android.content.Context
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
@@ -13,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lumaos.launcher.core.*
+import com.lumaos.launcher.thermalStatus
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -27,7 +27,7 @@ import java.util.Locale
     var status by remember{mutableStateOf("Ready")}
     fun sample():EnergySample{
         fun property(id:Int)=runCatching{battery?.getIntProperty(id)?.takeUnless{it==Int.MIN_VALUE}}.getOrNull()
-        return EnergySample(SystemClock.elapsedRealtime(),property(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.takeIf{it>0},property(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),power?.currentThermalStatus?:0,property(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf{it in 0..100})
+        return EnergySample(SystemClock.elapsedRealtime(),property(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)?.takeIf{it>0},property(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),thermalStatus(power),property(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf{it in 0..100})
     }
     LaunchedEffect(running,life){
         if(running)life.repeatOnLifecycle(Lifecycle.State.RESUMED){
@@ -45,7 +45,7 @@ import java.util.Locale
             Button(onClick={result=null;running=true;status="Sampling"},enabled=canEdit&&!running){Text(if(running)"Sampling · $seconds s" else "Start sample")}
             Text(status)
             result?.let{r->
-                Text("${r.seconds} s · ${r.samples} samples · peak thermal status ${r.peakThermal}")
+                Text("${r.seconds} s · ${r.samples} samples · peak thermal status ${r.peakThermal?:"Not exposed"}")
                 Text("Battery charge change: "+(r.chargeDeltaMah?.let{String.format(Locale.getDefault(),"%+.2f mAh",it)}?:"Not exposed"))
                 Text("Mean battery current: "+(r.averageCurrentMa?.let{String.format(Locale.getDefault(),"%+.0f mA",it)}?:"Not exposed"))
             }

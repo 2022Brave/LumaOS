@@ -1,7 +1,6 @@
 package com.lumaos.launcher
 
 import android.Manifest
-import android.app.role.RoleManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -95,9 +94,10 @@ class MainActivity:ComponentActivity(){
     private fun chooseHome(){
         // Debug builds must not replace the production launcher by accident.
         if(BuildConfig.DEBUG)return
-        val role=getSystemService(RoleManager::class.java) ?: return
-        if(role.isRoleAvailable(RoleManager.ROLE_HOME)&&!role.isRoleHeld(RoleManager.ROLE_HOME))startActivity(role.createRequestRoleIntent(RoleManager.ROLE_HOME))
-        else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+        // Some head units replace the stock settings activity; absence must not crash.
+        runCatching{startActivity(homeSelectionIntent(this))}.recoverCatching{
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }.onFailure{android.widget.Toast.makeText(this,"Home settings unavailable on this device",android.widget.Toast.LENGTH_SHORT).show()}
     }
 }
 @OptIn(ExperimentalLayoutApi::class)

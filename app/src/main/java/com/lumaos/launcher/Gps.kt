@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import com.lumaos.launcher.core.*
@@ -70,6 +71,10 @@ class Gps(context:Context):LocationListener {
         // provider when a tunnel or weak signal briefly interrupts another one.
         register()
     }
+    // API 28 LocationListener still requires this callback. Provider status alone is not a fix.
+    @Suppress("DEPRECATION")
+    override fun onStatusChanged(provider:String?,status:Int,extras:Bundle?){}
+
     override fun onProviderEnabled(provider:String){
         if(running){register();refresh()}
     }
