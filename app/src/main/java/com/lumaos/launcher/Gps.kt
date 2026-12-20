@@ -34,11 +34,18 @@ class Gps(context:Context):LocationListener {
         val fine=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
         val coarse=app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
         if(!fine&&!coarse){stop();return}
-        registered.clear()
-        for(provider in providers.filter{it in manager?.allProviders.orEmpty()}){
-            if(provider==LocationManager.GPS_PROVIDER&&!fine)continue
-            if(manager!=null&&runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}.isSuccess)registered.add(provider)
+        val previous=registered.toSet()
+        val eligible=providers.filterTo(mutableSetOf()){provider->
+            provider in manager?.allProviders.orEmpty()&&(provider!=LocationManager.GPS_PROVIDER||fine)
         }
+        val successful=mutableSetOf<String>()
+        for(provider in eligible){
+            if(manager!=null&&runCatching{manager.requestLocationUpdates(provider,1000L,0f,this,Looper.getMainLooper())}.isSuccess)successful.add(provider)
+        }
+        // A recovery re-registration can fail transiently while the existing listener
+        // remains valid. Do not disable those callbacks or manufacture a GPS outage.
+        registered.clear()
+        registered.addAll(retainedProviderRegistrations(previous,eligible,successful))
         running=registered.isNotEmpty()
         if(running)seedFreshLocation() else {arbitration.clear();publish(SystemClock.elapsedRealtime())}
     }

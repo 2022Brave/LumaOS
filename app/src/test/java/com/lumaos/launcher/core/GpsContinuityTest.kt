@@ -27,6 +27,13 @@ class GpsContinuityTest{
         assertEquals(90f,result.bearing!!,1f)
         assertNull(history.accept(result.copy(receivedAtMs=8000L,speedKmh=0f,bearing=null)).bearing)
     }
+    @Test fun transientRecoveryFailureKeepsExistingEligibleListeners(){
+        val previous=setOf("gps","network")
+        assertEquals(previous,retainedProviderRegistrations(previous,previous,emptySet()))
+        assertEquals(setOf("gps"),retainedProviderRegistrations(previous,setOf("gps"),emptySet()))
+        assertEquals(setOf("gps","fused"),retainedProviderRegistrations(setOf("gps"),setOf("gps","fused"),setOf("fused")))
+        assertTrue(retainedProviderRegistrations(emptySet(),setOf("gps"),emptySet()).isEmpty())
+    }
     @Test fun longGapRecoveryRequiresTwoConsistentPreciseFixes(){
         val points=(0..50).map{offsetPoint(point,0.0,it*40.0)}
         val route=DrivingRoute(Destination("End","",points.last()),points,listOf(RouteStep(0,"Depart",120.0),RouteStep(50,"Arrive",0.0)),2000.0,120.0,"fixture")

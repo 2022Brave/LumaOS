@@ -37,3 +37,9 @@ class CourseHistory{
         return raw.copy(bearing=course)
     }
 }
+
+
+/** Preserve eligible listeners across a transient re-registration failure.
+ * Providers that are no longer available or permitted are removed. */
+fun retainedProviderRegistrations(previous:Set<String>,eligible:Set<String>,successful:Set<String>):Set<String> =
+    previous.intersect(eligible)+successful.intersect(eligible)
