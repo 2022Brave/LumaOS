@@ -18,6 +18,13 @@ import com.lumaos.launcher.core.mediaArtworkMaxEdge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+class MediaRefreshHealth(private val staleAfter:Int=3){
+    init{require(staleAfter>0)}
+    var consecutiveFailures=0
+        private set
+    fun failed():Boolean{consecutiveFailures++;return consecutiveFailures>=staleAfter}
+    fun recovered(){consecutiveFailures=0}
+}
 data class MediaSnapshot(
     val connected:Boolean=false,val packageName:String?=null,val appName:String="",val title:String="",val artist:String="",
     val artwork:Bitmap?=null,val playing:Boolean=false,val actions:Long=0,val clock:MediaClock?=null,val sessionButtons:Boolean=false,val sessionRevision:Long=0L
@@ -43,7 +50,8 @@ object MediaBridge{
     private var artworkEdge=512
     private var cachedLabelPackage:String?=null
     private var cachedLabel:String=""
-    private val sessionsListener=MediaSessionManager.OnActiveSessionsChangedListener{list->updateSessions(list.orEmpty())}
+    private val refreshHealth=MediaRefreshHealth()
+    private val sessionsListener=MediaSessionManager.OnActiveSessionsChangedListener{list->acceptSessions(list.orEmpty())}
     fun connect(c:Context,listener:ComponentName){
         disconnect()
         context=c.applicationContext
@@ -55,14 +63,24 @@ object MediaBridge{
         }.getOrDefault(512)
         val m=c.getSystemService(MediaSessionManager::class.java)?:return
         manager=m;component=listener
-        try{
-            m.addOnActiveSessionsChangedListener(sessionsListener,listener,main)
-            updateSessions(m.getActiveSessions(listener))
-        }catch(e:Exception){disconnect()}
+        try{m.addOnActiveSessionsChangedListener(sessionsListener,listener,main)}
+        catch(e:Exception){disconnect();return}
+        refresh()
     }
     fun refresh(){
         val m=manager?:return;val id=component?:return
-        try{updateSessions(m.getActiveSessions(id))}catch(e:Exception){disconnect()}
+        try{acceptSessions(m.getActiveSessions(id))}
+        catch(e:Exception){refreshFailed()}
+    }
+    private fun acceptSessions(list:List<MediaController>){
+        try{updateSessions(list);refreshHealth.recovered()}
+        catch(e:Exception){refreshFailed()}
+    }
+    private fun refreshFailed(){
+        // Binder/service hiccups must not unregister the active-session listener.
+        // After a bounded failure window, remove stale controls while remaining connected;
+        // the next successful listener callback or 15-second poll repopulates sessions.
+        if(refreshHealth.failed()){clearController();publish()}
     }
     private fun updateSessions(list:List<MediaController>){
         val controllers=list.filter{it.packageName!=context?.packageName}
@@ -133,7 +151,7 @@ object MediaBridge{
         runCatching{manager?.removeOnActiveSessionsChangedListener(sessionsListener)}
         watchers.values.forEach{(c,cb)->runCatching{c.unregisterCallback(cb)}}
         watchers.clear()
-        clearController();manager=null;component=null;context=null;_state.value=MediaSnapshot(sessionRevision=revision)
+        clearController();refreshHealth.recovered();manager=null;component=null;context=null;_state.value=MediaSnapshot(sessionRevision=revision)
     }
     private fun mediaKey(c:MediaController,key:Int):Boolean{
         val time=SystemClock.uptimeMillis()

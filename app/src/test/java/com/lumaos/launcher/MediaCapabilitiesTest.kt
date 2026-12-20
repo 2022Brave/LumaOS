@@ -3,6 +3,15 @@ import android.media.session.PlaybackState
 import org.junit.Assert.*
 import org.junit.Test
 class MediaCapabilitiesTest{
+    @Test fun transientRefreshFailureIsBoundedAndSuccessfulPollResetsIt(){
+        val health=MediaRefreshHealth(3)
+        assertFalse(health.failed())
+        assertFalse(health.failed())
+        assertTrue(health.failed())
+        health.recovered()
+        assertEquals(0,health.consecutiveFailures)
+        assertFalse(health.failed())
+    }
     @Test fun legacyFallbackNeverInventsSeekOrOverridesExplicitActions(){
         val legacy=MediaSnapshot(sessionButtons=true)
         assertTrue(legacy.supports(PlaybackState.ACTION_PLAY))
