@@ -20,6 +20,7 @@ fun localSearchResults(query:String,results:List<Destination>,bias:Coordinates?)
     return rankSearchResults(query,matched.distinctBy{it.point},bias)
 }
 
+/** Prefer actual query/area matches over nearby but irrelevant places. Never invent a result. */
 fun rankSearchResults(query:String,results:List<Destination>,bias:Coordinates?):List<Destination>{
     val terms=searchWords(query)
     if(terms.isEmpty())return results
