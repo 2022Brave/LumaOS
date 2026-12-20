@@ -11,5 +11,15 @@ class SearchRankingTest{
     }
     @Test fun validatesRegionFilter(){assertTrue(validSearchCountry("IN"));assertFalse(validSearchCountry("XX"));assertFalse(validSearchCountry("in"));assertFalse(validSearchCountry("IN&foo"))}
     @Test fun noFabricatedResults(){assertTrue(rankSearchResults("service centre",emptyList(),null).isEmpty())}
+    @Test fun savedFallbackRequiresEveryTermAndHandlesAccents(){
+        val saved=listOf(
+            Destination("Škoda Home","Noida, India",Coordinates(28.6,77.3)),
+            Destination("Home","Dehradun, India",Coordinates(30.3,78.0)),
+            Destination("Unrelated","Noida, India",Coordinates(28.7,77.4))
+        )
+        assertEquals(saved.first(),localSearchResults("Skoda Noida",saved,null).single())
+        assertEquals(saved[1],localSearchResults("home dehra",saved,null).single())
+        assertTrue(localSearchResults("airport delhi",saved,null).isEmpty())
+    }
     @Test fun mapAndCockpitUseOverlayReveal(){assertTrue(immersiveOverlayPage("Map"));assertTrue(immersiveOverlayPage("Cockpit"));assertFalse(immersiveOverlayPage("Settings"));assertFalse(revealAfterGesture(true,true));assertTrue(revealAfterGesture(true,false))}
 }

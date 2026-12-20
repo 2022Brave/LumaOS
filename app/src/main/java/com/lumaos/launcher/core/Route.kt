@@ -46,6 +46,8 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     private var recoveryCandidateTime:Long?=null
     private var offSince:Long?=null
     private var offCount=0
+    private var lastDepartureEvidenceAt:Long?=null
+    private fun resetDepartureEvidence(){offSince=null;offCount=0;lastDepartureEvidenceAt=null}
     private var arrivalSince:Long?=null
     private var arrivalCount=0
     private var done=false
@@ -101,7 +103,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     fun update(fix:Fix?,now:Long):Progress{
         if(done)return progress
         if(fix==null||!fix.usable(now)){
-            offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+            resetDepartureEvidence();arrivalSince=null;arrivalCount=0
             recoveryCandidate=null;recoveryCandidateTime=null
             progress=progress.copy(gpsLost=true,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false)
             return progress
@@ -109,7 +111,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val t=fix.receivedAtMs;val prev=lastTime
         if(prev!=null&&t<=prev)return progress
         val dt=if(prev==null)1.0 else ((t-prev)/1000.0).coerceIn(0.1,10.0)
-        if(prev!=null&&t-prev>10000){offSince=null;offCount=0;arrivalSince=null;arrivalCount=0}
+        if(prev!=null&&t-prev>10000){resetDepartureEvidence();arrivalSince=null;arrivalCount=0}
         lastTime=t
         val speed=fix.speedKmh?.takeIf{it.isFinite()&&it>=0f}?.div(3.6)?:0.0
         val sinceMatch=lastMatchedTime?.let{((t-it)/1000.0).coerceIn(dt,60.0)}?:dt
@@ -134,7 +136,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
                     match=candidate
                 }else{
                     recoveryCandidate=candidate;recoveryCandidateTime=t
-                    offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+                    resetDepartureEvidence();arrivalSince=null;arrivalCount=0
                     progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false)
                     return progress
                 }
@@ -145,7 +147,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             // A second nearby projection on a different part of this route is not
             // proof of departure. Hold the last confirmed progress; suppress voice,
             // road identity and ETA until a later measurement resolves the ambiguity.
-            offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+            resetDepartureEvidence();arrivalSince=null;arrivalCount=0
             progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=true)
             return progress
         }
@@ -154,19 +156,24 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val backwards=match!=null&&match.cross<=acceptable&&along-match.along>max(15.0,fix.accuracyM*2.0)&&
             fix.speedKmh?.let{it.isFinite()&&it>=5f}==true
         if(match!=null&&!backwards&&match.cross>acceptable&&match.cross<=departureTolerance(fix)){
-            offSince=null;offCount=0;arrivalSince=null;arrivalCount=0
+            // Preserve recent clear-departure evidence through one short borderline
+            // measurement. This is hysteresis only: the uncertain fix cannot add
+            // evidence or independently assert off-route.
+            val withinGrace=lastDepartureEvidenceAt?.let{t-it in 0L..4000L}==true
+            if(!withinGrace)resetDepartureEvidence()
+            arrivalSince=null;arrivalCount=0
             progress=progress.copy(gpsLost=false,offRoute=false,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=true)
             return progress
         }
         if(match==null||match.cross>acceptable||backwards){
             arrivalSince=null;arrivalCount=0
             // Low-quality fixes may pause guidance but cannot independently trigger rerouting.
-            if(fix.accuracyM>35f){offSince=null;offCount=0}
-            else {if(offSince==null){offSince=t;offCount=0};offCount++}
+            if(fix.accuracyM>35f)resetDepartureEvidence()
+            else {if(offSince==null){offSince=t;offCount=0};offCount++;lastDepartureEvidenceAt=t}
             progress=progress.copy(gpsLost=false,offRoute=offCount>=3&&offSince?.let{t-it>=8000}==true,turnDistanceM=null,remainingM=null,remainingS=null,mappedLimitKmh=null,roadName=null,roadRef=null,matchAmbiguous=false)
             return progress
         }
-        offSince=null;offCount=0
+        resetDepartureEvidence()
         val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
         val driftTolerance=(fix.accuracyM*2.0).coerceIn(8.0,22.0)
         val holdStationary=lastMatchedTime!=null&&stationary&&match.along-along in 0.0..driftTolerance

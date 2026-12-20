@@ -395,7 +395,10 @@ class MainActivity:ComponentActivity(){
                                             }
                                         }
                                     }
-                                    if(search.results.isNotEmpty()&&!searchKeyboard)item{Text("Search data © OpenStreetMap contributors · Photon",style=MaterialTheme.typography.labelSmall)}
+                                    if(search.results.isNotEmpty()&&!searchKeyboard)item{Text(
+                                        if(search.source==SearchSource.PHOTON)"Search data © OpenStreetMap contributors · Photon" else "Saved on this device",
+                                        style=MaterialTheme.typography.labelSmall
+                                    )}
                                 }
                             }
                             "Saved"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
