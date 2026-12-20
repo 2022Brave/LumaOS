@@ -40,8 +40,15 @@ class MapTracking{
     fun update(fix:Fix?,headingUp:Boolean,force:Boolean=false):CameraTarget?{
         if(fix==null){reset();return null}
         val old=previous
-        val heading=headingTracking.update(fix)
-        val bearing=if(!headingUp)0.0 else heading?:0.0
+        val reliablePosition=fix.accuracyM.isFinite()&&fix.accuracyM in 0f..25f
+        // A weak position cannot rotate the camera. Keep the prior view while
+        // the marker becomes neutral; valid moving fixes still expire stale course.
+        val heading=if(reliablePosition)headingTracking.update(fix) else null
+        val bearing=when{
+            !headingUp->0.0
+            !reliablePosition->old?.bearing?:0.0
+            else->heading?:0.0
+        }
         val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
         val point=if(old!=null&&stationary&&distance(old.point,fix.point)<=min(12.0,max(4.0,fix.accuracyM.toDouble()*.55)))old.point else fix.point
         val next=CameraTarget(point,bearing)
