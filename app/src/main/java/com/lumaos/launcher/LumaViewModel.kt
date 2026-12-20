@@ -10,7 +10,8 @@ import com.lumaos.launcher.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null,val resultQuery:String="",val resultCountry:String?=null){
+enum class SearchSource{NONE,PHOTON,SAVED}
+data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null,val resultQuery:String="",val resultCountry:String?=null,val source:SearchSource=SearchSource.NONE){
     fun matches(query:String,country:String?)=resultQuery==query.trim()&&resultCountry==country
 }
 class LumaViewModel(app:Application):AndroidViewModel(app){
@@ -366,11 +367,26 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
             val now=SystemClock.elapsedRealtime()
             lastQueryAt=now
             val bias=gps.fixes.value?.takeIf{it.usable(now)}?.point
+            val savedFallback={localSearchResults(normalized,places.value.map{it.destination()},bias)}
             try{
-                val results=photon.search(normalized,bias,country=country)
-                if(generation==searchGeneration)_search.value=SearchState(results=results,resultQuery=normalized,resultCountry=country)
+                val online=photon.search(normalized,bias,country=country)
+                if(generation==searchGeneration){
+                    val local=if(online.isEmpty())savedFallback() else emptyList()
+                    _search.value=SearchState(results=if(local.isNotEmpty())local else online,
+                        error=if(local.isNotEmpty())"No online result · showing saved places" else null,
+                        resultQuery=normalized,resultCountry=country,
+                        source=if(local.isNotEmpty())SearchSource.SAVED else SearchSource.PHOTON)
+                }
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){if(generation==searchGeneration)_search.value=_search.value.copy(busy=false,error="Search unavailable. Check connection and try again.")}
+            catch(e:Exception){
+                if(generation==searchGeneration){
+                    val local=savedFallback()
+                    _search.value=SearchState(results=local,
+                        error=if(local.isNotEmpty())"Online search unavailable · showing saved places" else "Search unavailable. Check connection and try again.",
+                        resultQuery=normalized,resultCountry=country,
+                        source=if(local.isNotEmpty())SearchSource.SAVED else SearchSource.NONE)
+                }
+            }
         }
     }
     fun save(d:Destination,name:String,category:String){change{if(repo.save(d,name,category))"Place saved" else "This exact location is already saved."}}

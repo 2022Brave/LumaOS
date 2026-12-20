@@ -29,6 +29,29 @@ class RouteConfidenceTest{
         assertTrue(reacquired.alongM>10.0)
     }
 
+    @Test fun oneBorderlineSampleDoesNotEraseSustainedDeparture(){
+        val t=RouteTracker(route)
+        t.update(fix(1000,0.0),1000)
+        assertFalse(t.update(fix(2000,10.0,28.0),2000).offRoute)
+        assertFalse(t.update(fix(6000,20.0,28.0),6000).offRoute)
+        val borderline=t.update(fix(8000,25.0,20.0),8000)
+        assertTrue(borderline.matchAmbiguous)
+        assertFalse(borderline.offRoute)
+        val departed=t.update(fix(10000,30.0,28.0),10000)
+        assertTrue(departed.offRoute)
+        assertFalse(departed.matchAmbiguous)
+    }
+
+    @Test fun prolongedUncertaintyResetsDepartureEvidence(){
+        val t=RouteTracker(route)
+        t.update(fix(1000,0.0),1000)
+        t.update(fix(2000,10.0,28.0),2000)
+        assertTrue(t.update(fix(7000,20.0,20.0),7000).matchAmbiguous)
+        assertFalse(t.update(fix(10000,30.0,28.0),10000).offRoute)
+        assertFalse(t.update(fix(14000,40.0,28.0),14000).offRoute)
+        assertTrue(t.update(fix(18000,50.0,28.0),18000).offRoute)
+    }
+
     @Test fun repeatedClearDepartureOnNearbyRoadRequestsReroute(){
         val t=RouteTracker(route)
         t.update(fix(1000,0.0),1000)
