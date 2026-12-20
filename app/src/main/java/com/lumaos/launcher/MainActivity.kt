@@ -517,6 +517,20 @@ class MainActivity:ComponentActivity(){
                         start=if(side&&cockpit.dock==DockSide.LEFT&&dockReserve>0.dp)startCutout else 0.dp,
                         end=if(side&&cockpit.dock==DockSide.RIGHT&&dockReserve>0.dp)endCutout else 0.dp
                     )))
+                    // Keep the next real instruction visible while the driver uses media,
+                    // apps or settings. This overlay never resizes those pages or the map.
+                    val showPersistentGuidance=(nativeActive||externalActive)&&page !in setOf("Cockpit","Map","Search")
+                    if(showPersistentGuidance){
+                        PersistentGuidanceCapsule(
+                            native=native,guidance=guidance,externalActive=externalActive,
+                            onOpenMap={immersive=false;revealEpoch++;page="Map"},
+                            modifier=Modifier.align(Alignment.TopCenter)
+                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                                .padding(horizontal=8.dp,vertical=6.dp)
+                                .fillMaxWidth(if(wide).72f else .96f)
+                                .widthIn(max=720.dp)
+                        )
+                    }
                     if(side){
                         val left=cockpit.dock==DockSide.LEFT
                         AnimatedVisibility(visible=!fullScreen&&!searchKeyboard,modifier=Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd),
