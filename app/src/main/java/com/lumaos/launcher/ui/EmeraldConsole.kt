@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun DestinationStrip(onSearch:()->Unit){
+internal fun DestinationStrip(onSearch:()->Unit,title:String="Where to?"){
     val c=MaterialTheme.colorScheme
     val shape=RoundedCornerShape(20.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min=64.dp).testTag("destination-strip")
@@ -36,7 +36,7 @@ internal fun DestinationStrip(onSearch:()->Unit){
             }
         }.clickable(role=Role.Button,onClickLabel="Search",onClick=onSearch),
         contentAlignment=Alignment.CenterStart){
-        val roomy=maxWidth>=272.dp
+        val roomy=maxWidth>=340.dp
         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             Canvas(Modifier.size(40.dp)){
@@ -45,7 +45,7 @@ internal fun DestinationStrip(onSearch:()->Unit){
                 drawCircle(c.onPrimary,w*.17f,Offset(w*.45f,w*.45f),style=Stroke(2.5.dp.toPx()))
                 drawLine(c.onPrimary,Offset(w*.58f,w*.58f),Offset(w*.72f,w*.72f),2.5.dp.toPx(),StrokeCap.Round)
             }
-            Text("Where to?",Modifier.weight(1f),style=if(roomy)MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            Text(title,Modifier.weight(1f),style=if(roomy)MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 fontWeight=FontWeight.SemiBold,color=c.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
             if(roomy)Text("Search",style=MaterialTheme.typography.labelLarge,color=c.primary)
         }

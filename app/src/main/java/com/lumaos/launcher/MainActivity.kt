@@ -357,7 +357,15 @@ class MainActivity:ComponentActivity(){
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()){
                                     sharedMap(Modifier.fillMaxSize())
-                                    if(!fullScreen&&(overlayMap||native.route==null))FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=4.dp)){Text("Find destination")}
+                                    if(!fullScreen&&native.route==null&&!native.busy&&!externalActive){
+                                        Box(Modifier.align(Alignment.TopCenter)
+                                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                                            .padding(horizontal=12.dp,vertical=8.dp).widthIn(max=440.dp)){
+                                            DestinationStrip(onSearch={page="Search"},title="Find destination")
+                                        }
+                                    }else if(!fullScreen&&(overlayMap||native.route==null)){
+                                        FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=4.dp)){Text("Find destination")}
+                                    }
                                 }
                                 // Keep the journey row measured throughout map control reveals.
                                 if(native.route!=null){
