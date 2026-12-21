@@ -36,6 +36,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var preparingPreview=false
     private var lastRouteRequest=-60000L
     private val rerouteGate=RerouteGate()
+    private val journeyRecoveryGate=JourneyRecoveryGate()
     private var generation=0L
     private val recovery=JourneyRecovery(app)
     private val preferences=app.getSharedPreferences("luma_navigation",0)
@@ -72,9 +73,14 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         foreground=value
         if(value)gps.start() else if(!serviceRequested&&!serviceActive){voice.stop();gps.stop()}
     }
-    fun backgroundServiceReady(){
-        if(!serviceRequested){NavigationService.stop(getApplication());return}
+    fun backgroundServiceReady(recreated:Boolean=false):Boolean{
+        // A sticky service recreated with the process has no in-memory request flag.
+        // Its persisted journey record is the authority; ordinary unsolicited starts
+        // are still rejected.
+        if(!serviceRequested&&(!recreated||recoveryRecord==null))return false
+        if(recreated)serviceRequested=true
         serviceActive=true;gps.start()
+        return true
     }
     fun backgroundServiceFailed(){serviceRequested=false;serviceActive=false;if(!foreground)gps.stop();_message.value="Background navigation unavailable; keep LumaOS open."}
     fun backgroundServiceEnded(){serviceActive=false;serviceRequested=false;if(!foreground){gps.stop();voice.stop()}}
@@ -168,6 +174,12 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         if(_native.value.route!=null||_native.value.busy)return
         prepare(record.destination,false,record.options?:_options.value)
     }
+    /** Called only when Android recreates an already-running sticky navigation service.
+     * The old geometry and GPS are never restored; a fresh route is rebuilt from a
+     * current measured fix with bounded network retries. */
+    fun resumeRecoveredJourneyInBackground(){
+        if(recoveryRecord!=null&&_native.value.route==null)journeyRecoveryGate.request()
+    }
 
     init{
         // External guidance owns the active journey as soon as its notification is
@@ -180,6 +192,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 gps.refresh()
                 val now=SystemClock.elapsedRealtime()
                 val liveFix=gps.fixes.value
+                maybeResumeRecoveredJourney(liveFix,now)
                 _preview.value?.let{choice->
                     if(routePreviewExpired(choice.origin,choice.created,liveFix,now)){
                         _preview.value=null
@@ -224,6 +237,42 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
     }
     fun startNative(d:Destination){prepare(d,false)}
+    private fun maybeResumeRecoveredJourney(fix:Fix?,now:Long){
+        val record=recoveryRecord
+        if(!journeyRecoveryGate.shouldAttempt(record!=null,_native.value.route!=null,serviceActive,
+                externalNavigation.value.active,fix,now))return
+        val measured=fix?:return
+        val saved=record?:return
+        val options=saved.options?:_options.value
+        val token=++generation
+        lastRouteRequest=now
+        journeyRecoveryGate.started()
+        _native.value=NativeState(busy=true,error="Restoring journey from current GPS…")
+        routeJob=viewModelScope.launch{
+            try{
+                val route=routing.route(measured.point,saved.destination,options)
+                if(token!=generation)return@launch
+                val currentNow=SystemClock.elapsedRealtime()
+                val current=gps.fixes.value?.takeIf{it.usable(currentNow)&&it.receivedAtMs>=measured.receivedAtMs}
+                if(current==null||externalNavigation.value.active||!serviceActive){
+                    _native.value=NativeState(error="Journey saved. Waiting for reliable GPS to resume.")
+                    journeyRecoveryGate.finished(currentNow,false)
+                    return@launch
+                }
+                activeOptions=options
+                planner.reset();voice.stop();rerouteGate.reset()
+                tracker=RouteTracker(route,initialForwardM=distance(measured.point,current.point)+current.accuracyM+30.0)
+                _native.value=NativeState(route=route,progress=tracker?.update(current,currentNow))
+                journeyRecoveryGate.finished(currentNow,true)
+            }catch(e:CancellationException){throw e}catch(e:Exception){
+                if(token==generation){
+                    val failedAt=SystemClock.elapsedRealtime()
+                    _native.value=NativeState(error="Journey saved. Route service unavailable; retrying later.")
+                    journeyRecoveryGate.finished(failedAt,false)
+                }
+            }
+        }
+    }
     private fun prepare(d:Destination,pit:Boolean,optionsOverride:RouteOptions?=null){
         if(externalNavigation.value.active){_message.value="Stop external navigation before starting a native route.";return}
         val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
@@ -332,7 +381,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     }
     private fun clearNativeSession(){
         generation++;preparingPreview=false;routeJob?.cancel();routeJob=null
-        rerouteGate.reset();tracker=null;voice.stop();planner.reset()
+        rerouteGate.reset();journeyRecoveryGate.cancel();tracker=null;voice.stop();planner.reset()
         dismissPreview();dismissPit();_original.value=null;_native.value=NativeState();disableBackground()
     }
     /** Preserve the stored original destination/options, not the old route or GPS.

@@ -27,9 +27,15 @@ class NavigationService:Service(){
         try{
             if(Build.VERSION.SDK_INT>=29)startForeground(318,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             else startForeground(318,n)
-            vm.backgroundServiceReady()
+            if(!vm.backgroundServiceReady(recreated=intent==null)){
+                stopSelf();return START_NOT_STICKY
+            }
+            if(intent==null)vm.resumeRecoveredJourneyInBackground()
         }catch(e:Exception){vm.backgroundServiceFailed();stopSelf()}
-        return START_NOT_STICKY
+        // Android may recreate this active foreground service after reclaiming the
+        // process. The ViewModel rebuilds from the persisted destination only after
+        // receiving a fresh measured fix; no stale route geometry is restored.
+        return START_STICKY
     }
     override fun onDestroy(){vm.backgroundServiceEnded();super.onDestroy()}
     companion object{
