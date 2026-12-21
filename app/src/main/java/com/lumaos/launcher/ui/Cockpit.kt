@@ -242,13 +242,16 @@ fun CockpitScreen(
                         Text(if(content.visible)content.title else "Choose a destination",
                             style=MaterialTheme.typography.titleMedium,maxLines=if(roomy||next!=null)1 else 2,overflow=TextOverflow.Ellipsis)
                         val detail=when{
-                            externalActive->listOfNotNull(guidance?.provider?.label,content.detail.takeIf{it.isNotBlank()},"Instructions only").joinToString(" · ")
+                            externalActive->listOfNotNull(guidance?.provider?.label,guidance?.detail?.takeIf{it.isNotBlank()}).joinToString(" · ")
                             native.error!=null->native.error
                             next!=null&&!roomy->"Then in "+distanceLabel(next.gapM)+" · "+next.instruction
                             else->listOfNotNull(matched?.roadRef,matched?.roadName).joinToString(" · ")
                         }
                         if(!detail.isNullOrBlank())Text(detail,style=MaterialTheme.typography.labelMedium,
                             color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        if(externalActive)Text("External route line unavailable",
+                            style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines=2,overflow=TextOverflow.Ellipsis)
                         matched?.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall,maxLines=1)}
                     }
                     if(roomy&&next!=null){
