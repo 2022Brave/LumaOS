@@ -28,7 +28,7 @@ enum class MapCanvasEdge{NONE,START,END,BOTH}
 fun cockpitMapCanvasEdge(layout:CockpitLayout,family:VisualFamily,geometry:CockpitGeometry,mapFirst:Boolean):MapCanvasEdge=when{
     layout==CockpitLayout.MAP->MapCanvasEdge.BOTH
     layout!=CockpitLayout.SPLIT||geometry==CockpitGeometry.PORTRAIT->MapCanvasEdge.NONE
-    family==VisualFamily.SIGNATURE&&geometry==CockpitGeometry.COMPACT_WIDE->if(mapFirst)MapCanvasEdge.START else MapCanvasEdge.END
+    family==VisualFamily.SIGNATURE->if(mapFirst)MapCanvasEdge.START else MapCanvasEdge.END
     family==VisualFamily.HORIZON&&geometry==CockpitGeometry.COMPACT_WIDE->MapCanvasEdge.START
     family==VisualFamily.ATLAS->MapCanvasEdge.START
     family==VisualFamily.APEX->MapCanvasEdge.END
