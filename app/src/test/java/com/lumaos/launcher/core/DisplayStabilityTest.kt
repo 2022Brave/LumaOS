@@ -21,7 +21,9 @@ class DisplayStabilityTest{
         assertEquals(MapCanvasEdge.START,cockpitMapCanvasEdge(CockpitLayout.SPLIT,VisualFamily.HORIZON,CockpitGeometry.COMPACT_WIDE,false))
     }
     @Test fun controlsKeepCutoutSafety(){
-        assertEquals(MapCanvasEdge.NONE,cockpitMapCanvasEdge(CockpitLayout.SPLIT,VisualFamily.SIGNATURE,CockpitGeometry.WIDE,true))
+        assertEquals(MapCanvasEdge.START,cockpitMapCanvasEdge(CockpitLayout.SPLIT,VisualFamily.SIGNATURE,CockpitGeometry.WIDE,true))
+        assertEquals(MapCanvasEdge.END,cockpitMapCanvasEdge(CockpitLayout.SPLIT,VisualFamily.SIGNATURE,CockpitGeometry.WIDE,false))
+        assertEquals(MapCanvasEdge.NONE,cockpitMapCanvasEdge(CockpitLayout.SPLIT,VisualFamily.SIGNATURE,CockpitGeometry.PORTRAIT,true))
         assertEquals(MapCanvasEdge.NONE,cockpitMapCanvasEdge(CockpitLayout.MUSIC,VisualFamily.SIGNATURE,CockpitGeometry.COMPACT_WIDE,true))
         assertEquals(MapCanvasEdge.BOTH,cockpitMapCanvasEdge(CockpitLayout.MAP,VisualFamily.SIGNATURE,CockpitGeometry.COMPACT_WIDE,true))
     }

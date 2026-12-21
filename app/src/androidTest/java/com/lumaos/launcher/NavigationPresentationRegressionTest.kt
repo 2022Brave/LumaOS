@@ -18,6 +18,21 @@ import org.junit.runner.RunWith
 class NavigationPresentationRegressionTest{
     @get:Rule val compose=createComposeRule()
 
+    @Test fun idleStripOpensSearchAndYieldsToRouting(){
+        val calls=AtomicInteger()
+        val state=mutableStateOf(LumaViewModel.NativeState())
+        compose.setContent {
+            com.lumaos.launcher.ui.NavigationIsland(state.value,null,{calls.incrementAndGet()},{},{},null,{},compact=true)
+        }
+        compose.onNodeWithTag("destination-strip").assertIsDisplayed().assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(1,calls.get())
+            state.value=state.value.copy(busy=true)
+        }
+        compose.onNodeWithTag("destination-strip").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Navigation actions").assertExists()
+    }
+
     @Test fun telemetryUpdatesLiveConsumerWithoutRecomposingShell(){
         val origin=Coordinates(28.5,77.3)
         val end=Coordinates(28.51,77.3)

@@ -15,6 +15,28 @@ class RouteTrackerTest{
         val c=tracker.update(fix(1,3000),14000)
         assertTrue(c.gpsLost);assertNull(c.remainingM)
     }
+    @Test fun staleAndDepartingFixesDropTurnUntilReacquired(){
+        val tracker=RouteTracker(route.copy(steps=route.steps.map{
+            if(it.pointIndex==5)it.copy(manoeuvre=ManoeuvreGlyph.RIGHT) else it
+        }))
+        val start=tracker.update(fix(1,1000),1000)
+        assertEquals(ManoeuvreGlyph.RIGHT,start.nextManoeuvre)
+        val stale=tracker.update(null,13000)
+        assertTrue(stale.gpsLost)
+        assertEquals(start.alongM,stale.alongM,0.0)
+        val recovered=tracker.update(fix(2,14000),14000)
+        assertEquals("Turn right",recovered.nextInstruction)
+        assertEquals(ManoeuvreGlyph.RIGHT,recovered.nextManoeuvre)
+        val departure=tracker.update(fix(2,15000,78.003),15000)
+        assertFalse(departure.offRoute)
+        for(p in listOf(stale,departure)){
+            assertEquals("",p.nextInstruction)
+            assertNull(p.nextManoeuvre)
+            assertNull(p.stepIndex)
+            assertNull(p.turnDistanceM)
+            assertNull(p.remainingS)
+        }
+    }
     @Test fun offRouteNeedsNewFixes(){
         val t=RouteTracker(route);t.update(fix(0,1000),1000)
         val bad=fix(0,2000,78.003)
