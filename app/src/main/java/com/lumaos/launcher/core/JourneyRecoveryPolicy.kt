@@ -10,6 +10,7 @@ class JourneyRecoveryGate(
     private val maxDelayMs:Long=240_000L
 ){
     private var requested=false
+    val pending:Boolean get()=requested
     private var inFlight=false
     private var failures=0
     private var nextEligibleMs=0L

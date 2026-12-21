@@ -47,14 +47,14 @@ internal fun guidanceCapsuleContent(
     val hasRoute=native.route!=null||native.busy
     if(!hasRoute)return GuidanceCapsuleContent(false)
     val p=native.progress
-    val reliable=p?.takeIf{!native.busy&&!it.gpsLost&&!it.offRoute&&!it.matchAmbiguous&&!it.arrived}
+    val reliable=p?.takeIf{!native.busy&&confirmedRouteMatch(it)&&!it.arrived}
     val title=when{
         native.busy->if(native.route!=null)"Recalculating route…" else "Calculating route…"
         p?.arrived==true->"Arrived"
         p?.gpsLost==true->"GPS unavailable — guidance paused"
         p?.offRoute==true->"Off route — recalculating when possible"
         p?.matchAmbiguous==true->"Confirming road position"
-        p?.turnDistanceM!=null->p.nextInstruction
+        reliable?.turnDistanceM!=null->reliable.nextInstruction
         else->"Waiting for route match"
     }
     return GuidanceCapsuleContent(

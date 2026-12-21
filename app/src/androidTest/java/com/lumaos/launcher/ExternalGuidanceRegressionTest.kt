@@ -37,12 +37,16 @@ class ExternalGuidanceRegressionTest {
                     GuidanceBus.snapshot(listOf(sample))
                 }
                 compose.onNodeWithText("Turn right in 450 m").assertIsDisplayed()
+                compose.onNodeWithText("External route line unavailable").assertIsDisplayed()
+                compose.onNodeWithText("On Main Road",substring=true).assertIsDisplayed()
                 compose.onNodeWithContentDescription("Map").performClick()
                 compose.onNodeWithText("Turn right in 450 m").assertIsDisplayed()
                 compose.onNodeWithText("External route line unavailable").assertIsDisplayed()
                 compose.runOnIdle{vm.preferExternal(Provider.WAZE)}
                 compose.onNodeWithText("Selected source not reporting guidance").assertIsDisplayed()
                 compose.onNodeWithText("Turn right in 450 m").assertDoesNotExist()
+                compose.onNodeWithText("On Main Road",substring=true).assertDoesNotExist()
+                compose.onNodeWithText("External route line unavailable").assertIsDisplayed()
                 compose.onNodeWithContentDescription("Cockpit").performClick()
                 compose.onNodeWithText("Selected source not reporting guidance").assertIsDisplayed()
                 compose.runOnIdle{GuidanceBus.snapshot(emptyList())}

@@ -164,7 +164,11 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     }}
 
     fun setVoiceEnabled(value:Boolean){_voiceEnabled.value=value;preferences.edit().putBoolean("voice",value).apply();if(!value)voice.stop()}
-    fun discardRecovery(){recoveryRecord=null;_resume.value=null;if(!recovery.clear())_message.value="Could not clear recovery record."}
+    fun discardRecovery(){
+        if(journeyRecoveryGate.pending)clearNativeSession()
+        recoveryRecord=null;_resume.value=null
+        if(!recovery.clear())_message.value="Could not clear recovery record."
+    }
     private fun rememberJourney(d:Destination,options:RouteOptions){
         recoveryRecord=RecoveryRecord(d,options);_resume.value=d
         if(!recovery.save(d,options))_message.value="Journey recovery could not be saved."
@@ -239,6 +243,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     fun startNative(d:Destination){prepare(d,false)}
     private fun maybeResumeRecoveredJourney(fix:Fix?,now:Long){
         val record=recoveryRecord
+        if(preparingPreview||_preview.value!=null||routeJob?.isActive==true)return
         if(!journeyRecoveryGate.shouldAttempt(record!=null,_native.value.route!=null,serviceActive,
                 externalNavigation.value.active,fix,now))return
         val measured=fix?:return
@@ -261,7 +266,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 }
                 activeOptions=options
                 planner.reset();voice.stop();rerouteGate.reset()
-                tracker=RouteTracker(route,initialForwardM=distance(measured.point,current.point)+current.accuracyM+30.0)
+                tracker=trackerForReroute(route,measured,now,current,currentNow)
                 _native.value=NativeState(route=route,progress=tracker?.update(current,currentNow))
                 journeyRecoveryGate.finished(currentNow,true)
             }catch(e:CancellationException){throw e}catch(e:Exception){
@@ -277,6 +282,11 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         if(externalNavigation.value.active){_message.value="Stop external navigation before starting a native route.";return}
         val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
         if(fix==null){_message.value="A reliable GPS fix is required to start navigation.";return}
+        // A manual destination takes ownership even during a recovery retry.
+        if(journeyRecoveryGate.pending){
+            clearNativeSession()
+            lastRouteRequest=-60000L
+        }
         if(routeJob?.isActive==true)return
         if(SystemClock.elapsedRealtime()-lastRouteRequest<3000){_message.value="Please retry in a moment.";return}
         val token=++generation
@@ -388,7 +398,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
      * Resuming after another navigator ends requires a fresh route choice. */
     fun pauseNativeForExternal(){
         val state=_native.value
-        if(state.route==null&&!state.busy&&state.error==null&&!preparingPreview&&_preview.value==null)return
+        if(!journeyRecoveryGate.pending&&state.route==null&&!state.busy&&state.error==null&&!preparingPreview&&_preview.value==null)return
         val resumable=recoveryRecord!=null
         clearNativeSession()
         if(resumable)_message.value="Native journey paused. Resume it after external navigation ends."

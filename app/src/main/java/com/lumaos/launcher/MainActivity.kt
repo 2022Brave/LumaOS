@@ -509,7 +509,9 @@ class MainActivity:ComponentActivity(){
                     val direction=androidx.compose.ui.platform.LocalLayoutDirection.current
                     val startCutout=cutout.calculateStartPadding(direction)
                     val endCutout=cutout.calculateEndPadding(direction)
+                    val showPersistentGuidance=(nativeActive||externalActive)&&page !in setOf("Cockpit","Map","Search")
                     content(Modifier.fillMaxSize().padding(
+                        top=if(showPersistentGuidance)92.dp else 0.dp,
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve+if(dockReserve>0.dp)startCutout else 0.dp else 0.dp,
                         end=if(side&&cockpit.dock==DockSide.RIGHT)dockReserve+if(dockReserve>0.dp)endCutout else 0.dp else 0.dp,
                         bottom=if(side)0.dp else dockReserve
@@ -517,9 +519,7 @@ class MainActivity:ComponentActivity(){
                         start=if(side&&cockpit.dock==DockSide.LEFT&&dockReserve>0.dp)startCutout else 0.dp,
                         end=if(side&&cockpit.dock==DockSide.RIGHT&&dockReserve>0.dp)endCutout else 0.dp
                     )))
-                    // Keep the next real instruction visible while the driver uses media,
-                    // apps or settings. This overlay never resizes those pages or the map.
-                    val showPersistentGuidance=(nativeActive||externalActive)&&page !in setOf("Cockpit","Map","Search")
+                    // Reserve a stable band so the capsule never intercepts page controls.
                     if(showPersistentGuidance){
                         PersistentGuidanceCapsule(
                             native=native,guidance=guidance,externalActive=externalActive,
@@ -527,8 +527,8 @@ class MainActivity:ComponentActivity(){
                             modifier=Modifier.align(Alignment.TopCenter)
                                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                 .padding(horizontal=8.dp,vertical=6.dp)
-                                .fillMaxWidth(if(wide).72f else .96f)
                                 .widthIn(max=720.dp)
+                                .fillMaxWidth(if(wide).85f else .96f)
                         )
                     }
                     if(side){
