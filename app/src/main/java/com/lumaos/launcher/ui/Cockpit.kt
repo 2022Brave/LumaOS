@@ -178,7 +178,7 @@ fun CockpitScreen(
 }
 @Composable internal fun CompactJourney(native:LumaViewModel.NativeState,modifier:Modifier=Modifier){
     val p=native.progress
-    val valid=!native.busy&&p!=null&&!p.gpsLost&&!p.offRoute
+    val valid=!native.busy&&p!=null&&confirmedRouteMatch(p)
     val seconds=if(valid)p?.remainingS else null
     val dist=if(valid)p?.remainingM else null
     val arrival=seconds?.let{java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(System.currentTimeMillis()+(it*1000).toLong()))}
@@ -206,6 +206,14 @@ fun CockpitScreen(
                     }
                 }
             }
+            val length=native.route?.lengthM
+            if(valid&&length!=null&&p!=null){
+                val accent=MaterialTheme.colorScheme.primary
+                Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)){
+                    drawRect(accent.copy(alpha=.16f))
+                    drawRect(accent,size=size.copy(width=size.width*(p.alongM/length).coerceIn(0.0,1.0).toFloat()))
+                }
+            }
         }
     }
 }
@@ -215,34 +223,43 @@ fun CockpitScreen(
     val hasNative=!externalActive&&(native.route!=null||native.busy)
     SignatureSurface(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-            val hint=if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&p.turnDistanceM!=null)progressManoeuvre(p) else if(!hasNative&&guidance!=null)externalManoeuvreGlyph(guidance) else ManoeuvreGlyph.UNKNOWN
-            if(hint!=ManoeuvreGlyph.UNKNOWN)ManoeuvreIcon(hint)
-            Column(Modifier.weight(1f)){
-                if(!compact||externalActive)Text(if(hasNative)"LumaOS navigation" else if(externalActive)guidance?.provider?.let{it.label+" · instructions only"}?:"External navigation active" else "Navigation",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                val title=when{
-                    externalActive->guidance?.title?:"Selected source not reporting guidance"
-                    native.busy->if(native.route!=null)"Recalculating route…" else "Calculating route…"
-                    p?.arrived==true->"Arrived"
-                    p?.gpsLost==true->"GPS unavailable — guidance paused"
-                    p?.offRoute==true->"Off route — recalculating when possible"
-                    hasNative&&p?.turnDistanceM!=null->p.nextInstruction
-                    p?.matchAmbiguous==true->"Confirming road position"
-                    hasNative->"Waiting for route match"
-                    guidance!=null->guidance.title
-                    else->"Choose a destination"
+            val content=guidanceCapsuleContent(native,guidance,externalActive)
+            val matched=p?.takeIf{hasNative&&!native.busy&&!it.arrived&&confirmedRouteMatch(it)}
+            val next=matched?.let{progress->native.route?.let{followingTurn(it,progress)}}
+            val accent=MaterialTheme.colorScheme.primary
+            if(content.manoeuvre!=ManoeuvreGlyph.UNKNOWN){
+                Surface(shape=RoundedCornerShape(16.dp),color=accent.copy(alpha=.13f)){
+                    Box(Modifier.size(52.dp),contentAlignment=Alignment.Center){ManoeuvreIcon(content.manoeuvre)}
                 }
-                Text(title,style=if(compact)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
-                if(hasNative&&!native.busy&&p?.turnDistanceM!=null&&!p.gpsLost&&!p.offRoute&&!p.arrived)Text(distanceLabel(p.turnDistanceM)+if(compact)"" else " to manoeuvre",style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary,maxLines=1)
-                else if(!hasNative)guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)}
-                if(hasNative&&!native.busy&&p?.gpsLost==false&&!p.offRoute&&!p.matchAmbiguous&&!p.arrived&&p.turnDistanceM!=null&&(p.roadName!=null||p.roadRef!=null)){
-                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                        p.roadRef?.let{ref->Surface(shape=RoundedCornerShape(5.dp),color=MaterialTheme.colorScheme.secondaryContainer){Text(ref,Modifier.padding(horizontal=5.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}}
-                        p.roadName?.let{name->Text(name,modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
+            }
+            BoxWithConstraints(Modifier.weight(1f).heightIn(min=if(hasNative)72.dp else 0.dp)){
+                val roomy=maxWidth>=410.dp
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Column(Modifier.weight(1f)){
+                        content.turnDistanceM?.let{
+                            Text(distanceLabel(it),style=MaterialTheme.typography.headlineSmall,color=accent,maxLines=1)
+                        }
+                        Text(if(content.visible)content.title else "Choose a destination",
+                            style=MaterialTheme.typography.titleMedium,maxLines=if(roomy||next!=null)1 else 2,overflow=TextOverflow.Ellipsis)
+                        val detail=when{
+                            externalActive->listOfNotNull(guidance?.provider?.label,content.detail.takeIf{it.isNotBlank()},"Instructions only").joinToString(" · ")
+                            native.error!=null->native.error
+                            next!=null&&!roomy->"Then in "+distanceLabel(next.gapM)+" · "+next.instruction
+                            else->listOfNotNull(matched?.roadRef,matched?.roadName).joinToString(" · ")
+                        }
+                        if(!detail.isNullOrBlank())Text(detail,style=MaterialTheme.typography.labelMedium,
+                            color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        matched?.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall,maxLines=1)}
+                    }
+                    if(roomy&&next!=null){
+                        VerticalDivider(Modifier.height(40.dp))
+                        Column(Modifier.width(128.dp)){
+                            Text("Then in "+distanceLabel(next.gapM),style=MaterialTheme.typography.labelMedium,color=accent,maxLines=1)
+                            Text(next.instruction,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)
+                        }
+                        ManoeuvreIcon(next.glyph)
                     }
                 }
-                if(hasNative&&!native.busy) p?.mappedLimitKmh?.let{Text("Mapped limit: $it km/h · check signs",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
-                if(externalActive)Text("External route line unavailable",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                else native.error?.let{Text(it,style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis)}
             }
             if(hasNative&&compact){
                 var actions by remember{mutableStateOf(false)}
@@ -264,7 +281,7 @@ fun CockpitScreen(
 }
 @Composable internal fun JourneyMetrics(native:LumaViewModel.NativeState,modifier:Modifier=Modifier){
     val p=native.progress
-    val valid=!native.busy&&p!=null&&!p.gpsLost&&!p.offRoute
+    val valid=!native.busy&&p!=null&&confirmedRouteMatch(p)
     val sec=if(valid)p?.remainingS else null
     val remaining=sec?.let{"${(it/60).roundToInt()} min"}?:"—"
     val distance=if(valid)p?.remainingM?.let(::distanceLabel)?:"—" else "—"
