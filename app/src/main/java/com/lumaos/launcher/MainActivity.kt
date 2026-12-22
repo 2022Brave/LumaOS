@@ -149,10 +149,16 @@ class MainActivity:ComponentActivity(){
             }
         }
     }
-    LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){automotive.start();try{while(true){automotive.refresh();delay(10000)}}finally{automotive.stop()}}}
     LaunchedEffect(lifecycle){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
-            try{while(true){device=performance.snapshot();delay(3000)}}finally{performance.restore()}
+            GuidanceBus.requestRefresh()
+            automotive.start()
+            try{while(true){automotive.refresh();delay(10000)}}finally{automotive.stop()}
+        }
+    }
+    LaunchedEffect(lifecycle){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            try{while(true){val next=performance.snapshot();if(next!=device)device=next;delay(3000)}}finally{performance.restore()}
         }
     }
     var showStartup by remember{mutableStateOf(prefs.getBoolean("startup_animation",true)&&!StartupSession.shown)}
@@ -195,6 +201,7 @@ class MainActivity:ComponentActivity(){
     val externalActive by presentation.externalActive
     val nativeHasRoute by presentation.hasRoute
     val nativeBusy by presentation.busy
+    val activeProviders by presentation.activeProviders
     val nativeActive=nativeHasRoute||nativeBusy
     // Visual preferences do not depend on GPS, speed or navigation state.
     fun requestVisualSetup(section:SettingsSection){page="Settings";settingsSectionName=section.name}
@@ -257,21 +264,18 @@ class MainActivity:ComponentActivity(){
     var revealEpoch by remember{mutableIntStateOf(0)}
     val fullScreen=immersive&&immersiveEligible
     val overlayMap=immersiveEligible&&immersiveOverlayPage(page)&&expandedMap
-    // Do not subscribe Settings to every down/up event or invalidate its composition during a drag.
-    val immersiveTouchEpoch=if(immersiveEligible)activity.touchEpoch else 0L
-    val immersiveTouching=immersiveEligible&&activity.touchInProgress
-    LaunchedEffect(page,immersiveEligible,immersiveTouchEpoch,immersiveTouching,revealEpoch,lifecycle){
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
-            if(!immersiveEligible){immersive=false;return@repeatOnLifecycle}
-            // Keep native view dimensions unchanged for the entire active gesture.
-            if(!revealAfterGesture(immersiveEligible,immersiveTouching))return@repeatOnLifecycle
-            immersive=false
-            delay(IMMERSIVE_IDLE_MS)
-            if(immersiveOverlayPage(page))expandedMap=true
-            immersive=true
-            kotlinx.coroutines.awaitCancellation()
+    // Leaf observer prevents touchEpoch/touchInProgress from recomposing LumaApp, Settings or Map.
+    ImmersiveIdleObserver(
+        activity=activity,
+        page=page,
+        immersiveEligible=immersiveEligible,
+        revealEpoch=revealEpoch,
+        lifecycle=lifecycle,
+        onImmersiveChange={active->
+            if(active&&immersiveOverlayPage(page))expandedMap=true
+            immersive=active
         }
-    }
+    )
     DisposableEffect(lifecycle){
         val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
             if(event==Lifecycle.Event.ON_PAUSE){immersive=false;revealEpoch++}
@@ -304,8 +308,8 @@ class MainActivity:ComponentActivity(){
     }
     LumaTheme(palette,dark){
         Scaffold(containerColor=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground,
-            contentWindowInsets=WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical),snackbarHost={SnackbarHost(snackbar)}){inset->
-            BoxWithConstraints(Modifier.fillMaxSize().background(if(immersivePage(page))MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background).padding(inset).consumeWindowInsets(inset)){
+            contentWindowInsets=WindowInsets(0,0,0,0),snackbarHost={SnackbarHost(snackbar)}){inset->
+            BoxWithConstraints(Modifier.fillMaxSize().background(if(immersivePage(page))MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background).padding(inset)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
                 val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
                 val searchKeyboard=page=="Search"&&WindowInsets.ime.getBottom(LocalDensity.current)>0
@@ -320,8 +324,13 @@ class MainActivity:ComponentActivity(){
                         MapCanvasEdge.END->WindowInsetsSides.Start
                         MapCanvasEdge.NONE->WindowInsetsSides.Horizontal
                     }
+                    val verticalSafe=when(page){
+                        "Map","Cockpit","Music"->Modifier
+                        "Search"->Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                        else->Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
+                    }
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
-                    Box(modifier.then(edgeSafe).testTag("page-$page")){
+                    Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
                             "Cockpit"->Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
@@ -334,7 +343,8 @@ class MainActivity:ComponentActivity(){
                                 onPin={point->saving=Destination("Map pin","",point)},onPit={showPit=true},
                                 original=original,onResume=vm::resumeAfterPit,recovery=if(externalActive)null else recovery,
                                 onRecover={vm.resumeRecoveredJourney();page="Map"},onDiscard=vm::discardRecovery,
-                                externalActive=externalActive,onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap
+                                externalActive=externalActive,onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap,
+                                activeProviders=activeProviders,onSelectProvider=vm::preferExternal
                                 )
                             }
                             "Apps"->AppDrawer(launcherCatalog,true)
@@ -352,7 +362,7 @@ class MainActivity:ComponentActivity(){
                                 }
                                 if(native.route!=null||native.busy||native.error!=null||externalActive){
                                     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){
-                                        NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true,externalActive=externalActive)
+                                        NavigationIsland(native,guidance,{page="Search"},vm::stopNative,{showPit=true},original,vm::resumeAfterPit,compact=true,externalActive=externalActive,activeProviders=activeProviders,onSelectProvider=vm::preferExternal)
                                     }
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()){
@@ -360,11 +370,11 @@ class MainActivity:ComponentActivity(){
                                     if(!fullScreen&&native.route==null&&!native.busy&&!externalActive){
                                         Box(Modifier.align(Alignment.TopCenter)
                                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                                            .padding(horizontal=12.dp,vertical=8.dp).widthIn(max=440.dp)){
+                                            .padding(horizontal=12.dp,vertical=10.dp).widthIn(max=440.dp)){
                                             DestinationStrip(onSearch={page="Search"},title="Find destination")
                                         }
                                     }else if(!fullScreen&&(overlayMap||native.route==null)){
-                                        FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=4.dp)){Text("Find destination")}
+                                        FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=6.dp)){Text("Find destination")}
                                     }
                                 }
                                 // Keep the journey row measured throughout map control reveals.
@@ -384,7 +394,7 @@ class MainActivity:ComponentActivity(){
                                     Button(onClick={keyboard?.hide();vm.search(query,country=country)},enabled=query.trim().length>=3){Text("Search")}
                                 }
                                 if(!searchKeyboard&&region!=null)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    FilterChip(!worldwide,{worldwide=false},{Text("Region: "+java.util.Locale("",region).getDisplayCountry())})
+                                    FilterChip(!worldwide,{worldwide=false},{Text("Region: "+java.util.Locale.Builder().setRegion(region).build().displayCountry)})
                                     FilterChip(worldwide,{worldwide=true},{Text("Worldwide")})
                                 }
                                 val currentResults=search.matches(query,country)
@@ -460,7 +470,7 @@ class MainActivity:ComponentActivity(){
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
                                         item{OfflinePanel(!nativeActive)}
                                         item{RoutePreferenceControls(options,vm::setOptions)}
-                                        item{ExternalProviderControls(preferred,vm::preferExternal)}
+                                        item{ExternalProviderControls(preferred,vm::preferExternal,listenerConnected=connected,onEnableAccess=allowNotifications)}
                                         item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
                                         item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
                                     }
@@ -497,7 +507,7 @@ class MainActivity:ComponentActivity(){
                                     SettingsSection.ADVANCED->{
                                         item{BenchmarkPanel(activity,true)}
                                         item{EnergyPanel(true)}
-                                        item{Text("LumaOS 2.0 development foundation · GPL-3.0. Source: github.com/2022Brave/LumaOS. Original StradaOS project credited in repository.")}
+                                        item{Text("LumaOS ${BuildConfig.VERSION_NAME} · GPL-3.0. Source: github.com/2022Brave/LumaOS. Original StradaOS project credited in repository.")}
                                     }
                                 }
                             }}
@@ -506,11 +516,11 @@ class MainActivity:ComponentActivity(){
                 }
                 // One stable page slot; dock changes do not move AndroidView or stale theme providers.
                 val side=wide&&cockpit.dock!=DockSide.BOTTOM
-                val dockHeight=if(maxWidth>=330.dp)64.dp else 56.dp
-                // Never animate the content bounds of a native map or a settings touch target.
-                val duration=0
+                val dockHeight=if(maxWidth>=330.dp)59.dp else 53.dp
+                // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
-                val dockReserve=if(fullScreen||overlayMap||searchKeyboard)0.dp else if(side)74.dp else dockHeight+6.dp
+                val duration=if(overlayMap&&motionBudget.level>0)200 else 0
+                val dockReserve=if(fullScreen||overlayMap||searchKeyboard)0.dp else if(side)68.dp else dockHeight
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 Box(Modifier.fillMaxSize().testTag(if(fullScreen)"immersive-active" else "immersive-controls")){
                     val cutout=WindowInsets.displayCutout.asPaddingValues()
@@ -532,7 +542,10 @@ class MainActivity:ComponentActivity(){
                         PersistentGuidanceCapsule(
                             native=native,guidance=guidance,externalActive=externalActive,
                             onOpenMap={immersive=false;revealEpoch++;page="Map"},
+                            activeProviders=activeProviders,
+                            onSelectProvider=vm::preferExternal,
                             modifier=Modifier.align(Alignment.TopCenter)
+                                .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Top))
                                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                 .padding(horizontal=8.dp,vertical=6.dp)
                                 .widthIn(max=720.dp)
@@ -544,13 +557,13 @@ class MainActivity:ComponentActivity(){
                         AnimatedVisibility(visible=!fullScreen&&!searchKeyboard,modifier=Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd),
                             enter=slideInHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeIn(tween(duration)),
                             exit=slideOutHorizontally(tween(duration,easing=easing)){if(left)-it else it}+fadeOut(tween(duration))){
-                            Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage)}
+                            Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage,edgeStart=left)}
                         }
                     }else{
                         AnimatedVisibility(visible=!fullScreen&&!searchKeyboard,modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
+                            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }
                 }
@@ -634,6 +647,31 @@ private fun JourneyRecoveryCard(
                 Button(onClick = onResume, enabled = canResume) { Text("Resume") }
                 TextButton(onClick = onDiscard) { Text("Discard") }
             }
+        }
+    }
+}
+
+/** Leaf observer so rapid touch down/up events never recompose LumaApp, Settings or Map. */
+@Composable
+private fun ImmersiveIdleObserver(
+    activity:MainActivity,
+    page:String,
+    immersiveEligible:Boolean,
+    revealEpoch:Int,
+    lifecycle:Lifecycle,
+    onImmersiveChange:(Boolean)->Unit
+){
+    val notify by rememberUpdatedState(onImmersiveChange)
+    val touchEpoch=if(immersiveEligible)activity.touchEpoch else 0L
+    val touching=immersiveEligible&&activity.touchInProgress
+    LaunchedEffect(page,immersiveEligible,touchEpoch,touching,revealEpoch,lifecycle){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            if(!immersiveEligible){notify(false);return@repeatOnLifecycle}
+            if(!revealAfterGesture(immersiveEligible,touching))return@repeatOnLifecycle
+            notify(false)
+            delay(IMMERSIVE_IDLE_MS)
+            notify(true)
+            kotlinx.coroutines.awaitCancellation()
         }
     }
 }

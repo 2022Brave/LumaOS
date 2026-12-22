@@ -1,5 +1,6 @@
 package com.lumaos.launcher.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +26,8 @@ internal data class GuidanceCapsuleContent(
     val turnDistanceM:Double?=null,
     val remainingM:Double?=null,
     val remainingS:Double?=null,
-    val external:Boolean=false
+    val external:Boolean=false,
+    val externalTelemetry:ExternalTelemetry=ExternalTelemetry()
 )
 
 internal fun guidanceCapsuleContent(
@@ -41,7 +43,8 @@ internal fun guidanceCapsuleContent(
                 ?:guidance?.provider?.let{"${it.label} · instructions only"}
                 ?:"External navigation active",
             manoeuvre=guidance?.let(::externalManoeuvreGlyph)?:ManoeuvreGlyph.UNKNOWN,
-            external=true
+            external=true,
+            externalTelemetry=guidance?.let(::parseExternalTelemetry)?:ExternalTelemetry()
         )
     }
     val hasRoute=native.route!=null||native.busy
@@ -74,17 +77,20 @@ internal fun PersistentGuidanceCapsule(
     guidance:Guidance?,
     externalActive:Boolean,
     onOpenMap:()->Unit,
-    modifier:Modifier=Modifier
+    modifier:Modifier=Modifier,
+    activeProviders:Set<Provider> = emptySet(),
+    onSelectProvider:((Provider?)->Unit)?=null
 ){
     val content=guidanceCapsuleContent(native,guidance,externalActive)
     if(!content.visible)return
+    val switchTarget=if(externalActive&&guidance==null)activeProviders.firstOrNull() else null
     SignatureSurface(modifier.testTag("persistent-guidance").clickable(role=Role.Button,onClick=onOpenMap)){
         BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min=64.dp,max=80.dp).padding(horizontal=10.dp,vertical=6.dp)){
             val roomy=maxWidth>=520.dp
             Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Surface(
-                    modifier=Modifier.size(50.dp),
-                    shape=RoundedCornerShape(15.dp),
+                    modifier=Modifier.size(48.dp),
+                    shape=RoundedCornerShape(14.dp),
                     color=MaterialTheme.colorScheme.primaryContainer
                 ){
                     Box(contentAlignment=Alignment.Center){
@@ -104,10 +110,19 @@ internal fun PersistentGuidanceCapsule(
                     }
                     if(summary.isNotBlank())Text(summary,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
-                if(roomy&&content.remainingS!=null){
+                if(switchTarget!=null&&onSelectProvider!=null){
+                    FilledTonalButton(onClick={onSelectProvider(null)},contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){
+                        Text("Use ${switchTarget.label.substringBefore(' ')}",maxLines=1)
+                    }
+                }else if(roomy&&content.remainingS!=null){
                     Column(horizontalAlignment=Alignment.End){
                         Text(capsuleArrivalLabel(content.remainingS),style=MaterialTheme.typography.titleMedium,maxLines=1)
                         Text("estimated arrival",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+                    }
+                }else if(roomy&&content.external&&!content.externalTelemetry.etaLabel.isNullOrBlank()){
+                    Column(horizontalAlignment=Alignment.End){
+                        Text(content.externalTelemetry.etaLabel.orEmpty(),style=MaterialTheme.typography.titleMedium,maxLines=1)
+                        Text(content.externalTelemetry.durationLabel?:"provider ETA",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
                     }
                 }
             }

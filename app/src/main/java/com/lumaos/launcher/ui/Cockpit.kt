@@ -1,4 +1,13 @@
 package com.lumaos.launcher.ui
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.Orientation
@@ -29,7 +38,8 @@ fun CockpitScreen(
     canEdit:Boolean,editEnabled:Boolean,onChange:(CockpitConfig)->Unit,onCustomize:()->Unit,onFinishEdit:()->Unit,onSearch:()->Unit,onMap:()->Unit,
     onMusic:()->Unit,onStop:()->Unit,onPermission:()->Unit,onLocation:()->Unit,onPin:(Coordinates)->Unit,
     onPit:()->Unit,original:Destination?,onResume:()->Unit,recovery:Destination?,onRecover:()->Unit,
-    onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,onVisualSetup:()->Unit=onCustomize,onControls:()->Unit=onVisualSetup,sharedMap:(@Composable (Modifier)->Unit)?=null,externalActive:Boolean=guidance!=null
+    onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,onVisualSetup:()->Unit=onCustomize,onControls:()->Unit=onVisualSetup,sharedMap:(@Composable (Modifier)->Unit)?=null,externalActive:Boolean=guidance!=null,
+    activeProviders:Set<Provider> = emptySet(),onSelectProvider:((Provider?)->Unit)?=null
 ){
     val rich=LocalMotionBudget.current.continuous
     // Move the same composition between row/column parents instead of destroying the map.
@@ -54,7 +64,10 @@ fun CockpitScreen(
         var localFraction by remember(config.mapFraction){mutableFloatStateOf(config.mapFraction)}
         val widthPx=with(LocalDensity.current){maxWidth.toPx()}.coerceAtLeast(1f)
         val nav: @Composable () -> Unit = {
-            NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=true,externalActive=externalActive)
+            NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=true,externalActive=externalActive,activeProviders=activeProviders,onSelectProvider=onSelectProvider)
+        }
+        val statusStrip: @Composable (Modifier) -> Unit = {m->
+            CockpitStatusStrip(dashboardInfo,fix,onControls,m)
         }
         val speedTile: @Composable (Modifier) -> Unit = {m->SignatureSpeed(speed,dashboardInfo.overspeed,m)}
         val mediaTile: @Composable (Modifier) -> Unit = {m->retainedMedia(m.testTag("cockpit-music-panel"),true)}
@@ -90,14 +103,15 @@ fun CockpitScreen(
                             val mapWeight=if(short) compactMapFraction(localFraction) else localFraction.coerceIn(.50f,.73f)
                             val mapPane: @Composable () -> Unit = {Box(Modifier.fillMaxSize()){retainedMap(Modifier.fillMaxSize())}}
                             val infoPane: @Composable () -> Unit = {
-                                Column(Modifier.fillMaxSize().then(if(config.mapFirst)safeEnd else safeStart),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                Column(Modifier.fillMaxSize().then(if(config.mapFirst)safeEnd else safeStart).padding(horizontal=2.dp,vertical=2.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                    statusStrip(Modifier.fillMaxWidth())
                                     nav()
-                                    Row(Modifier.fillMaxWidth().height((availableHeight*.30f).coerceIn(64.dp,if(short)112.dp else 200.dp)),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                                        speedTile(Modifier.weight(if(native.route!=null).52f else 1f).fillMaxHeight())
-                                        if(native.route!=null)CompactJourney(native,Modifier.weight(.48f).fillMaxHeight())
+                                    Row(Modifier.fillMaxWidth().height((availableHeight*.26f).coerceIn(64.dp,if(short)104.dp else 188.dp)),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                        speedTile(Modifier.weight(if(native.route!=null).50f else 1f).fillMaxHeight())
+                                        if(native.route!=null)CompactJourney(native,Modifier.weight(.50f).fillMaxHeight())
                                     }
-                                    if(!short&&pinnedName!=null&&native.route==null&&!externalActive){
-                                        TextButton(onClick=onPinned,modifier=Modifier.fillMaxWidth()){
+                                    if(pinnedName!=null&&native.route==null&&!externalActive&&availableHeight>=380.dp){
+                                        FilledTonalButton(onClick=onPinned,modifier=Modifier.fillMaxWidth().heightIn(min=40.dp),contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){
                                             Text("★ "+pinnedName,maxLines=1,overflow=TextOverflow.Ellipsis)
                                         }
                                     }
@@ -109,7 +123,8 @@ fun CockpitScreen(
                             Box(Modifier.weight(if(config.mapFirst)1-mapWeight else mapWeight).fillMaxHeight()){if(config.mapFirst)infoPane()else mapPane()}
                         }
                     }else{
-                        Row(Modifier.fillMaxWidth().then(safeBoth).heightIn(min=72.dp),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.CenterVertically){
+                        statusStrip(Modifier.fillMaxWidth().then(safeBoth))
+                        Row(Modifier.fillMaxWidth().then(safeBoth).heightIn(min=72.dp),horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
                             speedTile(Modifier.width(96.dp).height(80.dp))
                             Column(Modifier.weight(1f)){nav()}
                         }
@@ -128,14 +143,32 @@ fun CockpitScreen(
     val accent=if(warning)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val track=MaterialTheme.colorScheme.outlineVariant
     val reading=speed?.takeIf{it.isFinite()&&it>=0f}
+    val level=LocalMotionBudget.current.level
     val arc by animateFloatAsState((reading?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Speed wings")
+    val displayText=reading?.roundToInt()?.toString()?:"—"
     SignatureSurface(modifier){
         BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
             val tileHeight=maxHeight
             val tileWidth=maxWidth
             SpeedWings(accent,track,if(reading==null)0f else arc)
             Column(horizontalAlignment=Alignment.CenterHorizontally){
-                Text(reading?.roundToInt()?.toString()?:"—",style=if(tileHeight>=110.dp&&tileWidth>=125.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold,color=if(warning)accent else MaterialTheme.colorScheme.onSurface,maxLines=1)
+                AnimatedContent(
+                    targetState=displayText,
+                    transitionSpec={
+                        if(level==0)fadeIn(snap()) togetherWith fadeOut(snap())
+                        else (fadeIn(tween(110))+slideInVertically(tween(140,easing=CubicBezierEasing(.22f,1f,.36f,1f))){it/4}) togetherWith
+                            (fadeOut(tween(90))+slideOutVertically(tween(110)){-it/4})
+                    },
+                    label="Speed digits"
+                ){value->
+                    Text(
+                        value,
+                        style=if(tileHeight>=102.dp&&tileWidth>=120.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,
+                        fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color=if(warning)accent else MaterialTheme.colorScheme.onSurface,
+                        maxLines=1
+                    )
+                }
                 Text("km/h",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -172,7 +205,7 @@ fun CockpitScreen(
                 }
             }
             val length=native.route?.lengthM
-            if(valid&&length!=null&&p!=null){
+            if(valid&&length!=null){
                 val accent=MaterialTheme.colorScheme.primary
                 Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp)){
                     drawRect(accent.copy(alpha=.16f))
@@ -183,22 +216,35 @@ fun CockpitScreen(
     }
 }
 
-@Composable fun NavigationIsland(native:LumaViewModel.NativeState,guidance:Guidance?,onSearch:()->Unit,onStop:()->Unit,onPit:()->Unit,original:Destination?,onResume:()->Unit,compact:Boolean=false,externalActive:Boolean=guidance!=null){
+@Composable fun NavigationIsland(
+    native:LumaViewModel.NativeState,
+    guidance:Guidance?,
+    onSearch:()->Unit,
+    onStop:()->Unit,
+    onPit:()->Unit,
+    original:Destination?,
+    onResume:()->Unit,
+    compact:Boolean=false,
+    externalActive:Boolean=guidance!=null,
+    activeProviders:Set<Provider> = emptySet(),
+    onSelectProvider:((Provider?)->Unit)?=null
+){
     val p=native.progress.takeUnless{externalActive}
     val hasNative=!externalActive&&(native.route!=null||native.busy)
     if(!hasNative&&!externalActive&&native.error==null&&guidance==null){
         DestinationStrip(onSearch)
         return
     }
+    val switchTarget=if(externalActive&&guidance==null)activeProviders.firstOrNull() else null
     SignatureSurface(Modifier.fillMaxWidth()){
-        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
             val content=guidanceCapsuleContent(native,guidance,externalActive)
             val matched=p?.takeIf{hasNative&&!native.busy&&!it.arrived&&confirmedRouteMatch(it)}
             val next=matched?.let{progress->native.route?.let{followingTurn(it,progress)}}
             val accent=MaterialTheme.colorScheme.primary
             if(content.manoeuvre!=ManoeuvreGlyph.UNKNOWN){
-                Surface(shape=RoundedCornerShape(16.dp),color=accent.copy(alpha=.13f)){
-                    Box(Modifier.size(52.dp),contentAlignment=Alignment.Center){ManoeuvreIcon(content.manoeuvre)}
+                Surface(shape=RoundedCornerShape(14.dp),color=accent.copy(alpha=.14f)){
+                    Box(Modifier.size(50.dp),contentAlignment=Alignment.Center){ManoeuvreIcon(content.manoeuvre)}
                 }
             }
             BoxWithConstraints(Modifier.weight(1f).heightIn(min=if(hasNative)72.dp else 0.dp)){
@@ -211,7 +257,12 @@ fun CockpitScreen(
                         Text(if(content.visible)content.title else "Choose a destination",
                             style=MaterialTheme.typography.titleMedium,maxLines=if(roomy||next!=null)1 else 2,overflow=TextOverflow.Ellipsis)
                         val detail=when{
-                            externalActive->listOfNotNull(guidance?.provider?.label,guidance?.detail?.takeIf{it.isNotBlank()}).joinToString(" · ")
+                            externalActive->listOfNotNull(
+                                guidance?.provider?.label,
+                                guidance?.detail?.takeIf{it.isNotBlank()},
+                                content.externalTelemetry.etaLabel?.let{"ETA $it"},
+                                content.externalTelemetry.durationLabel?.takeIf{guidance?.detail?.contains(it,ignoreCase=true)!=true}
+                            ).joinToString(" · ")
                             native.error!=null->native.error
                             next!=null&&!roomy->"Then in "+distanceLabel(next.gapM)+" · "+next.instruction
                             else->listOfNotNull(matched?.roadRef,matched?.roadName).joinToString(" · ")
@@ -247,6 +298,10 @@ fun CockpitScreen(
                 if(original!=null)TextButton(onClick=onResume,enabled=!native.busy){Text("Resume")}
                 else if(p?.remainingM!=null&&!p.arrived&&!native.busy)TextButton(onClick=onPit){Text("Pit stop")}
                 TextButton(onClick=onStop){Text("Stop")}
+            }else if(switchTarget!=null&&onSelectProvider!=null){
+                FilledTonalButton(onClick={onSelectProvider(null)},contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){
+                    Text("Use ${switchTarget.label.substringBefore(' ')}",maxLines=1)
+                }
             }else TextButton(onClick=onSearch){Text("Search")}
         }
     }

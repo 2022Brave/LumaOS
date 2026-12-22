@@ -14,7 +14,8 @@ internal class NavigationPresentation(
     val guidance:State<Guidance?>,
     val externalActive:State<Boolean>,
     val hasRoute:State<Boolean>,
-    val busy:State<Boolean>
+    val busy:State<Boolean>,
+    val activeProviders:State<Set<Provider>> = mutableStateOf(emptySet())
 )
 
 @Composable internal fun rememberNavigationPresentation(
@@ -28,6 +29,7 @@ internal class NavigationPresentation(
         val valid=derivedStateOf(structuralEqualityPolicy()){currentDisplayFix(fixes.value,tick.value,clock())}
         val active=derivedStateOf(structuralEqualityPolicy()){external.value.active}
         val guidance=derivedStateOf(structuralEqualityPolicy()){external.value.guidance}
+        val activeProviders=derivedStateOf(structuralEqualityPolicy()){external.value.activeProviders}
         val hasRoute=derivedStateOf(structuralEqualityPolicy()){!active.value&&rawNative.value.route!=null}
         val busy=derivedStateOf(structuralEqualityPolicy()){!active.value&&rawNative.value.busy}
         val native=derivedStateOf(structuralEqualityPolicy()){
@@ -41,6 +43,6 @@ internal class NavigationPresentation(
                 else->raw
             }
         }
-        NavigationPresentation(valid,native,guidance,active,hasRoute,busy)
+        NavigationPresentation(valid,native,guidance,active,hasRoute,busy,activeProviders)
     }
 }

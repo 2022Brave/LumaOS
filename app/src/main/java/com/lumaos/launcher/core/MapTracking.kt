@@ -76,13 +76,31 @@ fun manoeuvreGlyph(instruction:String):ManoeuvreGlyph{
         .replaceFirst(Regex("""^(?:in\s+)?\d+(?:[.,]\d+)?\s*(?:kilometers|kilometres|meters|metres|km|mi|ft|m)\s*[,·:–—-]?\s+"""),"")
     return when{
         s.startsWith("arrive")||s.startsWith("you have arrived")->ManoeuvreGlyph.ARRIVAL
-        s.startsWith("make a u-turn")||s.startsWith("u-turn")||s.startsWith("make a u turn")->ManoeuvreGlyph.UTURN
-        s.startsWith("at the roundabout")||s.startsWith("at roundabout")||s.startsWith("enter the roundabout")->ManoeuvreGlyph.ROUNDABOUT
-        Regex("^(turn|keep|bear|merge|slight) (slight |sharp )?left\\b").containsMatchIn(s)->ManoeuvreGlyph.LEFT
-        Regex("^(turn|keep|bear|merge|slight) (slight |sharp )?right\\b").containsMatchIn(s)->ManoeuvreGlyph.RIGHT
-        s.startsWith("continue straight")||s.startsWith("go straight")->ManoeuvreGlyph.STRAIGHT
+        s.startsWith("make a u-turn")||s.startsWith("u-turn")||s.startsWith("make a u turn")||s.startsWith("take a u-turn")->ManoeuvreGlyph.UTURN
+        s.startsWith("at the roundabout")||s.startsWith("at roundabout")||s.startsWith("enter the roundabout")||s.startsWith("exit the roundabout")->ManoeuvreGlyph.ROUNDABOUT
+        Regex("^(turn |take the (?:ramp|exit) |keep |stay |bear |merge )?sharp left\\b").containsMatchIn(s)->ManoeuvreGlyph.SHARP_LEFT
+        Regex("^(turn |take the (?:ramp|exit) |keep |stay |bear |merge )?sharp right\\b").containsMatchIn(s)->ManoeuvreGlyph.SHARP_RIGHT
+        Regex("^(turn |take the (?:ramp|exit) |keep |stay |bear |merge )?slight(?:ly)? left\\b").containsMatchIn(s)->ManoeuvreGlyph.SLIGHT_LEFT
+        Regex("^(turn |take the (?:ramp|exit) |keep |stay |bear |merge )?slight(?:ly)? right\\b").containsMatchIn(s)->ManoeuvreGlyph.SLIGHT_RIGHT
+        Regex("^(turn|keep|stay|bear|merge|slight|take the (?:ramp|exit)) left\\b").containsMatchIn(s)->ManoeuvreGlyph.LEFT
+        Regex("^(turn|keep|stay|bear|merge|slight|take the (?:ramp|exit)) right\\b").containsMatchIn(s)->ManoeuvreGlyph.RIGHT
+        s.startsWith("continue straight")||s.startsWith("go straight")||s.startsWith("head straight")||s.startsWith("take the flyover straight")->ManoeuvreGlyph.STRAIGHT
         else->ManoeuvreGlyph.UNKNOWN
     }
+}
+
+/** Gentle, bounded camera zoom adjustment from measured speed; respects user zoom baseline. */
+fun speedAwareZoom(baseZoom:Double,speedKmh:Float?):Double{
+    if(!baseZoom.isFinite())return 15.5
+    val clamped=baseZoom.coerceIn(11.0,19.0)
+    val speed=speedKmh?.takeIf{it.isFinite()&&it>=0f}?:return clamped
+    val delta=when{
+        speed>=100f->-1.2
+        speed>=80f->-0.8
+        speed>=60f->-0.4
+        else->0.0
+    }
+    return (clamped+delta).coerceIn(12.5,19.0)
 }
 
 /** Camera perspective only; independent from route guidance and GPS data. */

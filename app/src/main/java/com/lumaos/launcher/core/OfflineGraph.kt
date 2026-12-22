@@ -25,7 +25,7 @@ class OfflineGraph(val nodes:List<Coordinates>,val edges:List<RoadEdge>,val turn
         outgoing[start].orEmpty().filter(::allowed).forEach{i->best[i]=edges[i].seconds;queue.add(Queue(i,best[i]))}
         var finish=-1
         while(queue.isNotEmpty()){
-            val q=queue.poll()
+            val q=queue.poll()?:break
             if(q.cost!=best[q.edge])continue
             if(edges[q.edge].to==end){finish=q.edge;break}
             for(n in turns[q.edge].orEmpty()){

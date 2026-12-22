@@ -26,32 +26,59 @@ val LocalJoinedCockpit=compositionLocalOf{false}
 @Composable
 fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.() -> Unit){
     val c=MaterialTheme.colorScheme
+    val dark=LocalLumaDark.current
     if(LocalJoinedCockpit.current){
-        val shape=RoundedCornerShape(8.dp)
+        val shape=RoundedCornerShape(10.dp)
         // A single inexpensive cached finish keeps neighboring panels visually joined.
         // Never sample the map framebuffer or add a live blur/offscreen composition.
-        val fill=remember(c){Brush.verticalGradient(listOf(lerp(c.surfaceContainer,c.primary,.045f),c.surfaceContainer))}
-        val seam=remember(c){lerp(c.outlineVariant,c.surfaceContainer,.35f)}
-        Box(modifier.background(fill,shape).border(0.5.dp,seam,shape)){
+        val fill=remember(c,dark){
+            Brush.verticalGradient(
+                listOf(
+                    lerp(c.surfaceContainer,c.primary,if(dark).055f else .035f),
+                    if(dark)lerp(c.surfaceContainer,Color.Black,.12f) else c.surfaceContainerLowest
+                )
+            )
+        }
+        val seam=remember(c,dark){
+            if(dark)lerp(c.outlineVariant,c.primary,.12f).copy(alpha=.55f)
+            else c.outlineVariant.copy(alpha=.70f)
+        }
+        Box(modifier.background(fill,shape).border(0.75.dp,seam,shape)){
             CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
         }
         return
     }
-    val shape=RoundedCornerShape(22.dp)
+    val shape=RoundedCornerShape(20.dp)
     // Static finish must not change when GPS/thermal policy changes animation budget.
-    val level=2
-    val fill=remember(c,level){Brush.verticalGradient(listOf(lerp(c.surface,c.primary,if(level>=2).10f else .035f),c.surface))}
-    val rim=remember(c,level){Brush.verticalGradient(listOf(lerp(c.outlineVariant,c.primary,if(level>=2).38f else .12f),c.outlineVariant.copy(alpha=.36f)))}
+    val fill=remember(c,dark){
+        if(dark)Brush.verticalGradient(listOf(lerp(c.surface,c.primary,.09f),lerp(c.surface,Color.Black,.14f)))
+        else Brush.verticalGradient(listOf(c.surfaceContainerLowest,lerp(c.surfaceContainerLow,c.primary,.03f)))
+    }
+    val rim=remember(c,dark){
+        if(dark)Brush.verticalGradient(listOf(lerp(c.outlineVariant,c.primary,.36f),c.outlineVariant.copy(alpha=.30f)))
+        else Brush.verticalGradient(listOf(lerp(c.outlineVariant,c.primary,.24f),c.outlineVariant.copy(alpha=.60f)))
+    }
     Box(modifier.clip(shape).background(fill).drawWithCache{
-        val highlight=Brush.linearGradient(listOf(Color.White.copy(alpha=.12f),Color.Transparent,Color.Transparent,c.primary.copy(alpha=.09f)),start=Offset.Zero,end=Offset(size.width,size.height))
-        val sheen=Brush.verticalGradient(listOf(Color.White.copy(alpha=.10f),Color.Transparent),endY=(size.height*.32f).coerceAtLeast(1f))
-        val inset=2.dp.toPx()
+        val glintAlpha=if(dark).10f else .05f
+        val topSheen=if(dark).08f else .04f
+        val highlight=Brush.linearGradient(
+            listOf(Color.White.copy(alpha=glintAlpha),Color.Transparent,Color.Transparent,c.primary.copy(alpha=if(dark).08f else .035f)),
+            start=Offset.Zero,end=Offset(size.width,size.height)
+        )
+        val sheen=Brush.verticalGradient(listOf(Color.White.copy(alpha=topSheen),Color.Transparent),endY=(size.height*.32f).coerceAtLeast(1f))
+        val inset=1.5.dp.toPx()
         onDrawBehind{
-            if(level>=2){
-                drawRect(highlight)
-                drawRect(sheen,size=Size(size.width,size.height*.32f))
-                if(size.width>inset*2&&size.height>inset*2)drawRoundRect(color=Color.White.copy(alpha=.045f),topLeft=Offset(inset,inset),size=Size(size.width-inset*2,size.height-inset*2),cornerRadius=androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()),style=Stroke(1.dp.toPx()))
+            drawRect(highlight)
+            drawRect(sheen,size=Size(size.width,size.height*.32f))
+            if(dark&&size.width>inset*2&&size.height>inset*2){
+                drawRoundRect(
+                    color=Color.White.copy(alpha=.04f),
+                    topLeft=Offset(inset,inset),
+                    size=Size(size.width-inset*2,size.height-inset*2),
+                    cornerRadius=androidx.compose.ui.geometry.CornerRadius(18.5.dp.toPx()),
+                    style=Stroke(0.75.dp.toPx())
+                )
             }
         }
-    }.border(1.dp,rim,shape)){CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}}
+    }.border(0.75.dp,rim,shape)){CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}}
 }

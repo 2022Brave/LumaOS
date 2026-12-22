@@ -29,3 +29,40 @@ fun transferFraction(bytes:Long,expected:Long,reportedTotal:Long):Float?{
     val total=expected.takeIf{it>0L}?:reportedTotal.takeIf{it>0L}?:return null
     return (bytes.toDouble()/total).toFloat().coerceIn(0f,.999f)
 }
+
+/** Require room for the download plus verified staging copy and safety headroom. */
+fun hasEnoughStorage(availableBytes:Long,apkSizeBytes:Long,copies:Int=2):Boolean{
+    if(availableBytes<0L||apkSizeBytes<=0L||copies<1)return false
+    val headroom=20_000_000L
+    val needed=apkSizeBytes*copies+headroom
+    return availableBytes>=needed
+}
+
+/** Remove internal release metadata headers before showing notes in the updater UI. */
+fun cleanReleaseNotes(raw:String,maxChars:Int=1200):String{
+    val cleaned=raw.lineSequence()
+        .filterNot{line->
+            val t=line.trim()
+            t.startsWith("LumaOS versionCode:",ignoreCase=true)||
+                t.startsWith("Commit:",ignoreCase=true)||
+                t.equals("Independent signed OTA release.",ignoreCase=true)
+        }
+        .joinToString("\n")
+        .replace(Regex("\n{3,}"),"\n\n")
+        .trim()
+    return if(cleaned.length<=maxChars)cleaned else cleaned.take(maxChars-1).trimEnd()+"…"
+}
+
+/** Human-readable Android DownloadManager pause/error reasons (numeric constants avoid Android SDK dependency in JVM tests). */
+fun formatDownloadReason(reasonCode:Int):String=when(reasonCode){
+    1->"Waiting to retry download."
+    2->"Waiting for network connection."
+    3->"Queued for Wi-Fi connection."
+    1006->"Not enough storage space to download update."
+    1004->"Network error during download. Try again."
+    1008->"Download was interrupted and cannot resume. Download again."
+    1009->"A download with this filename already exists."
+    1007->"Storage device unavailable."
+    1001,1002,1005->"Download server error. Try again."
+    else->"Download interrupted. Check storage or connection and try again."
+}

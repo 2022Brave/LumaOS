@@ -59,20 +59,33 @@ import kotlinx.coroutines.*
                     Text(state.detail.ifBlank{"Check for a newer signed stable release."},style=MaterialTheme.typography.bodySmall)
                 }
             }
-            when(state.phase){
-                "available"->Button(onClick={run{updater.download()}},enabled=!busy&&!BuildConfig.DEBUG){Text("Download update")}
-                "downloaded"->Button(onClick={run{
-                    updater.installIntent()
-                    confirmInstall=true
-                    state.copy(phase="verified",detail="Checksum, package and certificate verified.")
-                }},enabled=!busy&&!BuildConfig.DEBUG){Text("Verify and install")}
-                "verified"->{
-                    Button(onClick={confirmInstall=true},enabled=!busy&&!BuildConfig.DEBUG){Text("Install verified update")}
+            if(state.releaseNotes.isNotBlank()&&state.phase in listOf("available","downloading","downloaded","verified")){
+                SignatureSurface(Modifier.fillMaxWidth()){
+                    Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                        Text("What's new",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+                        Text(state.releaseNotes,style=MaterialTheme.typography.bodySmall,maxLines=8)
+                    }
                 }
-                "downloading"->Text("You can leave this screen or turn off the display.",style=MaterialTheme.typography.bodySmall)
-                else->OutlinedButton(onClick={run{updater.check()}},enabled=!busy){Text("Check for updates")}
             }
-            if(state.phase in listOf("downloading","downloaded","verified","error"))TextButton(onClick={run{confirmInstall=false;updater.cancel();OtaState()}},enabled=!busy){Text("Clear update")}
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                when(state.phase){
+                    "available"->Button(onClick={run{updater.download()}},enabled=!busy&&!BuildConfig.DEBUG){Text("Download update")}
+                    "downloaded"->Button(onClick={run{
+                        updater.installIntent()
+                        confirmInstall=true
+                        state.copy(phase="verified",detail="Checksum, package and certificate verified.",releaseNotes=state.releaseNotes)
+                    }},enabled=!busy&&!BuildConfig.DEBUG){Text("Verify and install")}
+                    "verified"->{
+                        Button(onClick={confirmInstall=true},enabled=!busy&&!BuildConfig.DEBUG){Text("Install verified update")}
+                    }
+                    "error"->Button(onClick={run{updater.check()}},enabled=!busy){Text("Retry check")}
+                    "downloading"->Text("You can leave this screen or turn off the display.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
+                    else->OutlinedButton(onClick={run{updater.check()}},enabled=!busy){Text("Check for updates")}
+                }
+                if(state.phase in listOf("downloading","downloaded","verified","error")){
+                    TextButton(onClick={run{confirmInstall=false;updater.cancel();OtaState()}},enabled=!busy){Text("Clear update")}
+                }
+            }
             if(BuildConfig.DEBUG)Text("Development APK: stable installation disabled.",style=MaterialTheme.typography.bodySmall)
             else {
                 Text("Updates are available regardless of GPS or vehicle speed. Installation may restart LumaOS and interrupt guidance.",style=MaterialTheme.typography.bodySmall)

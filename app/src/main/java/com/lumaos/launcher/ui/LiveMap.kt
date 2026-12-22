@@ -111,6 +111,7 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
     var styleTimedOut by remember{mutableStateOf(false)}
     var styleRetry by remember{mutableIntStateOf(0)}
     var follow by rememberSaveable{mutableStateOf(true)}
+    var autoZoom by rememberSaveable{mutableStateOf(true)}
     var headingUp by rememberSaveable{mutableStateOf(true)}
     var perspective by rememberSaveable{mutableStateOf(false)}
     var savedZoom by rememberSaveable{mutableStateOf(15.5)}
@@ -201,7 +202,7 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
                 idleListener=MapLibreMap.OnCameraIdleListener{if(!closed){captureViewport(m);cameraMoving=false;if(latestGlassAllowed)idleRevision++;updateMeshPose(m)}}.also{m.addOnCameraIdleListener(it)}
                 startedListener=MapLibreMap.OnCameraMoveStartedListener{reason->if(!closed){
                     cameraMoving=true;mapGlass=null
-                    if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;cameraTracking.reset()}
+                    if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;autoZoom=false;cameraTracking.reset()}
                 }}.also{m.addOnCameraMoveStartedListener(it)}
                 pinListener=MapLibreMap.OnMapLongClickListener{position->if(closed)false else {latestPin(Coordinates(position.latitude,position.longitude));true}}.also{m.addOnMapLongClickListener(it)}
             }
@@ -248,16 +249,17 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
                         fun addRouteLayer(layer:LineLayer){if(anchor!=null)style.addLayerBelow(layer,anchor)else style.addLayer(layer)}
                         style.addSource(GeoJsonSource("luma-route-history",EMPTY_ROUTE_GEOJSON))
                         style.addSource(GeoJsonSource("luma-route",EMPTY_ROUTE_GEOJSON))
-                        addRouteLayer(LineLayer("luma-route-history-line","luma-route-history").withProperties(lineColor(if(dark)"#84918E" else "#63716E"),lineOpacity(.48f),lineWidth(3f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-history-line","luma-route-history").withProperties(lineColor(if(dark)"#6C7978" else "#74807E"),lineOpacity(.42f),lineWidth(3f),lineCap("round"),lineJoin("round")))
                         // Intact upcoming chunks require only a filter change at a
                         // chunk boundary. The partial head has its own small source.
                         val casing=if(dark)"#071014" else "#FFFFFF"
-                        addRouteLayer(LineLayer("luma-complete-casing","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(casing),lineWidth(15f),lineCap("round"),lineJoin("round")))
-                        addRouteLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(casing),lineWidth(15f),lineCap("round"),lineJoin("round")))
-                        addRouteLayer(LineLayer("luma-complete-halo","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(latestRouteColor),lineOpacity(.35f),lineWidth(13f),lineCap("round"),lineJoin("round")))
-                        addRouteLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(latestRouteColor),lineOpacity(.35f),lineWidth(13f),lineCap("round"),lineJoin("round")))
-                        addRouteLayer(LineLayer("luma-complete-line","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(latestRouteColor),lineWidth(7.5f),lineCap("round"),lineJoin("round")))
-                        addRouteLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(latestRouteColor),lineWidth(7.5f),lineCap("round"),lineJoin("round")))
+                        val haloAlpha=if(dark).40f else .28f
+                        addRouteLayer(LineLayer("luma-complete-casing","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(casing),lineWidth(16f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-casing","luma-route").withProperties(lineColor(casing),lineWidth(16f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-complete-halo","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(latestRouteColor),lineOpacity(haloAlpha),lineWidth(14.5f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(latestRouteColor),lineOpacity(haloAlpha),lineWidth(14.5f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-complete-line","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(latestRouteColor),lineWidth(8f),lineCap("round"),lineJoin("round")))
+                        addRouteLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(latestRouteColor),lineWidth(8f),lineCap("round"),lineJoin("round")))
                         // One feature/source: switching course quality cannot leave the previous marker behind.
                         style.addSource(GeoJsonSource("luma-position",markerJson(null,null)))
                         style.addImage("luma-neutral-arrow",latestNeutralMarker)
@@ -356,7 +358,7 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
     LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
     var lastFramingHeight by remember{mutableIntStateOf(-1)}
     var lastFramingWidth by remember{mutableIntStateOf(-1)}
-    LaunchedEffect(ready,styleGeneration,fix,follow,headingUp,perspective,viewportHeight,viewportWidth){
+    LaunchedEffect(ready,styleGeneration,fix,follow,autoZoom,headingUp,perspective,viewportHeight,viewportWidth){
         if(closed||!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
         if(viewportHeight<=0||viewportWidth<=0)return@LaunchedEffect
         val resized=lastFramingHeight!=viewportHeight||lastFramingWidth!=viewportWidth
@@ -364,7 +366,8 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
         lastFramingWidth=viewportWidth
         val target=cameraTracking.update(fix,headingUp,force=resized)?:return@LaunchedEffect
         val zoom=map?.cameraPosition?.zoom?:savedZoom
-        val effectiveZoom=if(zoom<8)15.5 else zoom
+        val baseZoom=if(zoom<8)15.5 else zoom
+        val effectiveZoom=if(autoZoom&&route!=null)speedAwareZoom(15.8,fix?.speedKmh) else baseZoom
         val point=forwardCameraPoint(target,fix,headingUp,effectiveZoom,viewportHeight)
         val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.lat,point.lon)).zoom(effectiveZoom).bearing(target.bearing).tilt(preferredMapTilt(perspective)).build())
         if(firstCamera||currentMotion==0||resized){map?.moveCamera(update);firstCamera=false}
@@ -382,11 +385,12 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
     val identity=remember(view){System.identityHashCode(view)}
     BoxWithConstraints(modifier.testTag("live-map").semantics{this[LiveMapIdentity]=identity}){
         val showZoom=maxHeight>=340.dp
+        val controlAnimMs=if(motion.level<=0)0 else 180
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width},onReset=null,onRelease={retirement.release()})
         if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())
         AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)),
-            enter=fadeIn(tween(0)),exit=fadeOut(tween(0))){
-        Box(Modifier.clip(RoundedCornerShape(22.dp))){
+            enter=fadeIn(tween(controlAnimMs)),exit=fadeOut(tween(controlAnimMs))){
+        Box(Modifier.padding(top=6.dp,end=6.dp).clip(RoundedCornerShape(22.dp))){
         val backdrop=mapGlass
         if(backdrop!=null&&glassAllowed){
             Canvas(Modifier.matchParentSize().artworkRefraction()){
@@ -396,14 +400,17 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
                 drawRect(Color.Black.copy(alpha=.24f))
             }
         }
-        val buttonColors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=MaterialTheme.colorScheme.secondaryContainer.copy(alpha=if(backdrop!=null&&glassAllowed).80f else 1f))
-        Column(Modifier.padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            FilledTonalIconButton(colors=buttonColors,onClick={follow=!follow},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
+        val buttonColors=IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor=MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha=if(backdrop!=null&&glassAllowed).78f else if(dark).88f else .94f),
+            contentColor=MaterialTheme.colorScheme.onSurface
+        )
+        Column(Modifier.padding(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            FilledTonalIconButton(colors=buttonColors,onClick={follow=!follow;if(follow)autoZoom=true},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
             FilledTonalIconButton(colors=buttonColors,onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
             FilledTonalIconButton(colors=buttonColors,onClick={togglePerspective()},enabled=ready,modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
             if(showZoom){
-                FilledTonalIconButton(colors=buttonColors,onClick={map?.moveCamera(CameraUpdateFactory.zoomIn())},enabled=ready,modifier=Modifier.size(48.dp)){Text("+",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom in"})}
-                FilledTonalIconButton(colors=buttonColors,onClick={map?.moveCamera(CameraUpdateFactory.zoomOut())},enabled=ready,modifier=Modifier.size(48.dp)){Text("−",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom out"})}
+                FilledTonalIconButton(colors=buttonColors,onClick={autoZoom=false;map?.moveCamera(CameraUpdateFactory.zoomIn())},enabled=ready,modifier=Modifier.size(48.dp)){Text("+",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom in"})}
+                FilledTonalIconButton(colors=buttonColors,onClick={autoZoom=false;map?.moveCamera(CameraUpdateFactory.zoomOut())},enabled=ready,modifier=Modifier.size(48.dp)){Text("−",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{contentDescription="Zoom out"})}
             }
         }
         }
