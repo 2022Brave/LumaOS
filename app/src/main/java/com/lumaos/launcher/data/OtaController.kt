@@ -2,6 +2,7 @@ package com.lumaos.launcher.data
 
 import android.content.Context
 import com.lumaos.launcher.BuildConfig
+import com.lumaos.launcher.core.EventLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,17 +20,27 @@ class OtaController private constructor(context:Context){
         // Manual commands wait for a brief progress poll; polls never queue behind verification.
         if(showBusy)gate.lock() else if(!gate.tryLock())return
         if(showBusy)mutableBusy.value=true
-        try{mutableState.value=updater.action()}
+        val prevPhase=mutableState.value.phase
+        try{
+            val next=updater.action()
+            mutableState.value=next
+            if(next.phase!=prevPhase)EventLog.record("OTA","phase=${next.phase} ver=${next.version?:"none"}")
+        }
         catch(e:CancellationException){throw e}
         catch(e:IllegalStateException){
+            val msg=e.message?.takeIf{it.isNotBlank()}?:"Update unavailable or security validation failed. No APK installed."
+            EventLog.record("OTA","error=$msg")
             mutableState.value=OtaState(
                 "error",
-                e.message?.takeIf{it.isNotBlank()}?:"Update unavailable or security validation failed. No APK installed.",
+                msg,
                 version=mutableState.value.version,
                 releaseNotes=mutableState.value.releaseNotes
             )
         }
-        catch(e:Exception){mutableState.value=OtaState("error","Update unavailable or security validation failed. No APK installed.",version=mutableState.value.version,releaseNotes=mutableState.value.releaseNotes)}
+        catch(e:Exception){
+            EventLog.record("OTA","error=${e.javaClass.simpleName}")
+            mutableState.value=OtaState("error","Update unavailable or security validation failed. No APK installed.",version=mutableState.value.version,releaseNotes=mutableState.value.releaseNotes)
+        }
         finally{mutableBusy.value=false;gate.unlock()}
     }
     suspend fun checkAndDownload()=perform{

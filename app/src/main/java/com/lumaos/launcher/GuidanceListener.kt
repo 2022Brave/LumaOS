@@ -41,6 +41,7 @@ class GuidanceListener:NotificationListenerService(){
     }
     override fun onListenerConnected(){
         super.onListenerConnected()
+        EventLog.record("EXT_NAV","listener_connected")
         MediaBridge.connect(this,android.content.ComponentName(this,GuidanceListener::class.java))
         GuidanceBus.connection(true)
         GuidanceBus.bindRefresh{handler.post{refresh()}}
@@ -50,6 +51,7 @@ class GuidanceListener:NotificationListenerService(){
     override fun onNotificationPosted(sbn:StatusBarNotification){if(Provider.fromPackage(sbn.packageName)!=null)refresh()}
     override fun onNotificationRemoved(sbn:StatusBarNotification){if(Provider.fromPackage(sbn.packageName)!=null)refresh(sbn.key)}
     override fun onListenerDisconnected(){
+        EventLog.record("EXT_NAV","listener_disconnected")
         GuidanceBus.bindRefresh(null)
         MediaBridge.disconnect()
         handler.removeCallbacks(tick)
@@ -65,15 +67,19 @@ class GuidanceListener:NotificationListenerService(){
         GuidanceBus.connection(false)
         super.onDestroy()
     }
+    private var lastLoggedKey:String=""
     private fun refresh(excluded:String?=null){
         val notifications=runCatching{activeNotifications}.getOrNull()
         if(notifications==null){
-            if(health.failed())GuidanceBus.snapshot(emptyList())
+            if(health.failed()){
+                EventLog.record("EXT_NAV","active_notifications_unavailable_cleared")
+                GuidanceBus.snapshot(emptyList())
+            }
             return
         }
         health.recovered()
         val nowWall=System.currentTimeMillis()
-        GuidanceBus.snapshot(notifications.filter{it.key!=excluded&&Provider.fromPackage(it.packageName)!=null}.map{sbn->
+        val samples=notifications.filter{it.key!=excluded&&Provider.fromPackage(it.packageName)!=null}.map{sbn->
             val n=sbn.notification
             val e=n.extras
             val ongoing=(n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE))!=0
@@ -92,13 +98,13 @@ class GuidanceListener:NotificationListenerService(){
             }.map{it.trim()}.filter{it.isNotBlank()}.distinct()
             var title=titleParts.firstOrNull().orEmpty()
             var detail=detailParts.filterNot{it==title}.joinToString(" · ")
-            val hasStandardGuidance=title.isNotBlank()&&detail.isNotBlank()&&
-                !title.equals("Maps",ignoreCase=true)&&!title.equals("Google Maps",ignoreCase=true)&&
-                !title.equals("Waze",ignoreCase=true)&&!title.equals("Mappls",ignoreCase=true)
+            val hasStandardGuidance=!isGenericNavTitle(title)&&detail.isNotBlank()
+            var remoteCount=0
             if(!hasStandardGuidance&&ongoing&&!summary){
                 val remote=extractRemoteText(sbn.packageName,n)
+                remoteCount=remote.size
                 if(remote.isNotEmpty()){
-                    if(title.isBlank()||title.equals("Maps",true)||title.equals("Google Maps",true)){
+                    if(isGenericNavTitle(title)){
                         title=remote.first()
                         detail=(remote.drop(1)+detailParts).map{it.trim()}.filter{it.isNotBlank()&&it!=title}.distinct().joinToString(" · ")
                     }else{
@@ -110,11 +116,27 @@ class GuidanceListener:NotificationListenerService(){
                 sbn.postTime,
                 n.`when`.takeIf{w->w>0L&&w<=nowWall+60_000L}?:0L
             )
+            if(ongoing&&!summary){
+                val provider=Provider.fromPackage(sbn.packageName)?.name?:"UNKNOWN"
+                val signature="$provider:$hasStandardGuidance:$remoteCount:${title.isNotBlank()}:${detail.isNotBlank()}:${n.category.orEmpty()}"
+                if(signature!=lastLoggedKey){
+                    lastLoggedKey=signature
+                    EventLog.record("EXT_NAV","sample=$provider std=$hasStandardGuidance rv=$remoteCount cat=${n.category?:"none"}")
+                }
+            }
             NotificationSample(
                 sbn.packageName,sbn.key,n.category,n.channelId,
                 ongoing,summary,title,detail,effectiveTime
             )
-        })
+        }
+        val prevActive=GuidanceBus.session.value.active
+        val prevProvider=GuidanceBus.session.value.guidance?.provider
+        GuidanceBus.snapshot(samples)
+        val nextSession=GuidanceBus.session.value
+        if(nextSession.active!=prevActive||nextSession.guidance?.provider!=prevProvider){
+            lastLoggedKey=""
+            EventLog.record("EXT_NAV",if(nextSession.active)"active=${nextSession.guidance?.provider?.name?:"FILTERED"} count=${nextSession.activeProviders.size}" else "cleared")
+        }
     }
     /** Safe fallback for Google Maps/Waze custom RemoteViews using public SDK inflation only. */
     @Suppress("DEPRECATION")

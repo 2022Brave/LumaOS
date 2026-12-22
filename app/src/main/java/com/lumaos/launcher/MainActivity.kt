@@ -490,6 +490,15 @@ class MainActivity:ComponentActivity(){
                                                 Column(Modifier.weight(1f).clickable(enabled=currentResults){keyboard?.hide();target=d}){
                                                     Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                                                     Text(d.address,style=MaterialTheme.typography.labelSmall,maxLines=if(compact)1 else 2,overflow=TextOverflow.Ellipsis)
+                                                    search.corridorDistances[d.point]?.let{hit->
+                                                        Text(
+                                                            "${formatDistance(hit.aheadM)} ahead · ${formatDistance(hit.straightLineFromRouteM)} off route",
+                                                            style=MaterialTheme.typography.labelSmall,
+                                                            color=MaterialTheme.colorScheme.primary,
+                                                            maxLines=1,
+                                                            overflow=TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                                 TextButton(onClick={keyboard?.hide();target=d},enabled=currentResults){Text("Go")}
                                                 if(!searchKeyboard)TextButton(onClick={saving=d},enabled=currentResults){Text("Save")}
@@ -673,6 +682,26 @@ class MainActivity:ComponentActivity(){
                                                         clipboardService?.setPrimaryClip(android.content.ClipData.newPlainText("LumaOS diagnostics",report))
                                                         localMessage="Diagnostics copied (no GPS coordinates or device IDs)."
                                                     }){Text("Copy summary")}
+                                                }
+                                            }
+                                        }
+                                        item{
+                                            var events by remember{mutableStateOf(EventLog.snapshot())}
+                                            val clipboardService=remember(context){context.getSystemService(android.content.ClipboardManager::class.java)}
+                                            val formatted=EventLog.format(events)
+                                            SignatureSurface(Modifier.fillMaxWidth().testTag("diagnostic-event-log")){
+                                                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                                    Text("Recent diagnostic events",style=MaterialTheme.typography.titleMedium)
+                                                    Text("Local in-memory log for head-unit troubleshooting (no GPS coordinates, destinations, track titles, or notification bodies).",style=MaterialTheme.typography.bodySmall)
+                                                    Text(formatted,style=MaterialTheme.typography.labelSmall,maxLines=14,overflow=TextOverflow.Ellipsis)
+                                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                                        OutlinedButton(onClick={events=EventLog.snapshot()}){Text("Refresh")}
+                                                        OutlinedButton(onClick={
+                                                            clipboardService?.setPrimaryClip(android.content.ClipData.newPlainText("LumaOS events",formatted))
+                                                            localMessage="Recent diagnostic events copied."
+                                                        },enabled=events.isNotEmpty()){Text("Copy events")}
+                                                        TextButton(onClick={EventLog.clear();events=emptyList()},enabled=events.isNotEmpty()){Text("Clear")}
+                                                    }
                                                 }
                                             }
                                         }

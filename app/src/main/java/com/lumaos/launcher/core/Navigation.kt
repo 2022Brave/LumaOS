@@ -58,6 +58,15 @@ fun parseExternalTelemetry(guidance: Guidance): ExternalTelemetry {
     val eta = EXTERNAL_ETA_PATTERN.find(combined)?.groupValues?.get(1)?.trim()
     return ExternalTelemetry(dist?.trim(), duration, eta)
 }
+private val GENERIC_NAV_TITLES = setOf(
+    "maps", "google maps", "waze", "mappls", "mapmyindia", "mapmyindia maps",
+    "navigation", "navigating", "turn-by-turn"
+)
+/** True when a notification title is merely the app label or placeholder rather than a manoeuvre/road. */
+fun isGenericNavTitle(title: String): Boolean {
+    val norm = title.trim().lowercase(java.util.Locale.ROOT)
+    return norm.isBlank() || norm in GENERIC_NAV_TITLES
+}
 object GuidanceReducer {
     fun parse(s: NotificationSample): Guidance? {
         val p = Provider.fromPackage(s.pkg) ?: return null

@@ -109,6 +109,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                             AlbumArtwork(media,Modifier.size(minOf(panelWidth*.36f,panelHeight-16.dp).coerceAtLeast(48.dp)),glassMusic=glass)
                         }
                         Column(Modifier.weight(.60f).fillMaxHeight().then(if(glass)Modifier.musicGlassChrome().padding(horizontal=8.dp,vertical=4.dp).testTag("luma-glass-controls")else Modifier),verticalArrangement=Arrangement.Center){
+                            if(media.sessions.size>1&&panelHeight>=190.dp)SessionSwitcher(media)
                             Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             if(panelHeight>=125.dp)Text(media.artist.ifBlank{media.appName},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             if(panelHeight>=(if(glass)174.dp else 166.dp))MediaProgress(media,richMotion,showTimes=panelHeight>=(if(glass)220.dp else 210.dp)){message="Seek unavailable"}
@@ -176,8 +177,21 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     }
     }
 }
+@Composable private fun SessionSwitcher(media:MediaSnapshot){
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+        media.sessions.forEach{session->
+            val active=session.packageName==media.packageName
+            FilterChip(
+                selected=active,
+                onClick={MediaBridge.selectSession(session.packageName)},
+                label={Text(if(session.playing)"▸ ${session.appName}" else session.appName,maxLines=1,overflow=TextOverflow.Ellipsis)}
+            )
+        }
+    }
+}
 @Composable private fun TrackDetails(media:MediaSnapshot){
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
+        if(media.sessions.size>1)SessionSwitcher(media)
         Text(media.appName.uppercase(),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary,maxLines=1,overflow=TextOverflow.Ellipsis)
         Text(media.title.ifBlank{"Unknown track"},style=MaterialTheme.typography.headlineMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
         Text(media.artist.ifBlank{"Unknown artist"},style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
