@@ -17,13 +17,15 @@ import com.lumaos.launcher.core.*
 @Composable internal fun JoinedCockpit(
     family:VisualFamily,native:LumaViewModel.NativeState,speed:Float?,warning:Boolean,
     navigation:@Composable ()->Unit,map:@Composable (Modifier)->Unit,media:@Composable (Modifier)->Unit,
-    modifier:Modifier=Modifier
+    modifier:Modifier=Modifier,
+    statusStrip:(@Composable (Modifier)->Unit)?=null
 ){
     val panel=MaterialTheme.colorScheme.surfaceContainer
     BoxWithConstraints(modifier.background(panel).testTag("joined-${family.name}")){
         // Capture constraints before entering nested Row/Column DSL scopes.
         val viewportWidth=maxWidth
         val viewportHeight=maxHeight
+        val showStatus=statusStrip!=null&&viewportHeight>=360.dp
         val wide=cockpitGeometry(viewportWidth.value,viewportHeight.value)!=CockpitGeometry.PORTRAIT
         val roomy=wide&&viewportWidth>=760.dp&&viewportHeight>=300.dp
         val start=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
@@ -37,6 +39,7 @@ import com.lumaos.launcher.core.*
             // A complete guidance rail above a single, wide map and independent media panel.
             // All horizontal insets live inside the rail's background, never outside the canvas.
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(both))
                 if(wide&&viewportWidth>=680.dp&&viewportHeight>=300.dp){
                     Row(Modifier.fillMaxWidth().then(both),horizontalArrangement=Arrangement.spacedBy(gap),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                         SignatureSpeed(speed,warning,Modifier.width((viewportWidth*.15f).coerceIn(84.dp,140.dp)).height(console))
@@ -78,6 +81,7 @@ import com.lumaos.launcher.core.*
                 Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                     media(Modifier.weight(.40f).fillMaxHeight().then(start))
                     Column(Modifier.weight(.60f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(end))
                         Box(Modifier.fillMaxWidth().then(end)){navigation()}
                         map(Modifier.weight(1f).fillMaxWidth())
                         Row(Modifier.fillMaxWidth().then(end).height(console),horizontalArrangement=Arrangement.spacedBy(gap)){
@@ -88,6 +92,7 @@ import com.lumaos.launcher.core.*
                 }
             }else{
                 Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                    if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(both))
                     Box(Modifier.fillMaxWidth().then(both)){navigation()}
                     map(Modifier.fillMaxWidth().weight(1f))
                     Row(Modifier.fillMaxWidth().then(both).height(console),horizontalArrangement=Arrangement.spacedBy(gap)){
@@ -104,6 +109,7 @@ import com.lumaos.launcher.core.*
                 VisualFamily.MONOLITH->Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                     map(Modifier.weight(.64f).fillMaxHeight())
                     Column(Modifier.weight(.36f).fillMaxHeight().then(end),verticalArrangement=Arrangement.spacedBy(gap)){
+                        if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth())
                         navigation()
                         Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SignatureSpeed(speed,warning,Modifier.weight(.42f).fillMaxHeight())
@@ -113,6 +119,7 @@ import com.lumaos.launcher.core.*
                     }
                 }
                 VisualFamily.CONTINUUM->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                    if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(both))
                     map(Modifier.weight(1f).fillMaxWidth())
                     Row(Modifier.fillMaxWidth().height(rail).then(both),horizontalArrangement=Arrangement.spacedBy(gap)){
                         SignatureSpeed(speed,warning,Modifier.weight(.17f).fillMaxHeight())
@@ -126,6 +133,7 @@ import com.lumaos.launcher.core.*
                 else->if(roomy){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                         Column(Modifier.weight(.25f).fillMaxHeight().then(start),verticalArrangement=Arrangement.spacedBy(gap)){
+                            if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth())
                             navigation()
                             SignatureSpeed(speed,warning,Modifier.weight(1f).fillMaxWidth())
                             CompactJourney(native,Modifier.fillMaxWidth().height(64.dp))
@@ -136,6 +144,7 @@ import com.lumaos.launcher.core.*
                 }else{
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                         Column(Modifier.weight(.43f).fillMaxHeight().then(start),verticalArrangement=Arrangement.spacedBy(gap)){
+                            if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth())
                             navigation()
                             Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)){
                                 SignatureSpeed(speed,warning,Modifier.weight(.42f).fillMaxHeight())
@@ -149,6 +158,7 @@ import com.lumaos.launcher.core.*
             }
         }else{
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(both))
                 if(family==VisualFamily.MERIDIAN){
                     Box(Modifier.fillMaxWidth().then(both)){navigation()}
                 }else if(family==VisualFamily.MONOLITH){

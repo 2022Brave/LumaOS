@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 enum class SearchSource{NONE,PHOTON,SAVED}
-data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null,val resultQuery:String="",val resultCountry:String?=null,val source:SearchSource=SearchSource.NONE){
+data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null,val resultQuery:String="",val resultCountry:String?=null,val source:SearchSource=SearchSource.NONE,val resultHint:String?=null){
     fun matches(query:String,country:String?)=resultQuery==query.trim()&&resultCountry==country
 }
 class LumaViewModel(app:Application):AndroidViewModel(app){
@@ -463,7 +463,12 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
             if(pause>0)delay(pause)
             val now=SystemClock.elapsedRealtime()
             lastQueryAt=now
-            val bias=gps.fixes.value?.takeIf{it.usable(now)}?.point
+            val nativeState=_native.value
+            val activeRoute=nativeState.route
+            val activeProgress=nativeState.progress?.takeIf{!nativeState.busy&&!it.arrived&&confirmedRouteMatch(it)}
+            val routeBiased=activeRoute!=null&&activeProgress!=null
+            val bias=if(routeBiased)PitSearch.anchor(activeRoute!!,activeProgress!!.alongM) else gps.fixes.value?.takeIf{it.usable(now)}?.point
+            val hint=if(routeBiased)"Biased ahead along active route" else null
             try{
                 val online=photon.search(poi.query,bias,osmTag=poi.osmTag,country=country)
                 if(generation==searchGeneration){
@@ -472,7 +477,8 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                         error=if(online.isEmpty())"No nearby ${poi.label.lowercase()} results found." else null,
                         resultQuery=poi.label,
                         resultCountry=country,
-                        source=if(online.isNotEmpty())SearchSource.PHOTON else SearchSource.NONE
+                        source=if(online.isNotEmpty())SearchSource.PHOTON else SearchSource.NONE,
+                        resultHint=if(online.isNotEmpty())hint else null
                     )
                 }
             }catch(e:CancellationException){throw e}

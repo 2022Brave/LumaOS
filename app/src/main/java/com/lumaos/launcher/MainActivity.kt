@@ -129,6 +129,12 @@ class MainActivity:ComponentActivity(){
         true
     }
     var autoImmersive by remember{mutableStateOf(prefs.getBoolean("auto_immersive",true))}
+    var mapNightDim by remember{mutableIntStateOf(sanitizeMapNightDim(prefs.getInt("map_night_dim",0)))}
+    fun saveMapNightDim(percent:Int){
+        val next=sanitizeMapNightDim(percent)
+        mapNightDim=next
+        prefs.edit().putInt("map_night_dim",next).apply()
+    }
     // 2.0.9 baseline is the conservative renderer; don't carry the old experiment into the stability test.
     remember{
         if(!prefs.getBoolean("stable_renderer_209",false)){
@@ -313,7 +319,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31),LocalMapNightDim provides mapNightDim){
     // The old per-second dashboard recomposition also happened to drive auto-night.
     // Keep that feature independent of GPS, media and the clock shown on Cockpit.
     var hour by remember(themeMode){mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))}
@@ -378,7 +384,7 @@ class MainActivity:ComponentActivity(){
                                 )
                             }
                             "Apps"->AppDrawer(launcherCatalog,true)
-                            "Control"->ControlCentre(activity,valid,true,automotiveStatus,launcherCatalog)
+                            "Control"->ControlCentre(activity,valid,true,automotiveStatus,launcherCatalog,mapNightDim=mapNightDim,onMapNightDim=::saveMapNightDim)
                             "Music"->Box(Modifier.fillMaxSize()){
                                 MusicPanel(media,cockpit.music,uiMotion.level>=2,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true,onLaunchPlayer={
                                     val preferredPkg=launcherCatalog.preferredMusic()
@@ -444,7 +450,7 @@ class MainActivity:ComponentActivity(){
                                 val poiMode=query.trim().length<3&&search.resultQuery in QUICK_POIS.map{it.label}
                                 val currentResults=if(poiMode)search.results.isNotEmpty() else search.matches(query,country)
                                 if(search.busy)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-                                if(!compact||search.error!=null)Text(search.error?:if(search.busy)"Updating results…" else if(poiMode)"Showing nearby ${search.resultQuery.lowercase()}" else if(!currentResults&&query.trim().length>=3)"Previous results — updating" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.labelSmall,maxLines=2)
+                                if(!compact||search.error!=null||search.resultHint!=null)Text(search.error?:if(search.busy)"Updating results…" else if(poiMode)listOfNotNull("Showing nearby ${search.resultQuery.lowercase()}",search.resultHint).joinToString(" · ") else if(!currentResults&&query.trim().length>=3)"Previous results — updating" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.labelSmall,maxLines=2)
                                 if(query.trim().length<3&&!searchKeyboard){
                                     if(homeDestination!=null||workDestination!=null){
                                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -517,7 +523,24 @@ class MainActivity:ComponentActivity(){
                                     Text(settingsSection?.title?:"Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
                                 }}
                                 when(settingsSection){
-                                    null->items(SettingsSection.entries,key={it.name}){section->SettingsSectionTile(section){settingsSectionName=section.name}}
+                                    null->{
+                                        items(SettingsSection.entries,key={it.name}){section->SettingsSectionTile(section){settingsSectionName=section.name}}
+                                        item{
+                                            val gpsDiag by vm.gps.diagnostics.collectAsStateWithLifecycle()
+                                            SignatureSurface(Modifier.fillMaxWidth().testTag("quick-vehicle-setup")){
+                                                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                                    Text("Vehicle & setup overview",style=MaterialTheme.typography.titleMedium)
+                                                    Text("${makes[make]} · ${palettes[palette].name} (${themeMode.label}) · ${if(cockpit.mapFirst)"RHD" else "LHD"}",style=MaterialTheme.typography.bodySmall)
+                                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                                        AssistChip(onClick={settingsSectionName=SettingsSection.APPEARANCE.name},label={Text("Theme")})
+                                                        AssistChip(onClick={settingsSectionName=SettingsSection.COCKPIT.name},label={Text(if(cockpit.mapFirst)"RHD" else "LHD")})
+                                                        AssistChip(onClick=allowLocation,label={Text(if(gpsDiag.precisePermission)"Location ready" else "Allow location")})
+                                                        AssistChip(onClick=allowNotifications,label={Text(if(connected)"Nav access on" else "Enable nav access")})
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     SettingsSection.APPEARANCE->{
                                         
                                         item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
@@ -538,6 +561,15 @@ class MainActivity:ComponentActivity(){
                                                 FilterChip(selected=!cockpit.mapFirst,onClick={saveCockpit(cockpit.copy(mapFirst=false))},label={Text("Left-hand drive (LHD)")})
                                             }
                                             Text("Places speed, guidance, and media controls on the side nearest the driver in Signature split.",style=MaterialTheme.typography.bodySmall)
+                                        }}
+                                        item{Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                            Text("Night map dimming",style=MaterialTheme.typography.titleMedium)
+                                            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                                MAP_NIGHT_DIM_PRESETS.forEach{pct->
+                                                    FilterChip(selected=mapNightDim==pct,onClick={saveMapNightDim(pct)},label={Text(if(pct==0)"Off" else "$pct%")})
+                                                }
+                                            }
+                                            Text("Reduces glare from dark-mode map tiles on night highways while keeping markers and controls bright.",style=MaterialTheme.typography.bodySmall)
                                         }}
 
                                         item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
@@ -576,6 +608,16 @@ class MainActivity:ComponentActivity(){
                                         item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
                                     }
                                     SettingsSection.PERMISSIONS->{
+                                        item{
+                                            val gpsDiag by vm.gps.diagnostics.collectAsStateWithLifecycle()
+                                            SignatureSurface(Modifier.fillMaxWidth()){
+                                                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                                    Text("Current access",style=MaterialTheme.typography.titleMedium)
+                                                    Text("Location: ${if(gpsDiag.precisePermission)"Precise access granted" else "Permission required"}",style=MaterialTheme.typography.bodySmall)
+                                                    Text("Notification access (external nav & media): ${if(connected)"Connected" else "Not enabled"}",style=MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                        }
                                         if(android.os.Build.VERSION.SDK_INT>=33)item{TextButton(onClick={notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)}){Text("Allow navigation notification")}}
                                         item{Button(onClick=allowLocation){Text("Location access")}}
                                         item{Button(onClick=allowNotifications){Text("Notification access")}}
@@ -591,7 +633,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                     SettingsSection.ADVANCED->{
                                         item{
-                                            val clipboard=androidx.compose.ui.platform.LocalClipboardManager.current
+                                            val clipboardService=remember(context){context.getSystemService(android.content.ClipboardManager::class.java)}
                                             val gpsDiag by vm.gps.diagnostics.collectAsStateWithLifecycle()
                                             val metrics=context.resources.displayMetrics
                                             val report=formatDiagnosticsReport(
@@ -628,7 +670,7 @@ class MainActivity:ComponentActivity(){
                                                     Text("Device & runtime summary",style=MaterialTheme.typography.titleMedium)
                                                     Text(report,style=MaterialTheme.typography.bodySmall)
                                                     OutlinedButton(onClick={
-                                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(report))
+                                                        clipboardService?.setPrimaryClip(android.content.ClipData.newPlainText("LumaOS diagnostics",report))
                                                         localMessage="Diagnostics copied (no GPS coordinates or device IDs)."
                                                     }){Text("Copy summary")}
                                                 }

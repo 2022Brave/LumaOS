@@ -36,3 +36,9 @@ fun weatherGrid(point:Coordinates)=Coordinates(round(point.lat*20)/20,round(poin
 fun weatherLabel(code:Int)=when(code){
     0->"Clear";1,2->"Partly cloudy";3->"Overcast";45,48->"Fog";51,53,55,56,57->"Drizzle";61,63,65,66,67,80,81,82->"Rain";71,73,75,77,85,86->"Snow";95,96,99->"Thunderstorm";else->"Conditions unavailable"
 }
+
+val MAP_NIGHT_DIM_PRESETS=listOf(0,15,30,45)
+fun sanitizeMapNightDim(percent:Int):Int=percent.coerceIn(0,50)
+/** Dim only the dark basemap canvas while keeping markers, controls and daylight mode crisp. */
+fun mapNightDimAlpha(percent:Int,dark:Boolean):Float=if(dark)sanitizeMapNightDim(percent)/100f else 0f
+

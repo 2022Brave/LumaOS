@@ -79,6 +79,7 @@ val LocalImmersiveMap=compositionLocalOf{false}
 val LocalExperimentalMapEffects=compositionLocalOf{false}
 val LocalMapTextureSurface=compositionLocalOf{false}
 val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
+val LocalMapNightDim=compositionLocalOf{0}
 
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     LiveMap(fix,route,modifier,progress=null,onPin=onPin)
@@ -105,7 +106,7 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
     val texture=LocalMapTextureSurface.current
     // Choose once per native view. TextureView integrates with Compose overlays on capable phones;
     // retain the less expensive SurfaceView on the Android 11 / 4GB head unit.
-    val view=remember(context){MapLibre.getInstance(context);MapView(context,org.maplibre.android.maps.MapLibreMapOptions().textureMode(texture)).apply{onCreate(null)}}
+    val view=remember(context){MapLibre.getInstance(context);MapView(context,org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(context).textureMode(texture)).apply{onCreate(null)}}
     var map by remember{mutableStateOf<MapLibreMap?>(null)}
     var ready by remember{mutableStateOf(false)}
     var styleTimedOut by remember{mutableStateOf(false)}
@@ -386,7 +387,10 @@ val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
     BoxWithConstraints(modifier.testTag("live-map").semantics{this[LiveMapIdentity]=identity}){
         val showZoom=maxHeight>=340.dp
         val controlAnimMs=if(motion.level<=0)0 else 180
+        val nightDimAlpha=mapNightDimAlpha(LocalMapNightDim.current,dark)
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width},onReset=null,onRelease={retirement.release()})
+        // Pure visual dimming scrim; no pointer input modifier so pan/zoom/pin pass through intact.
+        if(ready&&nightDimAlpha>0f)Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=nightDimAlpha)))
         if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())
         AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)),
             enter=fadeIn(tween(controlAnimMs)),exit=fadeOut(tween(controlAnimMs))){
