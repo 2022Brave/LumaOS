@@ -41,7 +41,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
-fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier,onStyleSettings:(()->Unit)?=null,dedicated:Boolean=false){
+fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier,onStyleSettings:(()->Unit)?=null,dedicated:Boolean=false,onLaunchPlayer:(()->Unit)?=null){
     val glass=style==MusicStyle.LUMA_GLASS
     val baseScheme=MaterialTheme.colorScheme
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
@@ -64,7 +64,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val background=if(glass)Color.Transparent else Color.Black
     val textColor=Color.White
     val joined=LocalJoinedCockpit.current
-    val panelShape=RoundedCornerShape(if(joined)8.dp else 28.dp)
+    val panelShape=RoundedCornerShape(if(joined)10.dp else 24.dp)
     Card(modifier,shape=panelShape,colors=CardDefaults.cardColors(containerColor=background,contentColor=textColor)){
         BoxWithConstraints(Modifier.fillMaxSize().then(if(glass)Modifier.border(1.dp,glassRim(),panelShape)else Modifier)){
             val panelWidth = maxWidth
@@ -89,7 +89,10 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
                 Column(Modifier.align(Alignment.Center).padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text("Music",style=MaterialTheme.typography.headlineSmall)
                     Text(if(media.connected)"Start music in a compatible player" else "Enable notification access to control your music")
-                    if(!media.connected)Button(onClick=allowNotifications){Text("Enable access")}
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        if(!media.connected)Button(onClick=allowNotifications){Text("Enable access")}
+                        if(onLaunchPlayer!=null)FilledTonalButton(onClick=onLaunchPlayer){Text("Open player")}
+                    }
                 }
             }else{
                 val controls: @Composable () -> Unit = {

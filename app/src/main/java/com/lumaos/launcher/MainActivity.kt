@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,13 +81,13 @@ class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Draw the window behind the cutout instead of accepting an OEM letterbox.
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
+        enableEdgeToEdge(
+            statusBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         window.attributes=window.attributes.apply{
             layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        window.statusBarColor=android.graphics.Color.TRANSPARENT
-        window.navigationBarColor=android.graphics.Color.TRANSPARENT
         val devicePerformance=DevicePerformance(this)
         setContent{LumaApp(this,vm,devicePerformance,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
     }
@@ -168,8 +170,10 @@ class MainActivity:ComponentActivity(){
     val media by MediaBridge.state.collectAsStateWithLifecycle()
     var editCockpit by remember{mutableStateOf(false)}
     var resizeCockpit by remember{mutableStateOf(false)}
-    var make by remember{mutableIntStateOf(prefs.getInt("make",legacy.getInt("luma_make",0)).coerceIn(makes.indices))}
-    var palette by remember{mutableIntStateOf(prefs.getInt("palette",legacy.getInt("luma_palette",0).takeIf{it>0}?.minus(1)?:defaultPalettes[make]).coerceIn(palettes.indices))}
+    val defaultMake=if(legacy.contains("luma_make"))legacy.getInt("luma_make",1) else 1
+    var make by remember{mutableIntStateOf(prefs.getInt("make",defaultMake).coerceIn(makes.indices))}
+    val defaultPalette=legacy.getInt("luma_palette",0).takeIf{it>0}?.minus(1)?:defaultPalettes[make]
+    var palette by remember{mutableIntStateOf(prefs.getInt("palette",defaultPalette).coerceIn(palettes.indices))}
     var page by rememberSaveable{mutableStateOf("Cockpit")}
     var settingsSectionName by rememberSaveable{mutableStateOf("")}
     val settingsSection=SettingsSection.entries.firstOrNull{it.name==settingsSectionName}
@@ -184,12 +188,29 @@ class MainActivity:ComponentActivity(){
     val pit by vm.pit.collectAsStateWithLifecycle()
     val original by vm.originalDestination.collectAsStateWithLifecycle()
     val preferred by vm.preferredProvider.collectAsStateWithLifecycle()
+    val recents by vm.recents.collectAsStateWithLifecycle()
     val exportBackup=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->uri?.let(vm::exportPlaces)}
     val importBackup=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->uri?.let(vm::importPlaces)}
     val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){}
     var showPit by remember{mutableStateOf(false)}
     val connected by vm.connected.collectAsStateWithLifecycle()
     val saved by vm.places.collectAsStateWithLifecycle()
+    val homeDestination=remember(saved){RecentDestinationsPolicy.findShortcut(saved.map{it.category to it.destination()},"Home")}
+    val workDestination=remember(saved){RecentDestinationsPolicy.findShortcut(saved.map{it.category to it.destination()},"Work")}
+    val capabilities=remember(activity){VehicleCapabilities(activity)}
+    var wifiActive by remember{mutableStateOf<Boolean?>(null)}
+    var btConnected by remember{mutableStateOf(false)}
+    LaunchedEffect(lifecycle,capabilities){
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            while(true){
+                val snap=capabilities.snapshot()
+                if(snap.wifi!=wifiActive)wifiActive=snap.wifi
+                val bt=snap.bluetooth=="A2DP connected"
+                if(bt!=btConnected)btConnected=bt
+                delay(15000)
+            }
+        }
+    }
     val search by vm.search.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val now=remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
@@ -344,13 +365,28 @@ class MainActivity:ComponentActivity(){
                                 original=original,onResume=vm::resumeAfterPit,recovery=if(externalActive)null else recovery,
                                 onRecover={vm.resumeRecoveredJourney();page="Map"},onDiscard=vm::discardRecovery,
                                 externalActive=externalActive,onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap,
-                                activeProviders=activeProviders,onSelectProvider=vm::preferExternal
+                                activeProviders=activeProviders,onSelectProvider=vm::preferExternal,
+                                wifiActive=wifiActive,btConnected=btConnected,
+                                onLaunchPlayer={
+                                    val preferredPkg=launcherCatalog.preferredMusic()
+                                    if(preferredPkg==null||!launcherCatalog.launch(preferredPkg)){
+                                        localMessage="Set a preferred music player in Apps › Customize."
+                                        page="Apps"
+                                    }
+                                },
+                                homeDestination=homeDestination,workDestination=workDestination,onQuickDestination={d->target=d}
                                 )
                             }
                             "Apps"->AppDrawer(launcherCatalog,true)
                             "Control"->ControlCentre(activity,valid,true,automotiveStatus,launcherCatalog)
                             "Music"->Box(Modifier.fillMaxSize()){
-                                MusicPanel(media,cockpit.music,uiMotion.level>=2,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true)
+                                MusicPanel(media,cockpit.music,uiMotion.level>=2,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true,onLaunchPlayer={
+                                    val preferredPkg=launcherCatalog.preferredMusic()
+                                    if(preferredPkg==null||!launcherCatalog.launch(preferredPkg)){
+                                        localMessage="Set a preferred music player in Apps › Customize."
+                                        page="Apps"
+                                    }
+                                })
                             }
                             "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(recovery!=null&&native.route==null&&!native.busy&&!externalActive){
@@ -368,10 +404,18 @@ class MainActivity:ComponentActivity(){
                                 Box(Modifier.weight(1f).fillMaxWidth()){
                                     sharedMap(Modifier.fillMaxSize())
                                     if(!fullScreen&&native.route==null&&!native.busy&&!externalActive){
-                                        Box(Modifier.align(Alignment.TopCenter)
+                                        Column(Modifier.align(Alignment.TopCenter)
                                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                                            .padding(horizontal=12.dp,vertical=10.dp).widthIn(max=440.dp)){
+                                            .padding(horizontal=12.dp,vertical=10.dp).widthIn(max=440.dp),
+                                            horizontalAlignment=Alignment.CenterHorizontally,
+                                            verticalArrangement=Arrangement.spacedBy(6.dp)){
                                             DestinationStrip(onSearch={page="Search"},title="Find destination")
+                                            if(homeDestination!=null||workDestination!=null){
+                                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                                    homeDestination?.let{d->FilledTonalButton(onClick={target=d}){Text("Home")}}
+                                                    workDestination?.let{d->FilledTonalButton(onClick={target=d}){Text("Work")}}
+                                                }
+                                            }
                                         }
                                     }else if(!fullScreen&&(overlayMap||native.route==null)){
                                         FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=6.dp)){Text("Find destination")}
@@ -397,10 +441,43 @@ class MainActivity:ComponentActivity(){
                                     FilterChip(!worldwide,{worldwide=false},{Text("Region: "+java.util.Locale.Builder().setRegion(region).build().displayCountry)})
                                     FilterChip(worldwide,{worldwide=true},{Text("Worldwide")})
                                 }
-                                val currentResults=search.matches(query,country)
+                                val poiMode=query.trim().length<3&&search.resultQuery in QUICK_POIS.map{it.label}
+                                val currentResults=if(poiMode)search.results.isNotEmpty() else search.matches(query,country)
                                 if(search.busy)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-                                if(!compact||search.error!=null)Text(search.error?:if(search.busy)"Updating results…" else if(!currentResults&&query.trim().length>=3)"Previous results — updating" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.labelSmall,maxLines=2)
+                                if(!compact||search.error!=null)Text(search.error?:if(search.busy)"Updating results…" else if(poiMode)"Showing nearby ${search.resultQuery.lowercase()}" else if(!currentResults&&query.trim().length>=3)"Previous results — updating" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.labelSmall,maxLines=2)
+                                if(query.trim().length<3&&!searchKeyboard){
+                                    if(homeDestination!=null||workDestination!=null){
+                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            homeDestination?.let{d->FilledTonalButton(onClick={keyboard?.hide();target=d},modifier=Modifier.weight(1f)){Text("Home · ${d.name}",maxLines=1,overflow=TextOverflow.Ellipsis)}}
+                                            workDestination?.let{d->FilledTonalButton(onClick={keyboard?.hide();target=d},modifier=Modifier.weight(1f)){Text("Work · ${d.name}",maxLines=1,overflow=TextOverflow.Ellipsis)}}
+                                        }
+                                    }
+                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                        QUICK_POIS.forEach{poi->
+                                            AssistChip(onClick={keyboard?.hide();vm.searchPoi(poi,country=country)},label={Text(poi.label)})
+                                        }
+                                    }
+                                }
                                 LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("destination-results"),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                                    if(query.trim().length<3&&!poiMode&&!search.busy&&recents.isNotEmpty()){
+                                        item{
+                                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                                Text("Recent destinations",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.weight(1f))
+                                                TextButton(onClick=vm::clearRecents){Text("Clear")}
+                                            }
+                                        }
+                                        items(recents,key={d->"recent:${d.point.lat},${d.point.lon}"}){d->
+                                            Card(Modifier.fillMaxWidth()){
+                                                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                                    Column(Modifier.weight(1f).clickable{keyboard?.hide();target=d}){
+                                                        Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                                        if(d.address.isNotBlank())Text(d.address,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                                    }
+                                                    TextButton(onClick={keyboard?.hide();target=d}){Text("Go")}
+                                                }
+                                            }
+                                        }
+                                    }
                                     items(search.results.distinctBy{it.point},key={d->"${d.point.lat},${d.point.lon}"}){d->
                                         Card(Modifier.fillMaxWidth()){
                                             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
@@ -454,6 +531,14 @@ class MainActivity:ComponentActivity(){
                                             Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Hide controls after 5 seconds. Touch or press Back to reveal; map gestures do not trigger a resize.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(autoImmersive,{autoImmersive=it;prefs.edit().putBoolean("auto_immersive",it).apply()})
                                         }}
+                                        item{Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                            Text("Driver side ergonomics",style=MaterialTheme.typography.titleMedium)
+                                            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                                FilterChip(selected=cockpit.mapFirst,onClick={saveCockpit(cockpit.copy(mapFirst=true))},label={Text("Right-hand drive (RHD)")})
+                                                FilterChip(selected=!cockpit.mapFirst,onClick={saveCockpit(cockpit.copy(mapFirst=false))},label={Text("Left-hand drive (LHD)")})
+                                            }
+                                            Text("Places speed, guidance, and media controls on the side nearest the driver in Signature split.",style=MaterialTheme.typography.bodySmall)
+                                        }}
 
                                         item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
                                         // Keep each selectable family in its own lazy item. Large nested
@@ -505,6 +590,50 @@ class MainActivity:ComponentActivity(){
                                         item{UpdatePanel(controller=ota,navigating=nativeActive||externalActive)}
                                     }
                                     SettingsSection.ADVANCED->{
+                                        item{
+                                            val clipboard=androidx.compose.ui.platform.LocalClipboardManager.current
+                                            val gpsDiag by vm.gps.diagnostics.collectAsStateWithLifecycle()
+                                            val metrics=context.resources.displayMetrics
+                                            val report=formatDiagnosticsReport(
+                                                DiagnosticsInput(
+                                                    versionName=BuildConfig.VERSION_NAME,
+                                                    versionCode=BuildConfig.VERSION_CODE,
+                                                    androidRelease=android.os.Build.VERSION.RELEASE.orEmpty(),
+                                                    sdkInt=android.os.Build.VERSION.SDK_INT,
+                                                    abi=android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),
+                                                    cpuCores=Runtime.getRuntime().availableProcessors(),
+                                                    totalRamMb=device.memoryMb,
+                                                    lowRam=device.lowRam,
+                                                    memoryPressure=device.memoryPressure,
+                                                    screenPx="${metrics.widthPixels}x${metrics.heightPixels}",
+                                                    densityDpi=metrics.densityDpi,
+                                                    refreshRatesHz=device.refreshRates,
+                                                    currentRefreshHz=device.currentRefreshHz,
+                                                    thermalStatus=device.reportedThermal,
+                                                    powerSave=device.powerSave,
+                                                    gpsPermission=gpsDiag.precisePermission,
+                                                    gpsListeners=gpsDiag.registered,
+                                                    notificationAccess=connected,
+                                                    themeMode=themeMode.label,
+                                                    paletteName=palettes[palette].name,
+                                                    cockpitFamily=cockpit.family.label,
+                                                    musicStyle=cockpit.music.label,
+                                                    motionLevel=motionBudget.level,
+                                                    motionRefreshHz=motionBudget.refreshHz,
+                                                    automotiveOs=automotiveStatus.automotiveOs
+                                                )
+                                            )
+                                            SignatureSurface(Modifier.fillMaxWidth()){
+                                                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                                    Text("Device & runtime summary",style=MaterialTheme.typography.titleMedium)
+                                                    Text(report,style=MaterialTheme.typography.bodySmall)
+                                                    OutlinedButton(onClick={
+                                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(report))
+                                                        localMessage="Diagnostics copied (no GPS coordinates or device IDs)."
+                                                    }){Text("Copy summary")}
+                                                }
+                                            }
+                                        }
                                         item{BenchmarkPanel(activity,true)}
                                         item{EnergyPanel(true)}
                                         item{Text("LumaOS ${BuildConfig.VERSION_NAME} · GPL-3.0. Source: github.com/2022Brave/LumaOS. Original StradaOS project credited in repository.")}
@@ -571,13 +700,13 @@ class MainActivity:ComponentActivity(){
         }
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
             Text("Choose navigation provider")
-            TextButton(onClick={vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text("LumaOS · native route")}
+            TextButton(onClick={vm.recordRecent(d);vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text("LumaOS · native route")}
             if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
                 TextButton(onClick={
                     val lat=d.point.lat;val lon=d.point.lon
                     val uri=when(p){Provider.GOOGLE->Uri.parse("google.navigation:q=$lat,$lon");Provider.WAZE->Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes");else->Uri.parse("geo:$lat,$lon?q=$lat,$lon")}
-                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.pauseNativeForExternal();vm.preferExternal(p);target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
+                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.recordRecent(d);vm.pauseNativeForExternal();vm.preferExternal(p);target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
                 }){Text(p.label)}
             }
             if(externalActive)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)

@@ -39,7 +39,10 @@ fun CockpitScreen(
     onMusic:()->Unit,onStop:()->Unit,onPermission:()->Unit,onLocation:()->Unit,onPin:(Coordinates)->Unit,
     onPit:()->Unit,original:Destination?,onResume:()->Unit,recovery:Destination?,onRecover:()->Unit,
     onDiscard:()->Unit,pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,onVisualSetup:()->Unit=onCustomize,onControls:()->Unit=onVisualSetup,sharedMap:(@Composable (Modifier)->Unit)?=null,externalActive:Boolean=guidance!=null,
-    activeProviders:Set<Provider> = emptySet(),onSelectProvider:((Provider?)->Unit)?=null
+    activeProviders:Set<Provider> = emptySet(),onSelectProvider:((Provider?)->Unit)?=null,
+    wifiActive:Boolean?=null,btConnected:Boolean=false,
+    onLaunchPlayer:(()->Unit)?=null,
+    homeDestination:Destination?=null,workDestination:Destination?=null,onQuickDestination:((Destination)->Unit)?=null
 ){
     val rich=LocalMotionBudget.current.continuous
     // Move the same composition between row/column parents instead of destroying the map.
@@ -51,9 +54,10 @@ fun CockpitScreen(
     val latestStyle by rememberUpdatedState(config.music)
     val latestRich by rememberUpdatedState(rich)
     val latestPermission by rememberUpdatedState(onPermission)
+    val latestLaunchPlayer by rememberUpdatedState(onLaunchPlayer)
     val localMap=remember{movableContentOf<Modifier>{m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(latestFix,latestRoute,m,onPin=latestPin)}}}
     val retainedMap=sharedMap?:localMap
-    val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->paneState.SaveableStateProvider("cockpit-media"){MusicPanel(latestMedia,latestStyle,latestRich,compact,latestPermission,m.orientationReflow(horizontal=false))}}}
+    val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->paneState.SaveableStateProvider("cockpit-media"){MusicPanel(latestMedia,latestStyle,latestRich,compact,latestPermission,m.orientationReflow(horizontal=false),onLaunchPlayer=latestLaunchPlayer)}}}
     CompositionLocalProvider(LocalJoinedCockpit provides true){
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)){
         val availableHeight=maxHeight
@@ -67,7 +71,7 @@ fun CockpitScreen(
             NavigationIsland(native,guidance,onSearch,onStop,onPit,original,onResume,compact=true,externalActive=externalActive,activeProviders=activeProviders,onSelectProvider=onSelectProvider)
         }
         val statusStrip: @Composable (Modifier) -> Unit = {m->
-            CockpitStatusStrip(dashboardInfo,fix,onControls,m)
+            CockpitStatusStrip(dashboardInfo,fix,onControls,m,wifiActive=wifiActive,btConnected=btConnected)
         }
         val speedTile: @Composable (Modifier) -> Unit = {m->SignatureSpeed(speed,dashboardInfo.overspeed,m)}
         val mediaTile: @Composable (Modifier) -> Unit = {m->retainedMedia(m.testTag("cockpit-music-panel"),true)}
@@ -110,7 +114,21 @@ fun CockpitScreen(
                                         speedTile(Modifier.weight(if(native.route!=null).50f else 1f).fillMaxHeight())
                                         if(native.route!=null)CompactJourney(native,Modifier.weight(.50f).fillMaxHeight())
                                     }
-                                    if(pinnedName!=null&&native.route==null&&!externalActive&&availableHeight>=380.dp){
+                                    val showQuickRow=native.route==null&&!externalActive&&availableHeight>=380.dp&&onQuickDestination!=null&&(homeDestination!=null||workDestination!=null)
+                                    if(showQuickRow){
+                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                            homeDestination?.let{d->
+                                                FilledTonalButton(onClick={onQuickDestination?.invoke(d)},modifier=Modifier.weight(1f).heightIn(min=40.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){
+                                                    Text("Home",maxLines=1,overflow=TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            workDestination?.let{d->
+                                                FilledTonalButton(onClick={onQuickDestination?.invoke(d)},modifier=Modifier.weight(1f).heightIn(min=40.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){
+                                                    Text("Work",maxLines=1,overflow=TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                    }else if(pinnedName!=null&&native.route==null&&!externalActive&&availableHeight>=380.dp){
                                         FilledTonalButton(onClick=onPinned,modifier=Modifier.fillMaxWidth().heightIn(min=40.dp),contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){
                                             Text("★ "+pinnedName,maxLines=1,overflow=TextOverflow.Ellipsis)
                                         }

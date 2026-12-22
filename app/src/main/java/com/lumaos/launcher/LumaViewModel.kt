@@ -17,6 +17,11 @@ data class SearchState(val busy:Boolean=false,val results:List<Destination> = em
 class LumaViewModel(app:Application):AndroidViewModel(app){
     val gps=Gps(app)
     private val repo=PlaceRepository(app)
+    private val recentsStore=RecentDestinationsStore(app)
+    private val _recents=MutableStateFlow(recentsStore.load())
+    val recents=_recents.asStateFlow()
+    fun recordRecent(d:Destination){_recents.value=recentsStore.record(d)}
+    fun clearRecents(){_recents.value=recentsStore.clear()}
     val places=repo.places.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
     val externalNavigation=GuidanceBus.session
     val connected=GuidanceBus.connected
@@ -444,6 +449,36 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                         error=if(local.isNotEmpty())"Online search unavailable · showing saved places" else "Search unavailable. Check connection and try again.",
                         resultQuery=normalized,resultCountry=country,
                         source=if(local.isNotEmpty())SearchSource.SAVED else SearchSource.NONE)
+                }
+            }
+        }
+    }
+    fun searchPoi(poi:QuickPoi,country:String?=null){
+        job?.cancel()
+        val generation=++searchGeneration
+        requestedSearch=poi.label;requestedCountry=country
+        _search.value=_search.value.copy(busy=true,error=null)
+        job=viewModelScope.launch{
+            val pause=(1500-(SystemClock.elapsedRealtime()-lastQueryAt)).coerceAtLeast(0L)
+            if(pause>0)delay(pause)
+            val now=SystemClock.elapsedRealtime()
+            lastQueryAt=now
+            val bias=gps.fixes.value?.takeIf{it.usable(now)}?.point
+            try{
+                val online=photon.search(poi.query,bias,osmTag=poi.osmTag,country=country)
+                if(generation==searchGeneration){
+                    _search.value=SearchState(
+                        results=online,
+                        error=if(online.isEmpty())"No nearby ${poi.label.lowercase()} results found." else null,
+                        resultQuery=poi.label,
+                        resultCountry=country,
+                        source=if(online.isNotEmpty())SearchSource.PHOTON else SearchSource.NONE
+                    )
+                }
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                if(generation==searchGeneration){
+                    _search.value=SearchState(error="Nearby search unavailable. Check connection and try again.",resultQuery=poi.label,resultCountry=country,source=SearchSource.NONE)
                 }
             }
         }

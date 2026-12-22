@@ -187,7 +187,9 @@ import kotlin.math.roundToInt
 
 @Composable private fun SportDial(speed:Float?,warning:Boolean,orbital:Boolean,modifier:Modifier=Modifier){
     val colors=MaterialTheme.colorScheme
+    val dark=LocalLumaDark.current
     val accent=if(warning)colors.error else colors.primary
+    val highlight=if(dark)lerp(accent,Color.White,.38f) else lerp(accent,Color(0xff14171a),.28f)
     val reading=speed?.takeIf{it.isFinite()&&it>=0f}
     val arc by animateFloatAsState((reading?:0f).div(180f).coerceIn(0f,1f),animationSpec=motionSpec(),label="Instrument arc")
     SignatureSurface(modifier){
@@ -205,12 +207,12 @@ import kotlin.math.roundToInt
                 drawArc(colors.outlineVariant,start,sweep,false,top,bounds,style=Stroke(if(orbital)3.dp.toPx() else 8.dp.toPx(),cap=StrokeCap.Round))
                 if(reading!=null&&arc>0f){
                     val thickness=if(orbital)5.dp.toPx() else 8.dp.toPx()
-                    drawArc(accent.copy(alpha=.13f),start,sweep*arc,false,top,bounds,style=Stroke(thickness+5.dp.toPx(),cap=StrokeCap.Round))
-                    drawArc(brush=Brush.linearGradient(listOf(accent,lerp(accent,Color.White,.35f)),start=Offset(0f,size.height),end=Offset(size.width,0f)),startAngle=start,sweepAngle=sweep*arc,useCenter=false,topLeft=top,size=bounds,style=Stroke(thickness,cap=StrokeCap.Round))
+                    drawArc(accent.copy(alpha=if(dark).14f else .10f),start,sweep*arc,false,top,bounds,style=Stroke(thickness+5.dp.toPx(),cap=StrokeCap.Round))
+                    drawArc(brush=Brush.linearGradient(listOf(accent,highlight),start=Offset(0f,size.height),end=Offset(size.width,0f)),startAngle=start,sweepAngle=sweep*arc,useCenter=false,topLeft=top,size=bounds,style=Stroke(thickness,cap=StrokeCap.Round))
                 }
                 if(orbital){
-                    drawCircle(colors.outlineVariant.copy(alpha=.65f),radius=r*.76f,center=center,style=Stroke(1.dp.toPx()))
-                    drawArc(accent.copy(alpha=.25f),start,sweep,false,Offset(center.x-r*.91f,center.y-r*.91f),Size(d*.91f,d*.91f),style=Stroke(1.dp.toPx()))
+                    drawCircle(colors.outlineVariant.copy(alpha=if(dark).65f else .80f),radius=r*.76f,center=center,style=Stroke(1.dp.toPx()))
+                    drawArc(accent.copy(alpha=if(dark).25f else .20f),start,sweep,false,Offset(center.x-r*.91f,center.y-r*.91f),Size(d*.91f,d*.91f),style=Stroke(1.dp.toPx()))
                 }
                 if(r>=45.dp.toPx()&&reading!=null){
                     val angle=(start+sweep*arc)*Math.PI/180
@@ -221,7 +223,7 @@ import kotlin.math.roundToInt
                     val a=(start+sweep*i/12)*Math.PI/180
                     val inner=r*(if(i%3==0).77f else .84f)
                     val outer=r*.91f
-                    drawLine(if(i%3==0)colors.onSurfaceVariant else colors.outline,
+                    drawLine(if(i%3==0)colors.onSurfaceVariant else colors.outline.copy(alpha=if(dark).7f else .85f),
                         Offset(center.x+cos(a).toFloat()*inner,center.y+sin(a).toFloat()*inner),
                         Offset(center.x+cos(a).toFloat()*outer,center.y+sin(a).toFloat()*outer),
                         strokeWidth=if(i%3==0)2.dp.toPx()else 1.dp.toPx())
@@ -229,7 +231,7 @@ import kotlin.math.roundToInt
             }
             Column(horizontalAlignment=Alignment.CenterHorizontally){
                 Text(reading?.roundToInt()?.toString()?:"—",style=if(minOf(tileHeight,tileWidth)>=130.dp)MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold,color=if(warning)accent else colors.onSurface,maxLines=1)
-                Text("km/h",style=MaterialTheme.typography.labelSmall)
+                Text("km/h",style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
             }
         }
     }
