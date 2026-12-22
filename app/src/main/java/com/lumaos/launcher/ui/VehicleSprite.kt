@@ -33,23 +33,43 @@ internal fun vehicleSprite(density:Float,accent:Int):Bitmap{
     return bitmap
 }
 
-/** Native arrow glyph, independent of whether GPS has a valid course. */
+/** Shaded automotive chevron arrow cached once per (density, accent). Costs zero ongoing GPU work. */
 internal fun navigationArrowSprite(density:Float,accent:Int,known:Boolean):Bitmap{
     val d=density.coerceIn(1f,3f)
-    val side=(38*d).toInt()
+    val side=(44*d).toInt()
     val bitmap=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
     bitmap.density=(160*d).toInt()
     val canvas=Canvas(bitmap)
-    canvas.scale(side/76f,side/76f)
+    canvas.scale(side/88f,side/88f)
     val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-    val path=Path().apply{moveTo(38f,6f);lineTo(65f,65f);lineTo(38f,51f);lineTo(11f,65f);close()}
-    paint.color=0x99000000.toInt();paint.style=Paint.Style.STROKE;paint.strokeWidth=8f;paint.strokeJoin=Paint.Join.ROUND;canvas.drawPath(path,paint)
-    paint.color=accent;paint.style=Paint.Style.FILL;canvas.drawPath(path,paint)
-    paint.color=Color.WHITE;paint.style=Paint.Style.STROKE;paint.strokeWidth=3f;canvas.drawPath(path,paint)
+    val outer=Path().apply{moveTo(44f,7f);lineTo(74f,74f);lineTo(44f,58f);lineTo(14f,74f);close()}
+    // Subtle halo shadow and accent ground glow.
+    paint.style=Paint.Style.FILL
+    paint.color=0x55000000
+    canvas.save();canvas.translate(0f,3f);canvas.drawPath(outer,paint);canvas.restore()
+    paint.style=Paint.Style.STROKE;paint.strokeJoin=Paint.Join.ROUND;paint.strokeWidth=7f
+    paint.color=Color.argb(68,Color.red(accent),Color.green(accent),Color.blue(accent))
+    canvas.drawPath(outer,paint)
+    // Dual-facet body for crisp depth against dark or daylight maps.
+    val leftFacet=Path().apply{moveTo(44f,7f);lineTo(44f,58f);lineTo(14f,74f);close()}
+    val rightFacet=Path().apply{moveTo(44f,7f);lineTo(74f,74f);lineTo(44f,58f);close()}
+    paint.style=Paint.Style.FILL
+    paint.shader=LinearGradient(18f,10f,44f,68f,intArrayOf(0xffffffff.toInt(),0xffdde5eb.toInt()),null,Shader.TileMode.CLAMP)
+    canvas.drawPath(leftFacet,paint)
+    paint.shader=LinearGradient(44f,10f,72f,68f,intArrayOf(0xffd0dae2.toInt(),0xff8e9ba6.toInt()),null,Shader.TileMode.CLAMP)
+    canvas.drawPath(rightFacet,paint)
+    paint.shader=null
+    // Theme-accent inner core chevron.
+    val core=Path().apply{moveTo(44f,19f);lineTo(62f,61f);lineTo(44f,51f);lineTo(26f,61f);close()}
+    paint.color=accent;paint.style=Paint.Style.FILL;canvas.drawPath(core,paint)
+    // Specular spine highlight and dark crisp outline.
+    paint.style=Paint.Style.STROKE;paint.strokeWidth=2.6f;paint.strokeJoin=Paint.Join.ROUND
+    paint.color=0xcc10151a.toInt();canvas.drawPath(outer,paint)
+    paint.strokeWidth=1.8f;paint.color=0xccffffff.toInt();canvas.drawLine(44f,10f,44f,52f,paint)
     if(!known){
-        // A small central ring differentiates an unoriented position glyph from a measured course.
-        paint.style=Paint.Style.FILL;paint.color=0xff17212c.toInt();canvas.drawCircle(38f,36f,6f,paint)
-        paint.color=Color.WHITE;paint.style=Paint.Style.STROKE;paint.strokeWidth=2f;canvas.drawCircle(38f,36f,6f,paint)
+        // Central ring distinguishes an unoriented measured fix from a moving heading course.
+        paint.style=Paint.Style.FILL;paint.color=0xff121920.toInt();canvas.drawCircle(44f,42f,7.5f,paint)
+        paint.color=Color.WHITE;paint.style=Paint.Style.STROKE;paint.strokeWidth=2.4f;canvas.drawCircle(44f,42f,7.5f,paint)
     }
     return bitmap
 }

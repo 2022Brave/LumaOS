@@ -21,7 +21,15 @@ class OtaController private constructor(context:Context){
         if(showBusy)mutableBusy.value=true
         try{mutableState.value=updater.action()}
         catch(e:CancellationException){throw e}
-        catch(e:Exception){mutableState.value=OtaState("error","Update unavailable or security validation failed. No APK installed.")}
+        catch(e:IllegalStateException){
+            mutableState.value=OtaState(
+                "error",
+                e.message?.takeIf{it.isNotBlank()}?:"Update unavailable or security validation failed. No APK installed.",
+                version=mutableState.value.version,
+                releaseNotes=mutableState.value.releaseNotes
+            )
+        }
+        catch(e:Exception){mutableState.value=OtaState("error","Update unavailable or security validation failed. No APK installed.",version=mutableState.value.version,releaseNotes=mutableState.value.releaseNotes)}
         finally{mutableBusy.value=false;gate.unlock()}
     }
     suspend fun checkAndDownload()=perform{

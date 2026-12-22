@@ -23,9 +23,24 @@ import kotlin.math.roundToInt
     }
 }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun ExternalProviderControls(preferred:Provider?,onChange:(Provider?)->Unit){
-    Column{
+@Composable fun ExternalProviderControls(
+    preferred:Provider?,
+    onChange:(Provider?)->Unit,
+    listenerConnected:Boolean=true,
+    onEnableAccess:(()->Unit)?=null
+){
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("External guidance source",style=MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(
+                if(listenerConnected)"Notification access: Connected" else "Notification access: Not connected",
+                style=MaterialTheme.typography.labelMedium,
+                color=if(listenerConnected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+            if(!listenerConnected&&onEnableAccess!=null){
+                OutlinedButton(onClick=onEnableAccess){Text("Enable")}
+            }
+        }
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
             FilterChip(preferred==null,{onChange(null)},{Text("Auto")})
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->FilterChip(preferred==p,{onChange(p)},{Text(p.label)})}

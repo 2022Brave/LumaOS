@@ -64,19 +64,38 @@ fun LumaTheme(index: Int, dark:Boolean=true, content: @Composable () -> Unit) {
         primary=accent,onPrimary=contrastInk(accent),primaryContainer=container,onPrimaryContainer=fg,
         secondary=fg,onSecondary=bg,secondaryContainer=high,onSecondaryContainer=fg,
         tertiary=accent,onTertiary=bg,tertiaryContainer=container,onTertiaryContainer=fg,
-        background=bg,onBackground=fg,surface=surface,onSurface=fg,surfaceVariant=container,onSurfaceVariant=fg,
+        background=bg,onBackground=fg,surface=surface,onSurface=fg,surfaceVariant=container,onSurfaceVariant=lerp(fg,surface,.20f),
         surfaceTint=accent,inverseSurface=fg,inverseOnSurface=bg,inversePrimary=lightAccent,
-        outline=outline,outlineVariant=androidx.compose.ui.graphics.lerp(surface,fg,.20f),
+        outline=outline,outlineVariant=lerp(surface,fg,.18f),
         surfaceBright=high,surfaceDim=low,surfaceContainerLowest=bg,surfaceContainerLow=low,surfaceContainer=surface,surfaceContainerHigh=high,surfaceContainerHighest=container
-    ) else lightColorScheme(
-        primary=lightAccent,onPrimary=Color.White,primaryContainer=pale,onPrimaryContainer=Color(0xff101b15),
-        secondary=lightAccent,onSecondary=Color.White,secondaryContainer=pale,onSecondaryContainer=Color(0xff101b15),
-        tertiary=lightAccent,onTertiary=Color.White,tertiaryContainer=pale,onTertiaryContainer=Color(0xff101b15),
-        background=lerp(Color.White,accent,.045f),onBackground=Color(0xff17211b),surface=lerp(Color.White,accent,.10f),onSurface=Color(0xff17211b),
-        surfaceVariant=pale,onSurfaceVariant=Color(0xff27332e),surfaceTint=lightAccent,outline=Color(0xff68756d),outlineVariant=Color(0xffc7d1c9),
-        inverseSurface=Color(0xff17211b),inverseOnSurface=Color.White,inversePrimary=accent,
-        surfaceBright=Color(0xfffafbf9),surfaceDim=Color(0xffdce3dd),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff5f7f4),surfaceContainer=Color(0xffedf1ed),surfaceContainerHigh=Color(0xffe5ebe6),surfaceContainerHighest=Color(0xffdce5de)
-    )}
+    ) else {
+        // Derive daylight ink and neutral surfaces from the selected palette rather than
+        // hardcoding green tones across non-green OEM themes.
+        val lightInk=lerp(Color(0xff14171a),Color(p.background),.22f)
+        val lightMuted=lerp(Color(0xff42494f),lightAccent,.20f)
+        val lightBg=lerp(Color(0xfff7f9fa),accent,.035f)
+        val lightSurface=lerp(Color(0xffffffff),accent,.04f)
+        val lightContainerLowest=Color.White
+        val lightContainerLow=lerp(Color(0xfff3f5f7),accent,.03f)
+        val lightContainer=lerp(Color(0xffeceff2),accent,.045f)
+        val lightContainerHigh=lerp(Color(0xffe4e8ec),accent,.065f)
+        val lightContainerHighest=lerp(Color(0xffdbe1e6),accent,.09f)
+        val lightOutline=lerp(Color(0xff6b737a),lightAccent,.18f)
+        val lightOutlineVariant=lerp(Color(0xffc9d0d6),lightAccent,.12f)
+        lightColorScheme(
+            primary=lightAccent,onPrimary=Color.White,primaryContainer=pale,onPrimaryContainer=lightInk,
+            secondary=lightAccent,onSecondary=Color.White,secondaryContainer=pale,onSecondaryContainer=lightInk,
+            tertiary=lightAccent,onTertiary=Color.White,tertiaryContainer=pale,onTertiaryContainer=lightInk,
+            background=lightBg,onBackground=lightInk,surface=lightSurface,onSurface=lightInk,
+            surfaceVariant=pale,onSurfaceVariant=lightMuted,surfaceTint=lightAccent,
+            outline=lightOutline,outlineVariant=lightOutlineVariant,
+            inverseSurface=lightInk,inverseOnSurface=Color.White,inversePrimary=accent,
+            surfaceBright=Color(0xfffcfdfd),surfaceDim=lightContainerHighest,
+            surfaceContainerLowest=lightContainerLowest,surfaceContainerLow=lightContainerLow,
+            surfaceContainer=lightContainer,surfaceContainerHigh=lightContainerHigh,
+            surfaceContainerHighest=lightContainerHighest
+        )
+    }}
     val shapes=remember{Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))}
     val typography=remember{
         val t=Typography()
