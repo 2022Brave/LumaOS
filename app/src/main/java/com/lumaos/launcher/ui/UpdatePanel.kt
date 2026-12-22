@@ -33,7 +33,7 @@ import kotlinx.coroutines.*
     Card(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.extraLarge){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("LumaOS updates",style=MaterialTheme.typography.titleLarge)
-            Text("Installed: "+BuildConfig.VERSION_NAME,style=MaterialTheme.typography.labelMedium)
+            Text("Installed: ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",style=MaterialTheme.typography.labelMedium)
             Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
                 Box(Modifier.size(76.dp),contentAlignment=Alignment.Center){
                     if(busy&&state.phase!="downloading"||state.phase=="downloading"&&state.fraction==null){
@@ -79,7 +79,7 @@ import kotlinx.coroutines.*
                         Button(onClick={confirmInstall=true},enabled=!busy&&!BuildConfig.DEBUG){Text("Install verified update")}
                     }
                     "error"->Button(onClick={run{updater.check()}},enabled=!busy){Text("Retry check")}
-                    "downloading"->Text("You can leave this screen or turn off the display.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
+                    "downloading"->Text("Continues via Android DownloadManager if you leave or turn off the screen.",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
                     else->OutlinedButton(onClick={run{updater.check()}},enabled=!busy){Text("Check for updates")}
                 }
                 if(state.phase in listOf("downloading","downloaded","verified","error")){

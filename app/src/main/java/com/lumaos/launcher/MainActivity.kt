@@ -440,7 +440,12 @@ class MainActivity:ComponentActivity(){
                             "Search"->Column(Modifier.fillMaxSize().padding(horizontal=6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                                 val compact=wide||searchKeyboard
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    OutlinedTextField(query,{query=it},Modifier.weight(1f).testTag("destination-query"),placeholder={Text("Find a place")},singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={keyboard?.hide();vm.search(query,country=country)}))
+                                    OutlinedTextField(
+                                        query,{query=it},Modifier.weight(1f).testTag("destination-query"),placeholder={Text("Find a place")},singleLine=true,
+                                        trailingIcon=if(query.isNotEmpty()){{IconButton(onClick={query="";vm.cancelSearch()},modifier=Modifier.size(48.dp)){Text("×",style=MaterialTheme.typography.titleLarge)}}}else null,
+                                        keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
+                                        keyboardActions=KeyboardActions(onSearch={keyboard?.hide();vm.search(query,country=country)})
+                                    )
                                     Button(onClick={keyboard?.hide();vm.search(query,country=country)},enabled=query.trim().length>=3){Text("Search")}
                                 }
                                 if(!searchKeyboard&&region!=null)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -515,7 +520,12 @@ class MainActivity:ComponentActivity(){
                                 item{Text("Saved places",style=MaterialTheme.typography.headlineMedium)}
                                 item{BackupActions(onExport={exportBackup.launch("LumaOS-saved-places.json")},onImport={importBackup.launch(arrayOf("application/json","text/plain","application/octet-stream"))})}
                                 item{Button(onClick={valid?.let{saving=Destination("Current location","GPS coordinates",it.point)}},enabled=valid!=null){Text("Save current location")}}
-                                item{OutlinedTextField(savedQuery,{savedQuery=it},Modifier.fillMaxWidth(),label={Text("Search saved places")},singleLine=true)}
+                                item{
+                                    OutlinedTextField(
+                                        savedQuery,{savedQuery=it},Modifier.fillMaxWidth(),label={Text("Search saved places")},singleLine=true,
+                                        trailingIcon=if(savedQuery.isNotEmpty()){{IconButton(onClick={savedQuery=""},modifier=Modifier.size(48.dp)){Text("×",style=MaterialTheme.typography.titleLarge)}}}else null
+                                    )
+                                }
                                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){(listOf("All")+saved.map{it.category}.distinct().sorted()).forEach{category->FilterChip(selected=savedCategory==category,onClick={savedCategory=category},label={Text(category)})}}}
                                 if(saved.isEmpty())item{Text("No saved places. Search for a destination or save a GPS fix.")}
                                 items(saved.filter{(savedCategory=="All"||it.category==savedCategory)&&(it.name+" "+it.address).contains(savedQuery,ignoreCase=true)},key={it.id}){p->
