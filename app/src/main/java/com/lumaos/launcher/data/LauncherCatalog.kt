@@ -21,6 +21,14 @@ class LauncherCatalog(context:Context){
     fun hidden()=prefs.getStringSet("hidden",emptySet()).orEmpty().toSet()
     fun pack()=prefs.getString("pack","").orEmpty()
     fun setPack(value:String){prefs.edit().putString("pack",value).apply()}
+    fun preferredMusic():String?=prefs.getString("preferred_music",null)?.takeIf{it.isNotBlank()}
+    fun setPreferredMusic(component:String?){prefs.edit().putString("preferred_music",component).apply()}
+    fun recent():List<String> = prefs.getString("recent_list","")
+        .orEmpty().split('\n').map{it.trim()}.filter{it.isNotBlank()}.distinct().take(6)
+    private fun recordRecent(id:String){
+        val next=(listOf(id)+recent().filterNot{it==id}).take(6)
+        prefs.edit().putString("recent_list",next.joinToString("\n")).apply()
+    }
     fun pin(id:String){val p=pinned().toMutableSet();if(!p.remove(id)){if(p.size>=8)return;p.add(id)};prefs.edit().putStringSet("pinned",p).apply()}
     fun hide(id:String){val h=hidden().toMutableSet();if(!h.remove(id))h.add(id);prefs.edit().putStringSet("hidden",h).apply()}
     suspend fun packs():List<IconPack> = withContext(Dispatchers.IO){
@@ -76,6 +84,8 @@ class LauncherCatalog(context:Context){
     }
     fun launch(id:String):Boolean=runCatching{
         val component=ComponentName.unflattenFromString(id)?:return false
-        app.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true
+        app.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        recordRecent(id)
+        true
     }.getOrDefault(false)
 }

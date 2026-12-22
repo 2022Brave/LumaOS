@@ -32,7 +32,9 @@ internal fun CockpitStatusStrip(
     info:DashboardInfo,
     fix:Fix?,
     onControls:()->Unit,
-    modifier:Modifier=Modifier
+    modifier:Modifier=Modifier,
+    wifiActive:Boolean?=null,
+    btConnected:Boolean=false
 ){
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
@@ -68,6 +70,12 @@ internal fun CockpitStatusStrip(
                 color=c.onSurface,
                 maxLines=1
             )
+        }
+        if(wifiActive==true){
+            Text("Wi‑Fi",style=MaterialTheme.typography.labelSmall,color=c.primary,maxLines=1)
+        }
+        if(btConnected){
+            Text("BT",style=MaterialTheme.typography.labelSmall,color=c.primary,maxLines=1)
         }
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
             Box(Modifier.size(7.dp).clip(CircleShape).background(gpsColor))

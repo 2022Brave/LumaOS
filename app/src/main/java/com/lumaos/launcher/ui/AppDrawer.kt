@@ -23,6 +23,8 @@ import kotlinx.coroutines.CancellationException
     var selectedPack by remember{mutableStateOf(catalog.pack())}
     var pinned by remember{mutableStateOf(catalog.pinned())}
     var hidden by remember{mutableStateOf(catalog.hidden())}
+    var recent by remember{mutableStateOf(catalog.recent())}
+    var musicApp by remember{mutableStateOf(catalog.preferredMusic())}
     var query by remember{mutableStateOf("")}
     var showHidden by remember{mutableStateOf(false)}
     var showPacks by remember{mutableStateOf(false)}
@@ -34,9 +36,9 @@ import kotlinx.coroutines.CancellationException
     LaunchedEffect(canEdit){if(!canEdit){edit=null;showPacks=false;showHidden=false;customizing=false}}
     LaunchedEffect(refresh,selectedPack){
         loading=true
-        try{apps=catalog.apps();packs=catalog.packs()}catch(e:CancellationException){throw e}catch(e:Exception){error="Unable to list installed apps."}finally{loading=false}
+        try{apps=catalog.apps();packs=catalog.packs();recent=catalog.recent();musicApp=catalog.preferredMusic()}catch(e:CancellationException){throw e}catch(e:Exception){error="Unable to list installed apps."}finally{loading=false}
     }
-    Column(modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Column(modifier.fillMaxSize().padding(horizontal=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Text("Apps",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
             TextButton(onClick={refresh++}){Text("Refresh")}
@@ -50,18 +52,39 @@ import kotlinx.coroutines.CancellationException
         OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Find installed app")},singleLine=true)
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+        val recentLaunchables=if(query.isBlank()&&!showHidden){
+            recent.mapNotNull{id->apps.firstOrNull{it.component==id&&it.component !in hidden}}
+        }else emptyList()
+        if(recentLaunchables.isNotEmpty()){
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Text("Recent",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    recentLaunchables.forEach{a->
+                        FilledTonalButton(
+                            onClick={if(catalog.launch(a.component))recent=catalog.recent() else error="App unavailable. Refresh the list."},
+                            contentPadding=PaddingValues(horizontal=10.dp,vertical=6.dp)
+                        ){
+                            a.icon?.let{Image(it.asImageBitmap(),null,Modifier.size(22.dp));Spacer(Modifier.width(6.dp))}
+                            Text(a.label,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
         val visible=apps.filter{(if(showHidden)it.component in hidden else it.component !in hidden)&&it.label.contains(query,true)}
         LazyVerticalGrid(columns=GridCells.Adaptive(96.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val ordered=visible.sortedWith(compareByDescending<Launchable>{it.component in pinned}.thenBy{it.label.lowercase()})
             items(ordered,key={it.component}){a->
-                Surface(shape=RoundedCornerShape(22.dp),color=if(a.component in pinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    modifier=Modifier.height(112.dp).clip(RoundedCornerShape(22.dp)).combinedClickable(
-                        onClick={if(!showHidden){if(!catalog.launch(a.component))error="App unavailable. Refresh the list."}},
+                val isMusic=a.component==musicApp
+                Surface(shape=RoundedCornerShape(20.dp),color=if(a.component in pinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    modifier=Modifier.height(112.dp).clip(RoundedCornerShape(20.dp)).combinedClickable(
+                        onClick={if(!showHidden){if(catalog.launch(a.component))recent=catalog.recent() else error="App unavailable. Refresh the list."}},
                         onLongClick=if(customizing&&canEdit){{edit=a}}else null)){
                     Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                         if(a.icon!=null)Image(a.icon.asImageBitmap(),null,Modifier.size(48.dp))else Text(a.label.take(1),style=MaterialTheme.typography.headlineMedium)
                         Spacer(Modifier.height(6.dp))
-                        Text((if(a.component in pinned)"★ " else "")+a.label,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
+                        val prefix=(if(a.component in pinned)"★ " else "")+(if(isMusic)"♪ " else "")
+                        Text(prefix+a.label,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -71,6 +94,7 @@ import kotlinx.coroutines.CancellationException
     edit?.takeIf{customizing&&canEdit}?.let{a->
         AlertDialog(onDismissRequest={edit=null},title={Text(a.label)},text={Column{
             TextButton(onClick={catalog.pin(a.component);pinned=catalog.pinned();edit=null}){Text(if(a.component in pinned)"Unpin shortcut" else "Pin shortcut")}
+            TextButton(onClick={val next=if(musicApp==a.component)null else a.component;catalog.setPreferredMusic(next);musicApp=next;edit=null}){Text(if(musicApp==a.component)"Clear music player shortcut" else "Set as preferred music player")}
             TextButton(onClick={catalog.hide(a.component);hidden=catalog.hidden();edit=null}){Text(if(a.component in hidden)"Show app" else "Hide app")}
         }},confirmButton={TextButton(onClick={edit=null}){Text("Close")}})
     }
