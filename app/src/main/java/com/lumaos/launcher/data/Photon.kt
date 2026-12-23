@@ -1,5 +1,6 @@
 package com.lumaos.launcher.data
 
+import com.lumaos.launcher.BuildConfig
 import com.lumaos.launcher.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,13 +19,20 @@ class Photon {
         val connection=URL("https://photon.komoot.io/api/?q=$q&limit=15$loc$filter$region").openConnection() as HttpURLConnection
         try {
             connection.connectTimeout=10000;connection.readTimeout=12000
-            connection.setRequestProperty("User-Agent","LumaOS/2.0 (github.com/2022Brave/LumaOS)")
+            connection.setRequestProperty("User-Agent","LumaOS/${BuildConfig.VERSION_NAME} (github.com/2022Brave/LumaOS)")
             if(connection.responseCode!=200) error("Search service unavailable (${connection.responseCode})")
-            val features=JSONObject(connection.inputStream.bufferedReader().use{it.readText()}).getJSONArray("features")
+            val raw=connection.inputStream.bufferedReader().use{reader->
+                val buf=CharArray(4096);val out=StringBuilder()
+                while(true){val n=reader.read(buf);if(n<0)break;require(out.length+n<=1_000_000);out.append(buf,0,n)}
+                out.toString()
+            }
+            val features=JSONObject(raw).getJSONArray("features")
             buildList {
                 for(i in 0 until features.length()){
-                    val f=features.getJSONObject(i);val p=f.getJSONObject("properties")
-                    val c=f.getJSONObject("geometry").getJSONArray("coordinates")
+                    val f=features.optJSONObject(i)?:continue
+                    val p=f.optJSONObject("properties")?:continue
+                    val c=f.optJSONObject("geometry")?.optJSONArray("coordinates")?:continue
+                    if(c.length()<2)continue
                     val point=runCatching{Coordinates(c.getDouble(1),c.getDouble(0))}.getOrNull()?:continue
                     val name=p.optString("name").ifBlank{p.optString("street")}
                     if(name.isBlank())continue

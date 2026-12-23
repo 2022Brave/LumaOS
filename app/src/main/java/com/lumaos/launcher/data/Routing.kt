@@ -1,4 +1,5 @@
 package com.lumaos.launcher.data
+import com.lumaos.launcher.BuildConfig
 import com.lumaos.launcher.core.*
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -19,6 +20,7 @@ class Routing(private val offline:OfflineAssets?=null) {
             currentCoroutineContext().ensureActive()
             if(e is HttpFailure && e.status in 400..499)throw e
             if(options.avoidTolls||options.avoidHighways)throw e // fallback profile cannot promise equivalent costing
+            EventLog.record("ROUTE","fallback=osrm")
             osrm(from,to,alternatives)
         }
     }
@@ -28,7 +30,7 @@ class Routing(private val offline:OfflineAssets?=null) {
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=12000;c.readTimeout=20000
-            c.setRequestProperty("User-Agent","LumaOS/2.0-development (github.com/2022Brave/LumaOS)")
+            c.setRequestProperty("User-Agent","LumaOS/${BuildConfig.VERSION_NAME} (github.com/2022Brave/LumaOS)")
             c.setRequestProperty("Accept","application/json")
             val code=c.responseCode
             callContext.ensureActive()

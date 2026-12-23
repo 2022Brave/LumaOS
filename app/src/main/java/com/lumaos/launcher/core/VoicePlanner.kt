@@ -20,7 +20,8 @@ class VoicePlanner {
         val nextStage=when{d<=35->3;d<=180->2;d<=650->1;else->0}
         if(nextStage<=stage)return null
         stage=nextStage
-        val meters=(kotlin.math.round(d/10)*10).toInt().coerceAtLeast(10)
+        val stepSize=if(d>=300.0)50.0 else 10.0
+        val meters=(kotlin.math.round(d/stepSize)*stepSize).toInt().coerceAtLeast(10)
         return if(nextStage==3)progress.nextInstruction else "In $meters metres, ${progress.nextInstruction}"
     }
 }
