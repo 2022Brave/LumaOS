@@ -22,7 +22,10 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun ControlCentre(activity:Activity,fix:Fix?,canEdit:Boolean,automotive:AutomotiveStatus,catalog:com.lumaos.launcher.data.LauncherCatalog,modifier:Modifier=Modifier){
+@Composable fun ControlCentre(
+    activity:Activity,fix:Fix?,canEdit:Boolean,automotive:AutomotiveStatus,catalog:com.lumaos.launcher.data.LauncherCatalog,modifier:Modifier=Modifier,
+    mapNightDim:Int=0,onMapNightDim:((Int)->Unit)?=null
+){
     val controls=remember(activity){VehicleCapabilities(activity)}
     var state by remember{mutableStateOf(controls.snapshot())}
     var volume by remember{mutableFloatStateOf(controls.volume().toFloat())}
@@ -43,6 +46,15 @@ import java.util.Locale
                 Text("Display brightness · LumaOS only",style=MaterialTheme.typography.titleMedium)
                 Slider(brightness,{brightness=it;controls.setBrightness(it)},valueRange=0.05f..1f)
                 TextButton(onClick={controls.resetBrightness();brightness=.5f}){Text("Use system brightness")}
+                if(onMapNightDim!=null){
+                    Text("Night map dimming",style=MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        MAP_NIGHT_DIM_PRESETS.forEach{pct->
+                            FilterChip(selected=sanitizeMapNightDim(mapNightDim)==pct,onClick={onMapNightDim(pct)},label={Text(if(pct==0)"Off" else "$pct%")})
+                        }
+                    }
+                    Text("Applies only to the dark-mode basemap so route arrows and controls stay bright on dark highways.",style=MaterialTheme.typography.bodySmall)
+                }
             }
         }
         Card(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.extraLarge){

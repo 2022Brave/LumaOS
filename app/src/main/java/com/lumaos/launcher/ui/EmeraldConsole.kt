@@ -72,10 +72,22 @@ internal fun CockpitStatusStrip(
             )
         }
         if(wifiActive==true){
-            Text("Wi‑Fi",style=MaterialTheme.typography.labelSmall,color=c.primary,maxLines=1)
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(c.primary.copy(alpha=if(dark).18f else .12f))
+                    .padding(horizontal=6.dp,vertical=2.dp)
+            ){
+                Text("Wi‑Fi",style=MaterialTheme.typography.labelSmall,color=c.primary,maxLines=1)
+            }
         }
         if(btConnected){
-            Text("BT",style=MaterialTheme.typography.labelSmall,color=c.primary,maxLines=1)
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(c.primary.copy(alpha=if(dark).18f else .12f))
+                    .padding(horizontal=6.dp,vertical=2.dp)
+            ){
+                Text("BT",style=MaterialTheme.typography.labelSmall,color=c.primary,maxLines=1)
+            }
         }
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
             Box(Modifier.size(7.dp).clip(CircleShape).background(gpsColor))

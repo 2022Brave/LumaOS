@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 enum class SearchSource{NONE,PHOTON,SAVED}
-data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null,val resultQuery:String="",val resultCountry:String?=null,val source:SearchSource=SearchSource.NONE){
+data class SearchState(val busy:Boolean=false,val results:List<Destination> = emptyList(),val error:String?=null,val resultQuery:String="",val resultCountry:String?=null,val source:SearchSource=SearchSource.NONE,val resultHint:String?=null,val corridorDistances:Map<Coordinates,PitCandidate> = emptyMap()){
     fun matches(query:String,country:String?)=resultQuery==query.trim()&&resultCountry==country
 }
 class LumaViewModel(app:Application):AndroidViewModel(app){
@@ -342,6 +342,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         _native.value=NativeState(route=selected,progress=tracker?.update(fix,SystemClock.elapsedRealtime()))
         _preview.value=null;dismissPit()
         enableBackground()
+        EventLog.record("ROUTE","started pit=${preview.pit} lenM=${selected.lengthM.toInt()}")
     }
     private fun requestReroute(origin:Fix,d:Destination,preemptPreview:Boolean){
         val token=++generation
@@ -361,6 +362,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         _native.value=previous.copy(busy=true,error=null)
         voice.stop()
         planner.reset()
+        EventLog.record("ROUTE","reroute_requested preempt=$preemptPreview")
         routeJob=viewModelScope.launch{
             try{
                 val route=routing.route(origin.point,d,activeOptions)
@@ -375,12 +377,14 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     // a confirmed rejoin, GPS loss, or an external session takeover.
                     _native.value=latest.copy(busy=false,progress=oldProgress,error=null)
                     rerouteGate.finished(now,success=true)
+                    EventLog.record("ROUTE","reroute_skipped rejoined=$rejoined ext=${externalNavigation.value.active}")
                     return@launch
                 }
                 val next=trackerForReroute(route,origin,requestedAt,fresh,now)
                 tracker=next
                 _native.value=NativeState(route=route,progress=next.update(fresh,now))
                 rerouteGate.finished(now,success=true)
+                EventLog.record("ROUTE","reroute_applied lenM=${route.lengthM.toInt()}")
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
                     val latest=_native.value
@@ -389,6 +393,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     val progress=tracker?.update(fresh,now)?:latest.progress
                     val rejoined=progress?.let{rerouteGate.confirmedRejoin(it,fresh,now)}==true
                     rerouteGate.finished(now,success=rejoined)
+                    EventLog.record("ROUTE","reroute_failed rejoined=$rejoined")
                     _native.value=latest.copy(busy=false,progress=progress,error=if(progress?.let(::confirmedRouteMatch)==true)null else "Reroute unavailable. Waiting to retry.")
                 }
             }
@@ -463,16 +468,30 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
             if(pause>0)delay(pause)
             val now=SystemClock.elapsedRealtime()
             lastQueryAt=now
-            val bias=gps.fixes.value?.takeIf{it.usable(now)}?.point
+            val nativeState=_native.value
+            val activeRoute=nativeState.route
+            val activeProgress=nativeState.progress?.takeIf{!nativeState.busy&&!it.arrived&&confirmedRouteMatch(it)}
+            val routeBiased=activeRoute!=null&&activeProgress!=null
+            val bias=if(routeBiased)PitSearch.anchor(activeRoute!!,activeProgress!!.alongM) else gps.fixes.value?.takeIf{it.usable(now)}?.point
+            val hint=if(routeBiased)"Biased ahead along active route" else null
             try{
                 val online=photon.search(poi.query,bias,osmTag=poi.osmTag,country=country)
                 if(generation==searchGeneration){
+                    val ranked=if(routeBiased&&online.isNotEmpty()){
+                        withContext(Dispatchers.Default){PitSearch.rank(activeRoute!!,activeProgress!!.alongM,online)}
+                    }else emptyList()
+                    val rankedPoints=ranked.associateBy{it.destination.point}
+                    val ordered=if(ranked.isNotEmpty()){
+                        ranked.map{it.destination}+online.filter{it.point !in rankedPoints}
+                    }else online
                     _search.value=SearchState(
-                        results=online,
-                        error=if(online.isEmpty())"No nearby ${poi.label.lowercase()} results found." else null,
+                        results=ordered,
+                        error=if(ordered.isEmpty())"No nearby ${poi.label.lowercase()} results found." else null,
                         resultQuery=poi.label,
                         resultCountry=country,
-                        source=if(online.isNotEmpty())SearchSource.PHOTON else SearchSource.NONE
+                        source=if(ordered.isNotEmpty())SearchSource.PHOTON else SearchSource.NONE,
+                        resultHint=if(ordered.isNotEmpty())hint else null,
+                        corridorDistances=rankedPoints
                     )
                 }
             }catch(e:CancellationException){throw e}

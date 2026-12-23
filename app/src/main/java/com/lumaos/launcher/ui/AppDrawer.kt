@@ -49,7 +49,10 @@ import kotlinx.coroutines.CancellationException
             FilterChip(showHidden,{showHidden=!showHidden},{Text("Hidden apps")})
             OutlinedButton(onClick={showPacks=true}){Text("Icon pack")}
         }
-        OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Find installed app")},singleLine=true)
+        OutlinedTextField(
+            query,{query=it},Modifier.fillMaxWidth(),label={Text("Find installed app")},singleLine=true,
+            trailingIcon=if(query.isNotEmpty()){{IconButton(onClick={query=""},modifier=Modifier.size(48.dp)){Text("×",style=MaterialTheme.typography.titleLarge)}}}else null
+        )
         if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         val recentLaunchables=if(query.isBlank()&&!showHidden){
@@ -76,8 +79,11 @@ import kotlinx.coroutines.CancellationException
             val ordered=visible.sortedWith(compareByDescending<Launchable>{it.component in pinned}.thenBy{it.label.lowercase()})
             items(ordered,key={it.component}){a->
                 val isMusic=a.component==musicApp
-                Surface(shape=RoundedCornerShape(20.dp),color=if(a.component in pinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    modifier=Modifier.height(112.dp).clip(RoundedCornerShape(20.dp)).combinedClickable(
+                val isPinned=a.component in pinned
+                val shape=RoundedCornerShape(20.dp)
+                Surface(shape=shape,color=if(isPinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border=if(isPinned)BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=.45f)) else null,
+                    modifier=Modifier.height(112.dp).clip(shape).combinedClickable(
                         onClick={if(!showHidden){if(catalog.launch(a.component))recent=catalog.recent() else error="App unavailable. Refresh the list."}},
                         onLongClick=if(customizing&&canEdit){{edit=a}}else null)){
                     Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){

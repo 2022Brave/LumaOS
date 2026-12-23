@@ -13,11 +13,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import com.lumaos.launcher.core.EventLog
 import com.lumaos.launcher.core.MediaClock
 import com.lumaos.launcher.core.mediaArtworkMaxEdge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class MediaSessionChoice(val packageName:String,val appName:String,val playing:Boolean)
 class MediaRefreshHealth(private val staleAfter:Int=3){
     init{require(staleAfter>0)}
     var consecutiveFailures=0
@@ -27,7 +29,8 @@ class MediaRefreshHealth(private val staleAfter:Int=3){
 }
 data class MediaSnapshot(
     val connected:Boolean=false,val packageName:String?=null,val appName:String="",val title:String="",val artist:String="",
-    val artwork:Bitmap?=null,val playing:Boolean=false,val actions:Long=0,val clock:MediaClock?=null,val sessionButtons:Boolean=false,val sessionRevision:Long=0L
+    val artwork:Bitmap?=null,val playing:Boolean=false,val actions:Long=0,val clock:MediaClock?=null,val sessionButtons:Boolean=false,val sessionRevision:Long=0L,
+    val sessions:List<MediaSessionChoice> = emptyList()
 ){
     fun advertised(action:Long)=actions and action !=0L
     // Some legacy sessions advertise no actions but explicitly handle media buttons.
@@ -42,16 +45,27 @@ object MediaBridge{
     private var component:ComponentName?=null
     private var controller:MediaController?=null
     private var selected:MediaSession.Token?=null
+    private var preferredPackage:String?=null
     private var revision=0L
     private val watchers=mutableMapOf<MediaSession.Token,Pair<MediaController,MediaController.Callback>>()
     private var callback:MediaController.Callback?=null
     private var lastArt:Bitmap?=null
     private var scaledArt:Bitmap?=null
     private var artworkEdge=512
-    private var cachedLabelPackage:String?=null
-    private var cachedLabel:String=""
+    private val labelCache=mutableMapOf<String,String>()
+    private var availableSessions:List<MediaSessionChoice> = emptyList()
     private val refreshHealth=MediaRefreshHealth()
     private val sessionsListener=MediaSessionManager.OnActiveSessionsChangedListener{list->acceptSessions(list.orEmpty())}
+    private fun appLabel(pkg:String):String=labelCache.getOrPut(pkg){
+        runCatching{val pm=context!!.packageManager;pm.getApplicationLabel(pm.getApplicationInfo(pkg,0)).toString()}.getOrDefault(pkg)
+    }
+    fun selectSession(packageName:String):Boolean{
+        val m=manager?:return false
+        val id=component?:return false
+        preferredPackage=packageName
+        EventLog.record("MEDIA","manual_select=$packageName")
+        return runCatching{acceptSessions(m.getActiveSessions(id));_state.value.packageName==packageName}.getOrDefault(false)
+    }
     fun connect(c:Context,listener:ComponentName){
         disconnect()
         context=c.applicationContext
@@ -65,6 +79,7 @@ object MediaBridge{
         manager=m;component=listener
         try{m.addOnActiveSessionsChangedListener(sessionsListener,listener,main)}
         catch(e:Exception){disconnect();return}
+        EventLog.record("MEDIA","bridge_connected")
         refresh()
     }
     fun refresh(){
@@ -80,12 +95,22 @@ object MediaBridge{
         // Binder/service hiccups must not unregister the active-session listener.
         // After a bounded failure window, remove stale controls while remaining connected;
         // the next successful listener callback or 15-second poll repopulates sessions.
-        if(refreshHealth.failed()){clearController();publish()}
+        if(refreshHealth.failed()){
+            EventLog.record("MEDIA","refresh_failed_cleared")
+            clearController();availableSessions=emptyList();publish()
+        }
     }
     private fun updateSessions(list:List<MediaController>){
         val controllers=list.filter{it.packageName!=context?.packageName}
+        availableSessions=controllers.distinctBy{it.packageName}.map{c->
+            MediaSessionChoice(c.packageName,appLabel(c.packageName),c.playbackState?.state==PlaybackState.STATE_PLAYING)
+        }
         val playing=controllers.filter{it.playbackState?.state==PlaybackState.STATE_PLAYING}
-        val chosen=playing.firstOrNull{it.sessionToken==selected}?:playing.firstOrNull()
+        val pinned=preferredPackage?.let{pkg->controllers.firstOrNull{it.packageName==pkg}}
+        if(pinned==null)preferredPackage=null
+        val chosen=pinned?.takeIf{it.playbackState?.state==PlaybackState.STATE_PLAYING||playing.isEmpty()}
+            ?:playing.firstOrNull{it.sessionToken==selected}?:playing.firstOrNull()
+            ?:pinned
             ?:controllers.firstOrNull{it.sessionToken==selected}
             ?:controllers.firstOrNull{it.metadata!=null}
             ?:controllers.firstOrNull()
@@ -93,6 +118,7 @@ object MediaBridge{
             clearController()
             if(chosen!=null){
                 controller=chosen;selected=chosen.sessionToken;revision++
+                EventLog.record("MEDIA","session=${chosen.packageName} count=${availableSessions.size}")
                 val cb=object:MediaController.Callback(){
                     override fun onMetadataChanged(metadata:MediaMetadata?){if(selected==chosen.sessionToken)publish()}
                     override fun onPlaybackStateChanged(state:PlaybackState?){if(selected==chosen.sessionToken)refresh()}
@@ -123,7 +149,7 @@ object MediaBridge{
     }
     private fun publish(){
         val c=controller
-        if(c==null){_state.value=MediaSnapshot(connected=manager!=null,sessionRevision=revision);return}
+        if(c==null){_state.value=MediaSnapshot(connected=manager!=null,sessionRevision=revision,sessions=availableSessions);return}
         val md=c.metadata;val ps=c.playbackState
         val raw=md?.getBitmap(MediaMetadata.METADATA_KEY_ART)?:md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)?:md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if(raw!==lastArt){
@@ -133,14 +159,10 @@ object MediaBridge{
                 if(longest<=artworkEdge)it else Bitmap.createScaledBitmap(it,(it.width*artworkEdge.toDouble()/longest).toInt().coerceAtLeast(1),(it.height*artworkEdge.toDouble()/longest).toInt().coerceAtLeast(1),true)
             }}.getOrNull()
         }
-        if(cachedLabelPackage!=c.packageName){
-            cachedLabelPackage=c.packageName
-            cachedLabel=runCatching{val pm=context!!.packageManager;pm.getApplicationLabel(pm.getApplicationInfo(c.packageName,0)).toString()}.getOrDefault(c.packageName)
-        }
-        val label=cachedLabel
+        val label=appLabel(c.packageName)
         val playing=ps?.state==PlaybackState.STATE_PLAYING
         val clock=ps?.let{MediaClock(it.position,md?.getLong(MediaMetadata.METADATA_KEY_DURATION)?:0L,it.lastPositionUpdateTime.takeIf{t->t>0}?:SystemClock.elapsedRealtime(),playing,it.playbackSpeed)}
-        _state.value=MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false),revision)
+        _state.value=MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false),revision,availableSessions)
     }
     private fun clearController(){
         if(selected!=null)revision++
@@ -151,7 +173,7 @@ object MediaBridge{
         runCatching{manager?.removeOnActiveSessionsChangedListener(sessionsListener)}
         watchers.values.forEach{(c,cb)->runCatching{c.unregisterCallback(cb)}}
         watchers.clear()
-        clearController();refreshHealth.recovered();manager=null;component=null;context=null;_state.value=MediaSnapshot(sessionRevision=revision)
+        clearController();refreshHealth.recovered();preferredPackage=null;availableSessions=emptyList();labelCache.clear();manager=null;component=null;context=null;_state.value=MediaSnapshot(sessionRevision=revision)
     }
     private fun mediaKey(c:MediaController,key:Int):Boolean{
         val time=SystemClock.uptimeMillis()

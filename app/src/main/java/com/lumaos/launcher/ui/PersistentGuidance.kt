@@ -104,7 +104,10 @@ internal fun PersistentGuidanceCapsule(
                         Text(content.title,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                     val summary=when{
-                        content.external->content.detail
+                        content.external->{
+                            val eta=content.externalTelemetry.etaLabel?.takeIf{!roomy&&!content.detail.contains(it,ignoreCase=true)}
+                            listOfNotNull(content.detail.takeIf{it.isNotBlank()},eta?.let{"ETA $it"}).joinToString(" · ")
+                        }
                         content.remainingM!=null&&content.remainingS!=null->capsuleDistanceLabel(content.remainingM)+" · "+(content.remainingS/60.0).roundToInt()+" min remaining"
                         else->content.detail
                     }

@@ -32,7 +32,9 @@ import kotlin.math.roundToInt
     navigation: @Composable () -> Unit,
     map: @Composable (Modifier) -> Unit,
     media: @Composable (Modifier) -> Unit,
-    pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier
+    pinnedName:String?,onPinned:()->Unit,modifier:Modifier=Modifier,
+    statusStrip:(@Composable (Modifier)->Unit)?=null,
+    homeDestination:Destination?=null,workDestination:Destination?=null,onQuickDestination:((Destination)->Unit)?=null
 ){
     val wide=geometry!=CockpitGeometry.PORTRAIT
     val compact=geometry==CockpitGeometry.COMPACT_WIDE
@@ -40,6 +42,8 @@ import kotlin.math.roundToInt
         val height=maxHeight
         val width=maxWidth
         val short=compact||height<340.dp
+        val showStatus=statusStrip!=null&&height>=360.dp
+        val showQuickRow=native.route==null&&height>=380.dp&&onQuickDestination!=null&&(homeDestination!=null||workDestination!=null)
         val miniHeight=cockpitMediaHeight(height.value).dp
         val gap=2.dp
         val panel=MaterialTheme.colorScheme.surfaceContainer
@@ -47,25 +51,42 @@ import kotlin.math.roundToInt
         val endSafe=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
         val bothSafe=Modifier.background(panel).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         val safeNavigation:@Composable (Modifier)->Unit={safe->Box(Modifier.fillMaxWidth().then(safe)){navigation()}}
+        val quickRow:@Composable (Modifier)->Unit={m->
+            Row(m.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                homeDestination?.let{d->
+                    FilledTonalButton(onClick={onQuickDestination?.invoke(d)},modifier=Modifier.weight(1f).heightIn(min=40.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){
+                        Text("Home",maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+                workDestination?.let{d->
+                    FilledTonalButton(onClick={onQuickDestination?.invoke(d)},modifier=Modifier.weight(1f).heightIn(min=40.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){
+                        Text("Work",maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
         when(family){
-            VisualFamily.MONOLITH,VisualFamily.CONTINUUM,VisualFamily.MERIDIAN,VisualFamily.ATLAS,VisualFamily.APEX->JoinedCockpit(family,native,speed,warning,navigation,map,media,Modifier.fillMaxSize())
+            VisualFamily.MONOLITH,VisualFamily.CONTINUUM,VisualFamily.MERIDIAN,VisualFamily.ATLAS,VisualFamily.APEX->JoinedCockpit(family,native,speed,warning,navigation,map,media,Modifier.fillMaxSize(),statusStrip=statusStrip)
             VisualFamily.SIGNATURE->map(Modifier.fillMaxSize())
             VisualFamily.HORIZON->{
                 if(wide&&compactHorizonSplit(width.value,height.value)){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                         map(Modifier.weight(.57f).fillMaxHeight())
                         Column(Modifier.weight(.43f).fillMaxHeight().then(endSafe),verticalArrangement=Arrangement.spacedBy(gap)){
+                            if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth())
                             navigation()
                             Row(Modifier.fillMaxWidth().weight(.85f),horizontalArrangement=Arrangement.spacedBy(gap)){
                                 SignatureSpeed(speed,warning,Modifier.weight(.48f).fillMaxHeight())
                                 CompactJourney(native,Modifier.weight(.52f).fillMaxHeight())
                             }
+                            if(showQuickRow)quickRow(Modifier)
                             media(Modifier.fillMaxWidth().weight(1.35f))
                         }
                     }
                 }else Box(Modifier.fillMaxSize()){
                     map(Modifier.fillMaxSize())
                     Column(Modifier.align(Alignment.TopStart).then(startSafe).width(if(wide)minOf(width*.56f,360.dp) else (width-64.dp).coerceAtLeast(100.dp)),verticalArrangement=Arrangement.spacedBy(gap)){
+                        if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().background(panel.copy(alpha=.90f)))
                         navigation()
                         SignatureSpeed(speed,warning,Modifier.width(if(short)82.dp else 110.dp).height(if(short)64.dp else 92.dp))
                     }
@@ -86,6 +107,7 @@ import kotlin.math.roundToInt
                 if(wide){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                         Column(Modifier.weight(.40f).fillMaxHeight().then(startSafe),verticalArrangement=Arrangement.spacedBy(gap)){
+                            if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth())
                             navigation()
                             SportDial(speed,warning,false,Modifier.fillMaxWidth().weight(1f))
                             CompactJourney(native,Modifier.fillMaxWidth().height(44.dp))
@@ -97,6 +119,7 @@ import kotlin.math.roundToInt
                     }
                 }else{
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(bothSafe))
                         safeNavigation(bothSafe)
                         Row(Modifier.fillMaxWidth().then(bothSafe).height(if(short)100.dp else 146.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SportDial(speed,warning,false,Modifier.weight(1f).fillMaxHeight())
@@ -111,6 +134,7 @@ import kotlin.math.roundToInt
                 if(wide){
                     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(gap)){
                         Column(Modifier.weight(.46f).fillMaxHeight().then(startSafe),verticalArrangement=Arrangement.spacedBy(gap)){
+                            if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth())
                             SportDial(speed,warning,true,Modifier.fillMaxWidth().weight(1.2f))
                             media(Modifier.fillMaxWidth().weight(1f))
                         }
@@ -122,6 +146,7 @@ import kotlin.math.roundToInt
                     }
                 }else{
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(bothSafe))
                         SportDial(speed,warning,true,Modifier.fillMaxWidth().then(bothSafe).height(if(short)108.dp else minOf(height*.26f,186.dp)))
                         safeNavigation(bothSafe)
                         map(Modifier.fillMaxWidth().weight(1f))
@@ -132,6 +157,7 @@ import kotlin.math.roundToInt
             }
             VisualFamily.TRACKLINE->{
                 Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                    if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(bothSafe))
                     if(wide){
                         Row(Modifier.fillMaxWidth().then(bothSafe).height(if(short)116.dp else 142.dp),horizontalArrangement=Arrangement.spacedBy(gap)){
                             SportDial(speed,warning,false,Modifier.weight(.20f).fillMaxHeight())
@@ -160,16 +186,19 @@ import kotlin.math.roundToInt
                             map(Modifier.fillMaxWidth().weight(1f))
                         }
                         Column(Modifier.weight(.42f).fillMaxHeight().then(endSafe),verticalArrangement=Arrangement.spacedBy(gap)){
+                            if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth())
                             Row(Modifier.fillMaxWidth().height(if(short)76.dp else minOf(height*.24f,128.dp)),horizontalArrangement=Arrangement.spacedBy(gap)){
                                 SignatureSpeed(speed,warning,Modifier.weight(.36f).fillMaxHeight())
                                 CompactJourney(native,Modifier.weight(.64f).fillMaxHeight())
                             }
+                            if(showQuickRow)quickRow(Modifier)
+                            else if(!short&&pinnedName!=null&&native.route==null)OutlinedButton(onClick=onPinned,modifier=Modifier.fillMaxWidth()){Text(pinnedName,maxLines=1,overflow=TextOverflow.Ellipsis)}
                             media(Modifier.fillMaxWidth().weight(1f))
-                            if(!short&&pinnedName!=null&&native.route==null)OutlinedButton(onClick=onPinned,modifier=Modifier.fillMaxWidth()){Text(pinnedName,maxLines=1,overflow=TextOverflow.Ellipsis)}
                         }
                     }
                 }else{
                     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(gap)){
+                        if(showStatus)statusStrip?.invoke(Modifier.fillMaxWidth().then(bothSafe))
                         safeNavigation(bothSafe)
                         map(Modifier.fillMaxWidth().weight(1f))
                         Row(Modifier.fillMaxWidth().then(bothSafe).height(76.dp),horizontalArrangement=Arrangement.spacedBy(gap)){

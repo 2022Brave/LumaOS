@@ -101,7 +101,13 @@ fun CockpitScreen(
                 CockpitLayout.INSTRUMENTS->{Box(Modifier.fillMaxWidth().then(safeBoth)){nav()};InstrumentPanel(fix,native,Modifier.weight(1f).fillMaxWidth().then(safeBoth),dashboard,dashboardInfo.overspeed)}
                 CockpitLayout.SPLIT->{
                     if(config.family!=VisualFamily.SIGNATURE){
-                        FamilyCockpit(config.family,geometry,native,speed,dashboardInfo.overspeed,nav,{m->retainedMap(m)},mediaTile,pinnedName,onPinned,Modifier.weight(1f).fillMaxWidth())
+                        FamilyCockpit(
+                            config.family,geometry,native,speed,dashboardInfo.overspeed,nav,{m->retainedMap(m)},mediaTile,pinnedName,onPinned,Modifier.weight(1f).fillMaxWidth(),
+                            statusStrip=statusStrip,
+                            homeDestination=if(!externalActive)homeDestination else null,
+                            workDestination=if(!externalActive)workDestination else null,
+                            onQuickDestination=onQuickDestination
+                        )
                     }else if(wide){
                         Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp)){
                             val mapWeight=if(short) compactMapFraction(localFraction) else localFraction.coerceIn(.50f,.73f)

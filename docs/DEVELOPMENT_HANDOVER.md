@@ -10,29 +10,42 @@ Always treat the repository (`origin/main`) as the source of truth.
 |---|---|
 | Repository | `https://github.com/2022Brave/LumaOS` (`origin`) |
 | Upstream reference | `lordnordic-debug/StradaOS` (`upstream` — never push here) |
-| Production branch | `main` (`99136d2f` — LumaOS `2.7.0`, `versionCode: 36`, PR `#63` merged) |
-| Active development branch | `feature/v2.8.0-shortcuts-rhd-diagnostics` |
-| Target release version | **`2.8.0`** (`versionCode: 37`) |
-| `v2.7.0` signed release CI | Run `51106296587` watching on `main` (previous published: `v2.6.0`) |
-| Latest green PR CI run | `51104562669` (`PR #63` — `verify`, API 28/30/35 all **PASS**) |
+| Production branch | `main` (`da2a039b` — Batch 2 code merged; `v2.8.0` tag conflicted with inherited StradaOS tag!) |
+| Active development branch | `feature/v3.0.0-milestone` |
+| Target release version | **`3.0.0`** (`versionCode: 39` — escapes inherited StradaOS tags `v2.8.0`–`v2.51.0`) |
+| Latest published signed OTA | **`v2.7.0`** (`LumaOS-2.7.0.apk`, `versionCode: 36`, SHA-256 verified, published `2026-12-22T16:23:24Z`) |
 | Package ID | `com.lumaos.launcher` (`.debug` suffix for dev builds) |
 | SDK range | `minSdk 28` / `targetSdk 35` / `compileSdk 36` |
 | Primary target hardware | Blaupunkt Palm Bay 1000 (Android 11 marketing version, **SDK 28**, 8 cores, 3814 MiB RAM, OpenGL ES 3.2, 1280×800 @ 288 dpi ≈ `711×444 dp` landscape, 60 Hz, no exposed sensors, no verified CANbus) |
 
-## Completed in `v2.8.0` Batch (`feature/v2.8.0-shortcuts-rhd-diagnostics`)
-- **Fresh-install Škoda Signature default**: defaults to `make = 1` (Škoda) and `palette = 0` (Škoda Signature) only when neither `luma_ui` nor legacy prefs specify a value; preserves all existing users' saved preferences.
-- **Recent destinations history** ([`RecentDestinations.kt`](../app/src/main/java/com/lumaos/launcher/core/RecentDestinations.kt), [`RecentDestinationsStore.kt`](../app/src/main/java/com/lumaos/launcher/data/RecentDestinationsStore.kt)): bounded to 10 real destinations, deduplicated by coordinates/name, recorded on native or external navigation launch, shown in `Search` with a `Clear` action.
-- **`Home` / `Work` shortcuts & `QUICK_POIS`**: resolves real `Home` / `Work` saved places; renders quick buttons on `Cockpit`, `Map` idle overlay, and `Search`; adds 1-tap `Fuel`, `Parking`, `Coffee`, `Food`, `Hospital`, and `EV Charge` Photon OSM searches (`LumaViewModel.searchPoi`).
-- **ZomaOS-inspired launcher & media upgrades**: tracks up to 6 recently launched apps in `LauncherCatalog` with a `Recent` strip in `AppDrawer`; adds preferred music player assignment (`Apps › Customize`) and `Open player` shortcut in `MusicPanel` empty state; adds truthful `Wi-Fi` / `BT` status indicators to `CockpitStatusStrip` (polled lazily every 15 s while resumed).
-- **Right-Hand-Drive (RHD) ergonomics preset**: 1-tap `Right-hand drive (RHD)` / `Left-hand drive (LHD)` toggle in `Settings › Cockpit` controlling console side in Signature split.
-- **Daylight contrast polish**: updated `SportDial` (Crimson & Orbital) rings, glow, ticks, and `km/h` label for crisp daylight legibility.
-- **Redacted diagnostics summary** ([`DiagnosticsSummary.kt`](../app/src/main/java/com/lumaos/launcher/core/DiagnosticsSummary.kt)): read-only `Device & runtime summary` card with 1-tap `Copy summary` in `Settings › Advanced` (zero GPS coordinates, zero device IDs, zero uploads).
-- **Deprecation cleanup**: switched `MainActivity.onCreate()` to `enableEdgeToEdge()` while retaining `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` for API 28–29.
+## Crucial Versioning Note (22 December 2026)
+- `origin/refs/tags/` contains inherited upstream StradaOS tags **`v2.8.0` through `v2.51.0`** (with zero matching LumaOS GitHub Releases).
+- `signed-release` failed safely on `main` run `51109677621` with `Tag exists without a matching completed release` for `v2.8.0` (never overwriting tags).
+- **Resolution**: Do NOT delete or rewrite inherited tags. LumaOS permanently jumps its release line to **`v3.0.0`** (`versionCode: 39`, strictly `> 36` from published `v2.7.0`), verified free across `origin/refs/tags/` (`v3.0.0`, `v3.1.0`, `v3.2.0`, ...). Both `UpdatePolicy.newer()` and `scripts/release-policy.sh` / `scripts/check-upgrade-apks.sh` enforce monotonic `versionCode` and semver progression cleanly.
 
-## Completed in `v2.7.0` Batch (Merged PR `#63` · `99136d2f`)
-- **P0**: `ImmersiveIdleObserver` leaf recomposition isolation; deduplicated `DevicePerformance` snapshots; edge-to-edge zero-inset `Scaffold` with steady task-page vertical insets; flush `68.dp`/`59.dp` dock rail with smooth overlay slide motion; OTA `StatFs` headroom check, sanitized GitHub release notes, `DownloadManager.COLUMN_REASON` mapping, specific error preservation, retry button, and safe verified-APK reuse; Kotlin 2.2 `OfflineGraph` and `Locale` cleanup.
-- **P1**: Enhanced `GuidanceListener` (`EXTRA_TITLE_BIG`, `EXTRA_TEXT_LINES`, `EXTRA_INFO_TEXT`, `EXTRA_SUMMARY_TEXT`, `FLAG_FOREGROUND_SERVICE`, safe bounded `RemoteViews` text fallback, `when` timestamping, `GuidanceRefreshHealth`, 4 s active polling, resume refresh); `com.mapmyindia.maps` alias; `activeProviders` tracking & 1-tap switch pill; Notification Access status badge in Settings; truthful `parseExternalTelemetry()`; dual-facet metallic automotive chevron arrow; expanded conservative `manoeuvreGlyph()` hints; bounded `speedAwareZoom()`.
-- **P2**: Palette-derived daylight colors in `Theme.kt`; dark/light `SignatureSurface` optical rims; flush `PremiumDock` active accent bar; isolated leaf `CockpitStatusStrip`; daylight-safe `SpeedWings`; animated `SignatureSpeed` digits; pinned shortcut on `711×444 dp` console.
+## Included in `v3.0.0` Milestone (`versionCode: 39` — Batches 2, 3, 4 & 5)
+- **Batch 2 (already merged on `main` `da2a039b`, PR `#64` green CI `51108106904`)**:
+  - Fresh-install Škoda Signature default (`make = 1`, `palette = 0` only when unset).
+  - `RecentDestinations` (max 10, dedup, `Clear`), `Home`/`Work` shortcuts, `QUICK_POIS` (`Fuel`, `Parking`, `Coffee`, `Food`, `Hospital`, `EV Charge`).
+  - `LauncherCatalog` recent apps (max 6) & preferred music player; `Wi‑Fi`/`BT` status polling; RHD/LHD ergonomics toggle; `SportDial` daylight contrast; redacted `DiagnosticsSummary` copy card; `enableEdgeToEdge()`.
+- **Batch 3 (PR `#65` green CI `51109827467` with Node 24 actions)**:
+  - Unified `CockpitStatusStrip` (with tinted `Wi‑Fi`/`BT` pills) across all visual families (`ATLAS`, `APEX`, `MONOLITH`, `CONTINUUM`, `MERIDIAN`, `HORIZON`, `CRIMSON`, `ORBITAL`, `TRACKLINE`, `AQUA`).
+  - `Home`/`Work` shortcuts on `HORIZON` & `AQUA`.
+  - Night-glare basemap dimming (`Off`/`15%`/`30%`/`45%`) in `LiveMap`, `ControlCentre`, and `Settings › Cockpit`.
+  - Route-ahead `QUICK_POIS` bias via `PitSearch.anchor`; non-blocking `Vehicle & setup overview` card in `Settings` root & live access summary in `Settings › Permissions`.
+  - Removed deprecated `MapLibreMapOptions()` and `LocalClipboardManager`; upgraded CI workflow actions to Node 24 (`checkout@v5`, `setup-java@v6`, `upload-artifact@v7`, `download-artifact@v8`).
+- **Batch 4 (`3673351f`)**:
+  - Redacted bounded 50-event local diagnostic ring buffer (`EventLog.kt`) across `EXT_NAV`, `MEDIA`, `GPS`, `OTA`, and `ROUTE` with `Refresh` / `Copy events` / `Clear` in `Settings › Advanced`.
+  - Waze / Mappls / MapmyIndia / Navigation generic title bugfix in `GuidanceListener.kt` via `isGenericNavTitle()`.
+  - Interactive active media session switcher (`MediaBridge.selectSession` + `MusicPanel` player chips).
+  - Truthful route-corridor distance badges (`"<X> ahead · <Y> off route"`) on `QUICK_POIS` results during active navigation.
+- **Batch 5 polish (`feature/v3.0.0-milestone`)**:
+  - 48 dp clear (`×`) buttons on `Apps`, `Search`, and `Saved` input fields; primary accent borders on pinned apps in `AppDrawer`.
+  - Installed `versionCode` display & clearer `DownloadManager` resume messaging in `UpdatePanel`.
+  - External ETA appended on compact `PersistentGuidanceCapsule` displays when missing from notification detail text.
+
+## Previously Released: `v2.7.0` (`99136d2f`, PR `#63`)
+- P0 recomposition isolation (`ImmersiveIdleObserver`), edge-to-edge zero-inset `Scaffold`, flush dock rail + smooth overlay motion, OTA `StatFs` storage guard / sanitized notes / `COLUMN_REASON` mapping / safe verified-APK reuse; P1 upgraded `GuidanceListener`, `com.mapmyindia.maps` alias, `activeProviders` switch pill, dual-facet chevron vehicle arrow, bounded `speedAwareZoom()`; P2 palette-derived Light mode, `SignatureSurface` optical rims, `CockpitStatusStrip`, `AnimatedContent` speed digits.
 
 ## Architectural Decisions (Preserved)
 - No USB-drive music/video playback (explicitly excluded).
@@ -42,22 +55,19 @@ Always treat the repository (`origin/main`) as the source of truth.
 - Zero parked/GPS lockouts on appearance settings or OTA.
 - Free/open-source resources only (MapLibre, OpenFreeMap, OSM, Photon, Valhalla, OSRM).
 
-## Pending Priorities (Next Batches)
-- **P2/P3**:
-  - `CockpitStatusStrip` integration in secondary cockpit families (`ATLAS`, `MONOLITH`, `CONTINUUM`, `HORIZON`, `CRIMSON`, `ORBITAL`, `TRACKLINE`, `AQUA`, `APEX`).
-  - Route-aware fuel/parking/food suggestions from active route preview and optional night-map dimming slider.
-  - Upgrade GitHub Actions from deprecated `actions/checkout@v4`, `setup-java@v4`, `upload-artifact@v4`, `download-artifact@v4` to Node 24-ready versions (`@v5`).
-  - Triage stale Dec 14–16 PRs `#5`–`#41` (only close with owner confirmation).
-- **P4**:
-  - Advanced AGSL/Liquid Glass polish gated strictly behind API 33+ and `PerformancePolicy` thermal/RAM checks.
-  - Custom bundled automotive font (open-source licensed).
+## Pending Priorities (`v3.1.0+`)
+- Optional open-source bundled automotive display font (verify OFL/Apache license).
+- Advanced AGSL/Liquid Glass polish gated strictly behind API 33+ and `PerformancePolicy` thermal/RAM checks.
+- Triage stale Dec 14–16 PRs `#5`–`#41` (only close with owner confirmation).
 
 ## Physical-Device Verification Required (Do Not Infer From CI)
-- **Blaupunkt Palm Bay 1000** (SDK 28, 1280×800 @ 288 dpi, 4 GB RAM): signed OTA upgrade without uninstalling, zero flickering during touch/immersive/theme changes, live Google Maps / Waze / Mappls notifications (incl. `RemoteViews`), directional chevron arrow & flyover/parallel-road driving, `CockpitStatusStrip` readability, landscape music playback & Bluetooth reconnect, 30–60 min frame pacing/memory check.
+- **Blaupunkt Palm Bay 1000** (SDK 28, 1280×800 @ 288 dpi, 4 GB RAM): signed OTA upgrade (`v2.7.0 → v3.0.0`) without uninstalling, zero flickering during touch/immersive/theme changes, live Google Maps / Waze / Mappls notifications (review `Recent diagnostic events` in `Settings › Advanced`), directional chevron arrow & flyover/parallel-road driving, `CockpitStatusStrip` readability across all families, night map dimmer comfort, multi-player switching & Bluetooth reconnect, 30–60 min frame pacing/memory check.
 - **Samsung Galaxy S24+** (Exynos, high refresh rate, cutout): edge-to-edge cutouts, 90–120 Hz, rotation continuity.
 - **OPPO Find X10** & **2027 120 Hz tablet**: adaptive scaling & thermal recovery.
 
 ## Test Results
-- `v2.7.0` PR `#63` CI (`51104562669`): **PASS** (`verify` + `android-runtime` API 28, 30, 35)
-- `v2.8.0` local JVM unit tests & APK compilation: **PASS** (47 suites, 205 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 45s).
+- `v2.7.0` `main` signed OTA release CI (`51106296587`): **PASS** (`v2.7.0` published).
+- `v2.8.0` PR `#64` CI (`51108106904`): **PASS** (`verify` + API 28, 30, 35); `main` `signed-release` (`51109677621`) stopped on pre-existing StradaOS `v2.8.0` tag.
+- `v2.9.0` PR `#65` CI (`51109827467`): **PASS** (`verify` + API 28, 30, 35; Node 24 actions verified zero deprecation warnings).
+- `v3.0.0` local JVM unit tests & APK compilation: **PASS** (49 suites, 211 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 12s with zero compiler warnings).
 - Physical-device verification: **PENDING**.

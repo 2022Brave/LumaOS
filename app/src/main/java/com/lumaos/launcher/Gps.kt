@@ -44,8 +44,11 @@ class Gps(context:Context):LocationListener {
         }
         // A recovery re-registration can fail transiently while the existing listener
         // remains valid. Do not disable those callbacks or manufacture a GPS outage.
+        val prevRegistered=registered.sorted()
         registered.clear()
         registered.addAll(retainedProviderRegistrations(previous,eligible,successful))
+        val nextRegistered=registered.sorted()
+        if(nextRegistered!=prevRegistered)EventLog.record("GPS","providers=${nextRegistered.joinToString(",").ifBlank{"none"}}")
         running=registered.isNotEmpty()
         if(running)seedFreshLocation() else {arbitration.clear();publish(SystemClock.elapsedRealtime())}
     }
@@ -59,8 +62,14 @@ class Gps(context:Context):LocationListener {
         candidates.forEach{acceptLocation(it,publishAfter=false)}
         publish(SystemClock.elapsedRealtime())
     }
+    private var lastHasFix:Boolean?=null
     private fun publish(now:Long){
         val best=arbitration.bestSample(now)
+        val hasFix=best?.second!=null
+        if(lastHasFix!=hasFix){
+            lastHasFix=hasFix
+            EventLog.record("GPS",if(hasFix)"fix_ok provider=${best?.first} acc=${best?.second?.accuracyM?.toInt()}m" else "fix_lost")
+        }
         state.value=best?.second
         diagnosticState.value=GpsDiagnostics(running,
             app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED,
