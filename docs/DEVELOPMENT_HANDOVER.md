@@ -10,9 +10,9 @@ Always treat the repository (`origin/main`) as the source of truth.
 |---|---|
 | Repository | `https://github.com/2022Brave/LumaOS` (`origin`) |
 | Upstream reference | `lordnordic-debug/StradaOS` (`upstream` — never push here) |
-| Production branch | `main` (`da2a039b` — Batch 2 code merged; `v2.8.0` tag conflicted with inherited StradaOS tag!) |
-| Active development branch | `feature/v3.0.0-milestone` |
-| Target release version | **`3.0.0`** (`versionCode: 39` — escapes inherited StradaOS tags `v2.8.0`–`v2.51.0`) |
+| Production branch | `main` (`da2a039b` — Batch 2 merged; `v3.0.0` PR `#66` CI `51250704380` running) |
+| Active development branch | `feature/v3.1.0-hud-icons-route-deltas` |
+| Target release version | **`3.1.0`** (`versionCode: 40` — stacked cleanly behind `v3.0.0` `code 39`) |
 | Latest published signed OTA | **`v2.7.0`** (`LumaOS-2.7.0.apk`, `versionCode: 36`, SHA-256 verified, published `2026-12-22T16:23:24Z`) |
 | Package ID | `com.lumaos.launcher` (`.debug` suffix for dev builds) |
 | SDK range | `minSdk 28` / `targetSdk 35` / `compileSdk 36` |
@@ -22,6 +22,13 @@ Always treat the repository (`origin/main`) as the source of truth.
 - `origin/refs/tags/` contains inherited upstream StradaOS tags **`v2.8.0` through `v2.51.0`** (with zero matching LumaOS GitHub Releases).
 - `signed-release` failed safely on `main` run `51109677621` with `Tag exists without a matching completed release` for `v2.8.0` (never overwriting tags).
 - **Resolution**: Do NOT delete or rewrite inherited tags. LumaOS permanently jumps its release line to **`v3.0.0`** (`versionCode: 39`, strictly `> 36` from published `v2.7.0`), verified free across `origin/refs/tags/` (`v3.0.0`, `v3.1.0`, `v3.2.0`, ...). Both `UpdatePolicy.newer()` and `scripts/release-policy.sh` / `scripts/check-upgrade-apks.sh` enforce monotonic `versionCode` and semver progression cleanly.
+
+## Completed in `v3.1.0` Batch (`feature/v3.1.0-hud-icons-route-deltas`, `versionCode: 40`)
+- **Bold dual-layer automotive turn signifiers** (`ManoeuvreIcon.kt`): upgraded strokes to 4 dp with a subtle outer depth halo (`7.5 dp`) and a filled arrival flag for instant peripheral legibility in daylight and night modes.
+- **Outer-bezel dock accent bar mirroring** (`PremiumDock.kt`): right-edge vertical dock now aligns its active indicator bar cleanly along the outer hardware edge (`Alignment.CenterEnd`).
+- **Route choices ETA + honest deltas & accurate sub-km pit-stop distances** (`RoutePresentation.kt`, `NavigationControls.kt`): `RouteChoicesDialog` shows estimated arrival time and truthful `Same time` / `+X min` / `+Y km` deltas; `PitDialog` uses `compactDistanceLabel()` so nearby stops show `450 m ahead` instead of `0 km ahead`.
+- **Visual family picker polish** (`VisualFamilyPicker.kt`): accent border and primary label on the selected tile; removed dead `"Enable parked visual setup"` branch.
+- **Tests**: added `RouteComparisonTest.kt`.
 
 ## Included in `v3.0.0` Milestone (`versionCode: 39` — Batches 2, 3, 4 & 5)
 - **Batch 2 (already merged on `main` `da2a039b`, PR `#64` green CI `51108106904`)**:
@@ -69,5 +76,6 @@ Always treat the repository (`origin/main`) as the source of truth.
 - `v2.7.0` `main` signed OTA release CI (`51106296587`): **PASS** (`v2.7.0` published).
 - `v2.8.0` PR `#64` CI (`51108106904`): **PASS** (`verify` + API 28, 30, 35); `main` `signed-release` (`51109677621`) stopped on pre-existing StradaOS `v2.8.0` tag.
 - `v2.9.0` PR `#65` CI (`51109827467`): **PASS** (`verify` + API 28, 30, 35; Node 24 actions verified zero deprecation warnings).
-- `v3.0.0` local JVM unit tests & APK compilation: **PASS** (49 suites, 211 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 12s with zero compiler warnings).
+- `v3.0.0` local JVM unit tests & APK compilation: **PASS** (49 suites, 211 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 12s with zero compiler warnings); PR `#66` CI `51250704380` running.
+- `v3.1.0` local JVM unit tests & APK compilation: **PASS** (50 suites, 213 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 44s with zero compiler warnings).
 - Physical-device verification: **PENDING**.

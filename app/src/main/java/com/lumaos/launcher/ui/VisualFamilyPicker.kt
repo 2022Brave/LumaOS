@@ -1,5 +1,6 @@
 package com.lumaos.launcher.ui
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,18 +22,19 @@ import com.lumaos.launcher.core.VisualFamily
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("Cockpit design",style=MaterialTheme.typography.titleLarge)
         Text("Choose a layout. Palette and music style are independent.",style=MaterialTheme.typography.bodyMedium)
-        if(!enabled)OutlinedButton(onClick=onUnlock){Text("Enable parked visual setup")}
         VisualFamily.entries.forEach{family->VisualFamilyTile(family,selected==family,enabled){onSelect(family)}}
     }
 }
 
 
 @Composable fun VisualFamilyTile(family:VisualFamily,selected:Boolean,enabled:Boolean,onSelect:()->Unit){
-    SignatureSurface(Modifier.fillMaxWidth().testTag("cockpit-family-${family.name}").selectable(selected=selected,enabled=enabled,role=Role.RadioButton,onClick=onSelect)){
+    val shape=androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+    val selectedMod=if(selected)Modifier.border(1.25.dp,MaterialTheme.colorScheme.primary.copy(alpha=.75f),shape) else Modifier
+    SignatureSurface(Modifier.fillMaxWidth().testTag("cockpit-family-${family.name}").then(selectedMod).selectable(selected=selected,enabled=enabled,role=Role.RadioButton,onClick=onSelect)){
         Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             FamilyPreview(family,Modifier.size(width=96.dp,height=64.dp))
             Column(Modifier.weight(1f)){
-                Text(family.label,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(family.label,style=MaterialTheme.typography.titleMedium,color=if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Text(family.description,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
             RadioButton(selected,onClick=null,enabled=enabled)

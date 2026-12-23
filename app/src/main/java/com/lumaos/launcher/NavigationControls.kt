@@ -49,12 +49,18 @@ import kotlin.math.roundToInt
     }
 }
 @Composable fun RouteChoicesDialog(preview:LumaViewModel.Preview,onClose:()->Unit,onSelect:(Int)->Unit){
+    val base=preview.routes.firstOrNull()
+    val nowMs=System.currentTimeMillis()
+    val timeFmt=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
     AlertDialog(onDismissRequest=onClose,title={Text(if(preview.pit)"Choose pit-stop route" else "Choose route")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             preview.routes.forEachIndexed{i,r->
+                val eta=timeFmt.format(java.util.Date(nowMs+(r.durationS*1000.0).toLong()))
+                val delta=if(i>0&&base!=null)routeComparisonLabel(r.durationS,r.distanceM,base.durationS,base.distanceM) else null
                 OutlinedButton(onClick={onSelect(i)},modifier=Modifier.fillMaxWidth()){
-                    Column{Text(if(i==0)"Suggested route" else "Alternative $i",style=MaterialTheme.typography.titleMedium)
-                        Text("${(r.distanceM/1000).roundToInt()} km · ${(r.durationS/60).roundToInt()} min · ${r.source}")
+                    Column(Modifier.fillMaxWidth()){
+                        Text(if(i==0)"Suggested route" else "Alternative $i" + (delta?.let{" · $it"}.orEmpty()),style=MaterialTheme.typography.titleMedium)
+                        Text("${compactDistanceLabel(r.distanceM)} · ${(r.durationS/60).roundToInt()} min · ETA $eta · ${r.source}",style=MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -73,8 +79,10 @@ import kotlin.math.roundToInt
             state.error?.let{Text(it)}
             state.candidates.forEach{candidate->
                 OutlinedButton(onClick={select(candidate.destination)},modifier=Modifier.fillMaxWidth()){
-                    Column{Text(candidate.destination.name);Text(candidate.destination.address)
-                        Text("${(candidate.aheadM/1000).roundToInt()} km ahead · ${candidate.straightLineFromRouteM.roundToInt()} m from route (straight-line)")
+                    Column(Modifier.fillMaxWidth()){
+                        Text(candidate.destination.name,style=MaterialTheme.typography.titleMedium)
+                        if(candidate.destination.address.isNotBlank())Text(candidate.destination.address,style=MaterialTheme.typography.bodySmall)
+                        Text("${compactDistanceLabel(candidate.aheadM)} ahead · ${compactDistanceLabel(candidate.straightLineFromRouteM)} from route (straight-line)",style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }

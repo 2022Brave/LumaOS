@@ -29,3 +29,27 @@ fun remainingRoutePoints(route:DrivingRoute?,fromM:Double):List<Coordinates>{
     val cut=Coordinates(a.lat+(b.lat-a.lat)*t,((a.lon+delta*t+540)%360)-180)
     return buildList{add(cut);addAll(route.points.subList(i+1,route.points.size))}
 }
+
+/** Accurate sub-km formatting so upcoming stops never display misleading "0 km ahead". */
+fun compactDistanceLabel(metres:Double,locale:java.util.Locale=java.util.Locale.getDefault()):String{
+    val m=metres.takeIf{it.isFinite()&&it>=0.0}?:0.0
+    return if(m<1000.0)"${m.roundToInt()} m" else String.format(locale,"%.1f km",m/1000.0)
+}
+
+/** Honest delta between an alternative route and the suggested route using provider estimates only. */
+fun routeComparisonLabel(durationS:Double,distanceM:Double,baseDurationS:Double,baseDistanceM:Double,locale:java.util.Locale=java.util.Locale.getDefault()):String{
+    val minDelta=((durationS-baseDurationS)/60.0).roundToInt()
+    val kmDelta=(distanceM-baseDistanceM)/1000.0
+    val timeText=when{
+        minDelta==0->"Same time"
+        minDelta>0->"+$minDelta min"
+        else->"$minDelta min"
+    }
+    val distText=when{
+        abs(kmDelta)<0.1->null
+        kmDelta>0->String.format(locale,"+%.1f km",kmDelta)
+        else->String.format(locale,"%.1f km",kmDelta)
+    }
+    return listOfNotNull(timeText,distText).joinToString(" · ")
+}
+

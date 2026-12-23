@@ -37,7 +37,7 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
                 val itemHeight=((maxHeight-16.dp)/pages.size).coerceIn(48.dp,76.dp)
                 Column(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal=5.dp,vertical=6.dp).selectableGroup(),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                    pages.forEach{p->DockItem(p,current==p,{onSelect(p)},Modifier.fillMaxWidth().height(itemHeight),itemHeight>=60.dp,vertical=true)}
+                    pages.forEach{p->DockItem(p,current==p,{onSelect(p)},Modifier.fillMaxWidth().height(itemHeight),itemHeight>=60.dp,vertical=true,edgeStart=edgeStart)}
                 }
                 Box(Modifier.align(if(edgeStart)Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight().width(0.75.dp).background(dividerColor))
             }
@@ -47,14 +47,14 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
                 Column(Modifier.fillMaxWidth()){
                     Box(Modifier.fillMaxWidth().height(0.75.dp).background(dividerColor))
                     Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp).selectableGroup(),verticalAlignment=Alignment.CenterVertically){
-                        pages.forEach{p->DockItem(p,current==p,{onSelect(p)},Modifier.weight(1f).height(if(labels)50.dp else 44.dp),labels,vertical=false)}
+                        pages.forEach{p->DockItem(p,current==p,{onSelect(p)},Modifier.weight(1f).height(if(labels)50.dp else 44.dp),labels,vertical=false,edgeStart=true)}
                     }
                 }
             }
         }
     }
 }
-@Composable private fun DockItem(page:String,selected:Boolean,onClick:()->Unit,modifier:Modifier,showLabel:Boolean,vertical:Boolean){
+@Composable private fun DockItem(page:String,selected:Boolean,onClick:()->Unit,modifier:Modifier,showLabel:Boolean,vertical:Boolean,edgeStart:Boolean=true){
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
     val source=remember{MutableInteractionSource()}
@@ -78,7 +78,7 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
         Box(Modifier.fillMaxSize().padding(2.dp).graphicsLayer{scaleX=scale;scaleY=scale}.clip(shape).background(fill).border(0.75.dp,rim,shape)){
             if(barFraction>0.01f){
                 if(vertical){
-                    Box(Modifier.align(Alignment.CenterStart).width(3.dp).fillMaxHeight(.48f*barFraction).background(c.primary,RoundedCornerShape(2.dp)))
+                    Box(Modifier.align(if(edgeStart)Alignment.CenterStart else Alignment.CenterEnd).width(3.dp).fillMaxHeight(.48f*barFraction).background(c.primary,RoundedCornerShape(2.dp)))
                 }else{
                     Box(Modifier.align(Alignment.TopCenter).height(2.5.dp).fillMaxWidth(.40f*barFraction).background(c.primary,RoundedCornerShape(2.dp)))
                 }
