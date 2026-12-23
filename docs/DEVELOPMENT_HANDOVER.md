@@ -10,10 +10,10 @@ Always treat the repository (`origin/main`) as the source of truth.
 |---|---|
 | Repository | `https://github.com/2022Brave/LumaOS` (`origin`) |
 | Upstream reference | `lordnordic-debug/StradaOS` (`upstream` — never push here) |
-| Production branch | `main` (`da2a039b` — Batch 2 merged; `v3.0.0` PR `#66` CI `51250704380` running) |
-| Active development branch | `feature/v3.1.0-hud-icons-route-deltas` |
-| Target release version | **`3.1.0`** (`versionCode: 40` — stacked cleanly behind `v3.0.0` `code 39`) |
-| Latest published signed OTA | **`v2.7.0`** (`LumaOS-2.7.0.apk`, `versionCode: 36`, SHA-256 verified, published `2026-12-22T16:23:24Z`) |
+| Production branch | `main` (`6306417f` — **`v3.1.0`**, `versionCode: 40`, PR `#67` merged; signed OTA CI `51253557522` running) |
+| Active development branch | `feature/v3.2.0-network-hardening-voice` |
+| Target release version | **`3.2.0`** (`versionCode: 41`) |
+| Latest published signed OTA | **`v3.0.0`** (`LumaOS-3.0.0.apk`, `versionCode: 39`, SHA-256 verified, published `2026-12-23T05:09:15Z`) |
 | Package ID | `com.lumaos.launcher` (`.debug` suffix for dev builds) |
 | SDK range | `minSdk 28` / `targetSdk 35` / `compileSdk 36` |
 | Primary target hardware | Blaupunkt Palm Bay 1000 (Android 11 marketing version, **SDK 28**, 8 cores, 3814 MiB RAM, OpenGL ES 3.2, 1280×800 @ 288 dpi ≈ `711×444 dp` landscape, 60 Hz, no exposed sensors, no verified CANbus) |
@@ -23,7 +23,14 @@ Always treat the repository (`origin/main`) as the source of truth.
 - `signed-release` failed safely on `main` run `51109677621` with `Tag exists without a matching completed release` for `v2.8.0` (never overwriting tags).
 - **Resolution**: Do NOT delete or rewrite inherited tags. LumaOS permanently jumps its release line to **`v3.0.0`** (`versionCode: 39`, strictly `> 36` from published `v2.7.0`), verified free across `origin/refs/tags/` (`v3.0.0`, `v3.1.0`, `v3.2.0`, ...). Both `UpdatePolicy.newer()` and `scripts/release-policy.sh` / `scripts/check-upgrade-apks.sh` enforce monotonic `versionCode` and semver progression cleanly.
 
-## Completed in `v3.1.0` Batch (`feature/v3.1.0-hud-icons-route-deltas`, `versionCode: 40`)
+## Completed in `v3.2.0` Batch (`feature/v3.2.0-network-hardening-voice`, `versionCode: 41`)
+- **Shared-partition OTA storage check** (`OtaUpdater.kt`): detects when `downloadDir` and `verified-updates` share the same filesystem (`StatFs.totalBytes`) and enforces combined `copies = 2` headroom before starting a 66+ MB download.
+- **Photon search memory & fault hardening** (`Photon.kt`): bounded 1 MB response reader and safe per-feature JSON parsing so malformed features cannot drop valid results or spike RAM on 4 GB head units.
+- **Consistent versioned `User-Agent` & OSRM fallback logging** (`OtaUpdater.kt`, `Photon.kt`, `WeatherClient.kt`, `Routing.kt`): dynamically reports `LumaOS/${BuildConfig.VERSION_NAME}` and records redacted `ROUTE fallback=osrm` events into `EventLog`.
+- **Natural voice distance rounding** (`VoicePlanner.kt`): rounds spoken turn distances `>= 300 m` cleanly to the nearest `50 m` (`"In 600 metres"` instead of `"In 610 metres"`) while preserving exact `650 / 180 / 35 m` stages.
+- **Tests**: added `VoiceRoundingAndOtaStorageTest.kt`.
+
+## Completed in `v3.1.0` Batch (Merged PR `#67` · `6306417f`, `versionCode: 40`)
 - **Bold dual-layer automotive turn signifiers** (`ManoeuvreIcon.kt`): upgraded strokes to 4 dp with a subtle outer depth halo (`7.5 dp`) and a filled arrival flag for instant peripheral legibility in daylight and night modes.
 - **Outer-bezel dock accent bar mirroring** (`PremiumDock.kt`): right-edge vertical dock now aligns its active indicator bar cleanly along the outer hardware edge (`Alignment.CenterEnd`).
 - **Route choices ETA + honest deltas & accurate sub-km pit-stop distances** (`RoutePresentation.kt`, `NavigationControls.kt`): `RouteChoicesDialog` shows estimated arrival time and truthful `Same time` / `+X min` / `+Y km` deltas; `PitDialog` uses `compactDistanceLabel()` so nearby stops show `450 m ahead` instead of `0 km ahead`.
@@ -77,5 +84,6 @@ Always treat the repository (`origin/main`) as the source of truth.
 - `v2.8.0` PR `#64` CI (`51108106904`): **PASS** (`verify` + API 28, 30, 35); `main` `signed-release` (`51109677621`) stopped on pre-existing StradaOS `v2.8.0` tag.
 - `v2.9.0` PR `#65` CI (`51109827467`): **PASS** (`verify` + API 28, 30, 35; Node 24 actions verified zero deprecation warnings).
 - `v3.0.0` local JVM unit tests & APK compilation: **PASS** (49 suites, 211 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 12s with zero compiler warnings); PR `#66` CI `51250704380` running.
-- `v3.1.0` local JVM unit tests & APK compilation: **PASS** (50 suites, 213 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 44s with zero compiler warnings).
+- `v3.1.0` local JVM unit tests & APK compilation: **PASS** (50 suites, 213 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 44s with zero compiler warnings); PR `#67` CI `51251878705` **PASS**; `main` signed OTA CI `51253557522` running.
+- `v3.2.0` local JVM unit tests & APK compilation: **PASS** (51 suites, 215 tests, 0 failures, 0 errors, 0 skipped; `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded in 1m 11s with zero compiler warnings).
 - Physical-device verification: **PENDING**.

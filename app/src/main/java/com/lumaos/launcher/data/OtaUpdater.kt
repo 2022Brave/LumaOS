@@ -42,11 +42,16 @@ class OtaUpdater(context:Context){
         target.mkdirs()
         StatFs(target.absolutePath).availableBytes
     }.getOrDefault(Long.MAX_VALUE)
+    private fun totalBytes(path:File):Long=runCatching{
+        val target=if(path.exists())path else path.parentFile?:app.filesDir
+        target.mkdirs()
+        StatFs(target.absolutePath).totalBytes
+    }.getOrDefault(-1L)
     private fun read(url:String,limit:Int):String{
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=12000;c.readTimeout=15000
-            c.setRequestProperty("User-Agent","LumaOS/2.7 (github.com/2022Brave/LumaOS)")
+            c.setRequestProperty("User-Agent","LumaOS/${BuildConfig.VERSION_NAME} (github.com/2022Brave/LumaOS)")
             if(c.responseCode!=200)throw IllegalStateException("GitHub returned HTTP ${c.responseCode}. Try again later.")
             return c.inputStream.bufferedReader().use{reader->
                 val buf=CharArray(4096);val out=StringBuilder()
@@ -92,7 +97,15 @@ class OtaUpdater(context:Context){
         val a=available?:throw IllegalStateException("Check for updates first.")
         if(!UpdatePolicy.newer(a,ownCode))throw IllegalStateException("This version is already installed.")
         val downloadDir=app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?:app.filesDir
-        if(!hasEnoughStorage(freeBytes(downloadDir),a.size,copies=1)||!hasEnoughStorage(freeBytes(directory),a.size,copies=1)){
+        val dlTotal=totalBytes(downloadDir)
+        val verTotal=totalBytes(directory)
+        val sharedPartition=dlTotal>0L&&dlTotal==verTotal
+        val ok=if(sharedPartition){
+            hasEnoughStorage(minOf(freeBytes(downloadDir),freeBytes(directory)),a.size,copies=2)
+        }else{
+            hasEnoughStorage(freeBytes(downloadDir),a.size,copies=1)&&hasEnoughStorage(freeBytes(directory),a.size,copies=1)
+        }
+        if(!ok){
             throw IllegalStateException("Not enough free storage. Free at least ${((a.size*2+20_000_000L)/1_000_000L)} MB and retry.")
         }
         val digest=UpdatePolicy.digest(read(a.checksumUrl,2048),a.version)
