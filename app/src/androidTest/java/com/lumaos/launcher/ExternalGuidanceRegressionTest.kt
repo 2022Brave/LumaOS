@@ -15,6 +15,37 @@ import org.junit.runner.RunWith
 class ExternalGuidanceRegressionTest {
     @get:Rule val compose=createEmptyComposeRule()
 
+    @Suppress("DEPRECATION")
+    private fun mapsPost(title:String,posted:Long,category:String="navigation",ongoing:Boolean=true):NotificationSample{
+        val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+        val notice=android.app.Notification.Builder(ctx,"navigation")
+            .setCategory(category).setOngoing(ongoing).setContentTitle(title)
+            .setContentText("Arrive 13:56").setWhen(900000)
+            .setStyle(android.app.Notification.BigTextStyle().setBigContentTitle("Google Maps")
+                .bigText("Arrive 13:56")).build()
+        val pkg=checkNotNull(Provider.GOOGLE.packageName)
+        val event=android.service.notification.StatusBarNotification(pkg,pkg,8,null,
+            android.os.Process.myUid(),android.os.Process.myPid(),0,notice,android.os.Process.myUserHandle(),posted)
+        return adaptGuidance(ctx,event)
+    }
+
+    @Test fun androidNotificationUpdatesReplaceOnlyTheirKeyAndRemovalIsImmediate(){
+        val first=mapsPost("200 m · Turn left",100L)
+        val second=mapsPost("180 m · Turn left",200L)
+        val other=first.copy(pkg="com.waze",key="another",postedAt=50L)
+        val initial=mergeGuidanceEvent(listOf(other),first.key,first)
+        org.junit.Assert.assertEquals(100L,first.postedAt)
+        org.junit.Assert.assertEquals("200 m · Turn left",initial.last().title)
+        val update=mergeGuidanceEvent(initial,second.key,second)
+        org.junit.Assert.assertEquals(2,update.size)
+        org.junit.Assert.assertEquals("180 m · Turn left",update.last().title)
+        org.junit.Assert.assertEquals("Arrive 13:56",update.last().detail)
+        org.junit.Assert.assertEquals(listOf(other),mergeGuidanceEvent(update,second.key,null))
+        for(negative in listOf(mapsPost("Message",300L,"message"),mapsPost("Review",400L,ongoing=false))){
+            org.junit.Assert.assertEquals(listOf(other),mergeGuidanceEvent(update,negative.key,negative))
+        }
+    }
+
     @Test fun externalSessionIsConsistentAcrossMapAndCockpitEvenWithProviderFilter(){
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
@@ -42,6 +73,8 @@ class ExternalGuidanceRegressionTest {
                 compose.onNodeWithContentDescription("Map").performClick()
                 compose.onNodeWithText("Turn right in 450 m").assertIsDisplayed()
                 compose.onNodeWithText("External route line unavailable").assertIsDisplayed()
+                compose.onNodeWithText("Find destination").assertDoesNotExist()
+                compose.onNodeWithText("Search").assertIsDisplayed()
                 compose.runOnIdle{vm.preferExternal(Provider.WAZE)}
                 compose.onNodeWithText("Selected source not reporting guidance").assertIsDisplayed()
                 compose.onNodeWithText("Turn right in 450 m").assertDoesNotExist()

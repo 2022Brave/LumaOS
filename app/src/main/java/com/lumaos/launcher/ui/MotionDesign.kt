@@ -59,8 +59,8 @@ val LocalMotionBudget=compositionLocalOf{MotionBudget(1,60f)}
         }
     }
 }
-@Composable fun DockGlyph(page:String,selected:Boolean){
-    val accent=MaterialTheme.colorScheme.primary
+@Composable fun DockGlyph(page:String,selected:Boolean,filled:Boolean=false){
+    val accent=if(filled)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
     val normal=MaterialTheme.colorScheme.onSurfaceVariant
     val amount by animateFloatAsState(if(selected)1f else 0f,animationSpec=motionSpec(),label="Dock selection")
     val color=if(selected)accent else normal

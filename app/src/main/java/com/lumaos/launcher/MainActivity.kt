@@ -409,7 +409,7 @@ class MainActivity:ComponentActivity(){
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()){
                                     sharedMap(Modifier.fillMaxSize())
-                                    if(!fullScreen&&native.route==null&&!native.busy&&!externalActive){
+                                    if(!fullScreen&&native.route==null&&!native.busy&&!externalActive&&native.error==null){
                                         Column(Modifier.align(Alignment.TopCenter)
                                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                             .padding(horizontal=12.dp,vertical=10.dp).widthIn(max=440.dp),
@@ -423,7 +423,7 @@ class MainActivity:ComponentActivity(){
                                                 }
                                             }
                                         }
-                                    }else if(!fullScreen&&(overlayMap||native.route==null)){
+                                    }else if(!fullScreen&&!externalActive&&(native.busy||overlayMap&&native.route!=null)){
                                         FilledTonalButton(onClick={page="Search"},modifier=Modifier.align(Alignment.TopCenter).padding(top=6.dp)){Text("Find destination")}
                                     }
                                 }
@@ -726,7 +726,7 @@ class MainActivity:ComponentActivity(){
                 }
                 // One stable page slot; dock changes do not move AndroidView or stale theme providers.
                 val side=wide&&cockpit.dock!=DockSide.BOTTOM
-                val dockHeight=if(maxWidth>=330.dp)59.dp else 53.dp
+                val dockHeight=if(maxWidth>=330.dp)59.dp else 57.dp
                 // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
                 val duration=if(overlayMap&&motionBudget.level>0)200 else 0
