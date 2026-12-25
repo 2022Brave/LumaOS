@@ -15,6 +15,24 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AppearanceRegressionTest{
     @get:Rule val compose=createEmptyComposeRule()
+    @Test fun cockpitControlsStayBelowVisibleStatusBar(){
+        val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
+        prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true)
+            .putBoolean("auto_immersive",false).commit()
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            compose.onNodeWithTag("page-Cockpit").assertIsDisplayed()
+            var statusHeight=0
+            scenario.onActivity{activity->
+                val insets=checkNotNull(androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView))
+                statusHeight=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            }
+            val bounds=compose.onNodeWithTag("page-Cockpit").fetchSemanticsNode().boundsInWindow
+            assertTrue("Cockpit overlaps system clock",bounds.top+1f>=statusHeight)
+            val dock=compose.onNodeWithContentDescription("Cockpit").fetchSemanticsNode().boundsInWindow
+            assertTrue("Dock overlaps status icons",dock.top+1f>=statusHeight)
+        }
+    }
+
     @Test fun appearanceSelectionWithoutParkedConfirmationAndPersistence(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).putInt("palette",0).putString("theme_mode","DARK").commit()

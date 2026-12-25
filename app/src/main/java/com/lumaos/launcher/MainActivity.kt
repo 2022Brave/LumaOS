@@ -732,7 +732,12 @@ class MainActivity:ComponentActivity(){
                 val duration=if(overlayMap&&motionBudget.level>0)200 else 0
                 val dockReserve=if(fullScreen||overlayMap||searchKeyboard)0.dp else if(side)68.dp else dockHeight
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
-                Box(Modifier.fillMaxSize().testTag(if(fullScreen)"immersive-active" else "immersive-controls")){
+                // Reserve visible bars once for both the dock and page. Descendants inherit
+                // consumed insets. Keep the immersive map stable during transient swipes.
+                val chromeInsets=if(hideSystemBars)Modifier else Modifier
+                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Vertical))
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+                Box(Modifier.fillMaxSize().then(chromeInsets).testTag(if(fullScreen)"immersive-active" else "immersive-controls")){
                     val cutout=WindowInsets.displayCutout.asPaddingValues()
                     val direction=androidx.compose.ui.platform.LocalLayoutDirection.current
                     val startCutout=cutout.calculateStartPadding(direction)
