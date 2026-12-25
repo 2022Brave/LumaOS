@@ -93,10 +93,16 @@ object GuidanceReducer {
     fun choose(samples: List<NotificationSample>, preferred: Provider? = null): Guidance? = session(samples,preferred).guidance
 }
 
+// "Arrive 13:56" is a clock for the journey, not an arrival manoeuvre.
+// A conflicting turn in the other field still suppresses the hint.
+private val ARRIVAL_CLOCK = Regex("""^arrive\s*(?:at\s*)?\d{1,2}:\d{2}\b""",RegexOption.IGNORE_CASE)
+private fun externalGlyph(text:String):ManoeuvreGlyph =
+    if(ARRIVAL_CLOCK.containsMatchIn(text.trimStart()))ManoeuvreGlyph.UNKNOWN else manoeuvreGlyph(text)
+
 /** Derive a presentation hint only from explicitly reported guidance text. */
 fun externalManoeuvreGlyph(guidance:Guidance):ManoeuvreGlyph{
-    val title=manoeuvreGlyph(guidance.title)
-    val detail=manoeuvreGlyph(guidance.detail)
+    val title=externalGlyph(guidance.title)
+    val detail=externalGlyph(guidance.detail)
     return when{
         title==ManoeuvreGlyph.UNKNOWN->detail
         detail==ManoeuvreGlyph.UNKNOWN||detail==title->title
