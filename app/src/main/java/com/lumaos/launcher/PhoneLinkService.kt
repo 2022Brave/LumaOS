@@ -187,7 +187,7 @@ class PhoneLinkService:Service(){
     private fun clearRemote(){PhoneLink.sender=null;PhoneLink.destinationSender=null;PhoneLink.receiveDestination(null);GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null)}
     override fun onDestroy(){
         scope.cancel();runCatching{socket?.close()};runCatching{server?.close()}
-        clearRemote();PhoneLink.update(PhoneLinkState(detail="Disconnected"));super.onDestroy()
+        clearRemote();val previous=PhoneLink.state.value;PhoneLink.update(PhoneLinkState(detail=if(previous.running||previous.connected)"Disconnected" else previous.detail));super.onDestroy()
     }
 }
 /** Notification action stays a service action and never steals the foreground. */

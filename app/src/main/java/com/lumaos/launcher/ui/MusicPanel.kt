@@ -42,6 +42,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:Boolean,allowNotifications:()->Unit,modifier:Modifier=Modifier,onStyleSettings:(()->Unit)?=null,dedicated:Boolean=false,onLaunchPlayer:(()->Unit)?=null){
+    if(LocalRetro.current&&dedicated&&style==MusicStyle.IMMERSIVE){
+        RetroMusicPanel(media,allowNotifications,modifier,onLaunchPlayer)
+        return
+    }
     val glass=style==MusicStyle.LUMA_GLASS
     val baseScheme=MaterialTheme.colorScheme
     val artColor=remember(media.artwork){artworkAccent(media.artwork)}
@@ -329,6 +333,52 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
             val p=Path().apply{moveTo(edge*w,h*.18f);lineTo(tip*w,h*.5f);lineTo(edge*w,h*.82f);close()}
             drawPath(p,color)
             if(direction!=0){val x=if(backwards).16f else .84f;drawLine(color,Offset(w*x,h*.20f),Offset(w*x,h*.80f),w*.10f,cap=StrokeCap.Round)}
+        }
+    }
+}
+
+
+/** Static instrument styling around actual session data; no fabricated waveform. */
+@Composable private fun RetroMusicPanel(media:MediaSnapshot,allowNotifications:()->Unit,modifier:Modifier,onLaunchPlayer:(()->Unit)?){
+    val c=MaterialTheme.colorScheme
+    var message by remember{mutableStateOf<String?>(null)}
+    SignatureSurface(modifier){
+        BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp)){
+            val wide=maxWidth>maxHeight&&maxWidth>=400.dp
+            val art:@Composable (Modifier)->Unit={m->
+                Box(m.background(c.surfaceContainerLowest,RoundedCornerShape(24.dp)),contentAlignment=Alignment.Center){
+                    if(media.artwork!=null)Image(media.artwork.asImageBitmap(),null,Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)),contentScale=ContentScale.Crop)
+                    else Canvas(Modifier.fillMaxSize().padding(24.dp)){
+                        val r=size.minDimension*.40f
+                        drawCircle(c.primary.copy(alpha=.25f),r,style=Stroke(2.dp.toPx()))
+                        drawCircle(c.primary,r*.62f,style=Stroke(2.dp.toPx()))
+                        drawCircle(c.primary,r*.13f)
+                    }
+                }
+            }
+            val controls:@Composable (Modifier)->Unit={m->
+                Column(m.verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    Text("AUDIO / ${if(media.fromPhone)"PHONE" else "LOCAL"}",style=MaterialTheme.typography.labelLarge,color=c.primary)
+                    if(media.packageName!=null){
+                        TrackDetails(media)
+                        MediaProgress(media,false){message="Seek unavailable in this player"}
+                        PlaybackButtons(media,MusicStyle.IMMERSIVE){if(!it)message="Control unavailable in this player"}
+                        Text(if(media.playing)"PLAYING" else "PAUSED",style=MaterialTheme.typography.labelMedium)
+                    }else{
+                        Text("Your music, in reach.",style=MaterialTheme.typography.headlineMedium)
+                        Text("Connect your phone or start a music app on this device.")
+                        if(!media.connected)FilledTonalButton(onClick=allowNotifications,modifier=Modifier.heightIn(min=56.dp)){Text("Enable media access")}
+                        onLaunchPlayer?.let{FilledTonalButton(onClick=it,modifier=Modifier.heightIn(min=56.dp)){Text("Open player")}}
+                    }
+                    if(media.fromPhone)Text("Bluetooth audio plays through the factory receiver.",style=MaterialTheme.typography.bodySmall)
+                    message?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
+                }
+            }
+            if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically){
+                art(Modifier.weight(.40f).fillMaxHeight());controls(Modifier.weight(.60f).fillMaxHeight())
+            }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                art(Modifier.fillMaxWidth().weight(.36f));controls(Modifier.fillMaxWidth().weight(.64f))
+            }
         }
     }
 }

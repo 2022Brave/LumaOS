@@ -319,6 +319,7 @@ class MainActivity:ComponentActivity(){
         lifecycle.addObserver(observer)
         onDispose{lifecycle.removeObserver(observer)}
     }
+    androidx.activity.compose.BackHandler(!fullScreen&&page!="Home"&&!(page=="Settings"&&settingsSection!=null)&&target==null&&preview==null&&!editCockpit&&!showPit&&saving==null&&editing==null&&deleting==null){page="Home"}
     androidx.activity.compose.BackHandler(fullScreen){immersive=false;revealEpoch++}
     val barController=remember(activity){androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)}
     val hideSystemBars=fullScreen||overlayMap
@@ -347,7 +348,7 @@ class MainActivity:ComponentActivity(){
             contentWindowInsets=WindowInsets(0,0,0,0),snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().background(if(immersivePage(page))MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background).padding(inset)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
-                val pages=if(maxWidth<400.dp)listOf("Home","Cockpit","Map","Music","Settings") else listOf("Home","Cockpit","Map","Music","Apps","Saved","Settings")
+                val pages=if(maxWidth<348.dp)listOf("Home","Cockpit","Map","Music","Settings") else listOf("Home","Cockpit","Map","Music","Apps","Saved","Settings")
                 val searchKeyboard=page=="Search"&&WindowInsets.ime.getBottom(LocalDensity.current)>0
                 val keyboard=LocalSoftwareKeyboardController.current
                 val content:@Composable (Modifier)->Unit={modifier->
