@@ -20,6 +20,7 @@ class AppearanceRegressionTest{
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true)
             .putBoolean("auto_immersive",false).commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                compose.onNodeWithContentDescription("Cockpit").performClick()
             compose.onNodeWithTag("page-Cockpit").assertIsDisplayed()
             var statusHeight=0
             scenario.onActivity{activity->
@@ -37,6 +38,7 @@ class AppearanceRegressionTest{
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).putInt("palette",0).putString("theme_mode","DARK").commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                compose.onNodeWithContentDescription("Cockpit").performClick()
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Appearance",substring=false).performClick()
             compose.onNodeWithTag("page-Settings").assertIsDisplayed()
@@ -57,6 +59,7 @@ class AppearanceRegressionTest{
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).putBoolean("auto_immersive",false).commit()
         ActivityScenario.launch(MainActivity::class.java).use{
+                compose.onNodeWithContentDescription("Cockpit").performClick()
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithTag("settings-section-COCKPIT").performClick()
             compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("dashboard-weather"))
@@ -69,6 +72,7 @@ class AppearanceRegressionTest{
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                compose.onNodeWithContentDescription("Cockpit").performClick()
             scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
             compose.onNodeWithContentDescription("Music").performClick()
             compose.onNodeWithTag("full-music-panel").assertIsDisplayed()
@@ -87,6 +91,7 @@ class AppearanceRegressionTest{
             for(family in listOf("MONOLITH","CONTINUUM","MERIDIAN","ATLAS","APEX")){
                 cockpit.edit().putString("family",family).putString("layout","SPLIT").commit()
                 ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                compose.onNodeWithContentDescription("Cockpit").performClick()
                     compose.onNodeWithTag("joined-"+family).assertIsDisplayed()
                     compose.onNodeWithTag("live-map").assertIsDisplayed()
                     compose.onNodeWithTag("cockpit-music-panel").assertIsDisplayed()
@@ -112,6 +117,7 @@ class AppearanceRegressionTest{
         val layout=prefs.getString("layout",null)
         try{
             ActivityScenario.launch(MainActivity::class.java).use{
+                compose.onNodeWithContentDescription("Cockpit").performClick()
                 compose.onNodeWithContentDescription("Settings").performClick()
                 compose.onNodeWithTag("settings-section-COCKPIT").performClick()
                 for(name in listOf("ATLAS","APEX")){
@@ -138,6 +144,7 @@ class AppearanceRegressionTest{
         try{
             prefs.edit().putString("family","SIGNATURE").putString("layout","SPLIT").commit()
             ActivityScenario.launch(MainActivity::class.java).use{
+                compose.onNodeWithContentDescription("Cockpit").performClick()
                 fun identity():Int=compose.onNodeWithTag("live-map",useUnmergedTree=true)
                     .assertIsDisplayed().fetchSemanticsNode().config[LiveMapIdentity]
                 val initial=identity()
@@ -157,6 +164,7 @@ class AppearanceRegressionTest{
             .putBoolean("auto_immersive",false).commit()
         repeat(2){
             ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                compose.onNodeWithContentDescription("Cockpit").performClick()
                 compose.onNodeWithContentDescription("Map").performClick()
                 compose.onNodeWithTag("live-map").assertIsDisplayed()
                 compose.onNodeWithContentDescription("Saved").performClick()
@@ -173,6 +181,7 @@ class AppearanceRegressionTest{
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         }
         ActivityScenario.launch(MainActivity::class.java).use{
+                compose.onNodeWithContentDescription("Cockpit").performClick()
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithTag("page-Settings").assertIsDisplayed()
         }
@@ -181,6 +190,7 @@ class AppearanceRegressionTest{
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true).putBoolean("auto_immersive",false).commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                compose.onNodeWithContentDescription("Cockpit").performClick()
             repeat(3){
                 compose.onNodeWithContentDescription("Saved").performClick()
                 compose.onNodeWithText("Saved places",substring=false).assertIsDisplayed()

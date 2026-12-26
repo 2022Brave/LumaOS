@@ -27,6 +27,13 @@ val LocalJoinedCockpit=compositionLocalOf{false}
 fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.() -> Unit){
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
+    if(LocalRetro.current){
+        val shape=instrumentShape(0,true)
+        Box(modifier.clip(shape).background(c.surfaceContainerLow).border(1.dp,c.primary.copy(alpha=.42f),shape)){
+            CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
+        }
+        return
+    }
     if(LocalJoinedCockpit.current){
         val shape=RoundedCornerShape(10.dp)
         // A single inexpensive cached finish keeps neighboring panels visually joined.
@@ -48,7 +55,7 @@ fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.()
         }
         return
     }
-    val shape=RoundedCornerShape(20.dp)
+    val shape=MaterialTheme.shapes.large
     // Static finish must not change when GPS/thermal policy changes animation budget.
     val fill=remember(c,dark){
         if(dark)Brush.verticalGradient(listOf(lerp(c.surface,c.primary,.09f),lerp(c.surface,Color.Black,.14f)))

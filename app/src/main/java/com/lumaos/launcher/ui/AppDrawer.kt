@@ -75,15 +75,16 @@ import kotlinx.coroutines.CancellationException
             }
         }
         val visible=apps.filter{(if(showHidden)it.component in hidden else it.component !in hidden)&&it.label.contains(query,true)}
-        LazyVerticalGrid(columns=GridCells.Adaptive(96.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        LazyVerticalGrid(columns=GridCells.Adaptive(112.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val ordered=visible.sortedWith(compareByDescending<Launchable>{it.component in pinned}.thenBy{it.label.lowercase()})
             items(ordered,key={it.component}){a->
                 val isMusic=a.component==musicApp
                 val isPinned=a.component in pinned
-                val shape=RoundedCornerShape(20.dp)
+                val retro=LocalRetro.current
+                val shape=instrumentShape(if(isPinned)0 else 1,retro)
                 Surface(shape=shape,color=if(isPinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    border=if(isPinned)BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=.45f)) else null,
-                    modifier=Modifier.height(112.dp).clip(shape).combinedClickable(
+                    border=if(isPinned||retro)BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=if(isPinned).8f else .38f)) else null,
+                    modifier=Modifier.height(120.dp).clip(shape).combinedClickable(
                         onClick={if(!showHidden){if(catalog.launch(a.component))recent=catalog.recent() else error="App unavailable. Refresh the list."}},
                         onLongClick=if(customizing&&canEdit){{edit=a}}else null)){
                     Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
