@@ -52,7 +52,8 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
             }
         }else{
             BoxWithConstraints(Modifier.fillMaxWidth()){
-                val rows=launcherDockRows(maxWidth.value,pages.size)
+                val availableWidth=maxWidth
+                val rows=launcherDockRows(availableWidth.value,pages.size)
                 Column(Modifier.fillMaxWidth().selectableGroup()){
                     Box(Modifier.fillMaxWidth().height(0.75.dp).background(dividerColor))
                     Column(Modifier.padding(horizontal=6.dp,vertical=4.dp)){
@@ -60,7 +61,7 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
                         rows.forEach{count->
                             val rowPages=pages.subList(offset,offset+count)
                             offset+=count
-                            val labels=(maxWidth-12.dp)/count>=48.dp
+                            val labels=(availableWidth-12.dp)/count>=48.dp
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                 rowPages.forEach{p->DockItem(p,current==p,{onSelect(p)},Modifier.weight(1f).height(50.dp),labels,vertical=false,edgeStart=true)}
                             }
