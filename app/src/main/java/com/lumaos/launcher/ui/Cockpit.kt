@@ -279,20 +279,18 @@ fun CockpitScreen(
                             Text(distanceLabel(it),style=MaterialTheme.typography.headlineSmall,color=accent,maxLines=1)
                         }
                         Text(if(content.visible)content.title else "Choose a destination",
-                            style=MaterialTheme.typography.titleMedium,maxLines=if(roomy||next!=null)1 else 2,overflow=TextOverflow.Ellipsis)
+                            style=if(externalActive)MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,maxLines=if(roomy||next!=null)1 else 2,overflow=TextOverflow.Ellipsis)
                         val detail=when{
                             externalActive->listOfNotNull(
                                 guidance?.provider?.label,
                                 guidance?.detail?.takeIf{it.isNotBlank()},
-                                content.externalTelemetry.etaLabel?.let{"ETA $it"},
-                                content.externalTelemetry.durationLabel?.takeIf{guidance?.detail?.contains(it,ignoreCase=true)!=true}
                             ).joinToString(" · ")
                             native.error!=null->native.error
                             next!=null&&!roomy->"Then in "+distanceLabel(next.gapM)+" · "+next.instruction
                             else->listOfNotNull(matched?.roadRef,matched?.roadName).joinToString(" · ")
                         }
                         if(!detail.isNullOrBlank())Text(detail,style=MaterialTheme.typography.labelMedium,
-                            color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=if(externalActive)2 else 1,overflow=TextOverflow.Ellipsis)
                         if(externalActive)Text("External route line unavailable",
                             style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines=2,overflow=TextOverflow.Ellipsis)

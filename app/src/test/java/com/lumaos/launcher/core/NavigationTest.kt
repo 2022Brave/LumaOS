@@ -25,6 +25,15 @@ class NavigationTest{
         assertEquals(ManoeuvreGlyph.UNKNOWN,externalManoeuvreGlyph(g.copy(detail="Turn left")))
         assertEquals(ManoeuvreGlyph.UNKNOWN,externalManoeuvreGlyph(g.copy(title="450 m Right Road",detail="")))
     }
+    @Test fun arrivalClockDoesNotCancelTurnOrAnnounceArrival(){
+        val g=Guidance(Provider.GOOGLE,"g","180 m · Turn left","Arrive 13:56",1)
+        assertEquals(ManoeuvreGlyph.LEFT,externalManoeuvreGlyph(g))
+        assertEquals("13:56",parseExternalTelemetry(g).etaLabel)
+        assertEquals(ManoeuvreGlyph.LEFT,externalManoeuvreGlyph(g.copy(detail="Arrive at 1:56 PM")))
+        assertEquals(ManoeuvreGlyph.UNKNOWN,externalManoeuvreGlyph(g.copy(title="On Main Road")))
+        assertEquals(ManoeuvreGlyph.ARRIVAL,externalManoeuvreGlyph(g.copy(title="Arrive at your destination",detail="")))
+        assertEquals(ManoeuvreGlyph.UNKNOWN,externalManoeuvreGlyph(g.copy(detail="Turn right")))
+    }
     @Test fun explicitProviderDoesNotFallBack(){assertNull(GuidanceReducer.choose(listOf(sample()),Provider.WAZE))}
     @Test fun unselectedProviderStillOwnsActiveExternalSession(){
         val list=listOf(sample())

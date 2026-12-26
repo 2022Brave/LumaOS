@@ -1,6 +1,6 @@
 # LumaOS — Persistent Development Handover
 
-Last updated: **22 December 2026**
+Last updated: **26 December 2026**
 
 Always treat the repository (`origin/main`) as the source of truth.
 
@@ -10,13 +10,22 @@ Always treat the repository (`origin/main`) as the source of truth.
 |---|---|
 | Repository | `https://github.com/2022Brave/LumaOS` (`origin`) |
 | Upstream reference | `lordnordic-debug/StradaOS` (`upstream` — never push here) |
-| Production branch | `main` (`6306417f` — **`v3.1.0`**, `versionCode: 40`, PR `#67` merged; signed OTA CI `51253557522` running) |
-| Active development branch | `feature/v3.2.0-network-hardening-voice` |
-| Target release version | **`3.2.0`** (`versionCode: 41`) |
-| Latest published signed OTA | **`v3.0.0`** (`LumaOS-3.0.0.apk`, `versionCode: 39`, SHA-256 verified, published `2026-12-23T05:09:15Z`) |
+| Production branch at review | `main` at `68409c9f` after PR #68 |
+| Active development branch at review | `feature/route-evidence` |
+| Target release version | **3.3.0** (version code 42) |
+| Latest published signed OTA at review | [v3.2.0](https://github.com/2022Brave/LumaOS/releases/tag/v3.2.0) (version code 41). [Build 266](https://github.com/2022Brave/LumaOS/actions/runs/51257751642) passed all five jobs. |
 | Package ID | `com.lumaos.launcher` (`.debug` suffix for dev builds) |
 | SDK range | `minSdk 28` / `targetSdk 35` / `compileSdk 36` |
 | Primary target hardware | Blaupunkt Palm Bay 1000 (Android 11 marketing version, **SDK 28**, 8 cores, 3814 MiB RAM, OpenGL ES 3.2, 1280×800 @ 288 dpi ≈ `711×444 dp` landscape, 60 Hz, no exposed sensors, no verified CANbus) |
+
+## Google Maps field report and regression coverage
+
+The December recording shows successive Google Maps cues in Cockpit and Map, with an arrival time but no external route line. It does not establish uninterrupted delivery. An Android notification listener only sees notifications delivered to its own device and profile. Phone projection alone does not guarantee a notification on the head unit.
+
+- Test the posted notification directly, then a replacement under the same key and removal. Keep independent provider keys intact. Reconcile from the full list on connection and periodic refresh. A successful empty list clears immediately. A failed read follows the bounded failure policy.
+- On debug builds, inspect local EXT_NAV state transitions for listener connection, Google read failure, empty list, absent Google notification, rejection, provider filtering or selection. Do not export personal notification data.
+- Android fixtures exercise extras and state transitions. Live delivery, vendor restrictions, permission changes and background behavior remain physical acceptance items. Confirm that only reported instructions appear and that stopping guidance clears the cue. Do not infer a route line from text.
+- Transferable design principle for later projects: separate provider event delivery from full reconciliation and from native route matching. Preserve the source label and reserve only one search action.
 
 ## Crucial Versioning Note (22 December 2026)
 - `origin/refs/tags/` contains inherited upstream StradaOS tags **`v2.8.0` through `v2.51.0`** (with zero matching LumaOS GitHub Releases).
