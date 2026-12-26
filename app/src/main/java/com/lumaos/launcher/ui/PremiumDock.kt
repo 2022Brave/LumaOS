@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String)->Unit,modifier:Modifier=Modifier,edgeStart:Boolean=true){
-    val current=if(page=="Search")"Map" else if(page=="Control")"Settings" else page
+    val current=if(page=="Search")"Map" else if(page=="Control")"Settings" else if(page=="Phone")"Home" else page
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
     val railColor=remember(c,dark,vertical,edgeStart){

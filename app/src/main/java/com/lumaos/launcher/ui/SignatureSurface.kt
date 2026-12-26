@@ -27,6 +27,13 @@ val LocalJoinedCockpit=compositionLocalOf{false}
 fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.() -> Unit){
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
+    if(LocalRetro.current){
+        val shape=RoundedCornerShape(topStart=8.dp,topEnd=22.dp,bottomStart=22.dp,bottomEnd=8.dp)
+        Box(modifier.clip(shape).background(c.surfaceContainerLow).border(1.dp,c.primary.copy(alpha=.42f),shape)){
+            CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
+        }
+        return
+    }
     if(LocalJoinedCockpit.current){
         val shape=RoundedCornerShape(10.dp)
         // A single inexpensive cached finish keeps neighboring panels visually joined.

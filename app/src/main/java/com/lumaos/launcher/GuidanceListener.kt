@@ -25,10 +25,13 @@ object GuidanceBus {
     fun connection(connected:Boolean){_connected.value=connected;if(!connected){refreshAction=null;snapshot(emptyList())}}
     private var preferred:Provider?=null
     private var latest:List<NotificationSample> = emptyList()
+    private var phoneSample:NotificationSample?=null
+    fun phoneSnapshot(sample:NotificationSample?){phoneSample=sample;publishSession()}
+    private fun publishSession(){_session.value=GuidanceReducer.session(latest+listOfNotNull(phoneSample),preferred)}
     internal fun replacing(key:String,posted:NotificationSample?):List<NotificationSample> =
         mergeGuidanceEvent(latest,key,posted)
-    fun prefer(provider:Provider?){preferred=provider;_session.value=GuidanceReducer.session(latest,preferred)}
-    fun snapshot(samples:List<NotificationSample>){latest=samples;_session.value=GuidanceReducer.session(samples,preferred)}
+    fun prefer(provider:Provider?){preferred=provider;publishSession()}
+    fun snapshot(samples:List<NotificationSample>){latest=samples;publishSession()}
 }
 /** A callback supersedes just its own key, even when a fresh binder snapshot is unavailable. */
 internal fun mergeGuidanceEvent(previous:List<NotificationSample>,key:String,posted:NotificationSample?):List<NotificationSample>{

@@ -21,7 +21,7 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
     COCKPIT("Cockpit","Layout, speed display and dashboard","▦"),
     NAVIGATION("Navigation","Routes, offline maps and voice","↗"),
     MUSIC("Music","Player styles and motion","♪"),
-    CONNECTIVITY("Connectivity","Bluetooth, USB and factory applications","⌁"),
+    CONNECTIVITY("Connectivity","Phone link, Bluetooth audio and factory apps","⌁"),
     PERFORMANCE("Performance","Refresh rate, motion and startup","◴"),
     PERMISSIONS("Permissions","Location, notification and launcher access","◇"),
     UPDATE("Software update","Signed releases and downloads","↓"),

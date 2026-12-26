@@ -69,6 +69,7 @@ val LocalMotionBudget=compositionLocalOf{MotionBudget(1,60f)}
         fun line(x1:Float,y1:Float,x2:Float,y2:Float){drawLine(color,Offset(x1*w,y1*h),Offset(x2*w,y2*h),sw,cap=androidx.compose.ui.graphics.StrokeCap.Round)}
         fun path(vararg xy:Float){val q=Path();q.moveTo(xy[0]*w,xy[1]*h);for(i in 2 until xy.size step 2)q.lineTo(xy[i]*w,xy[i+1]*h);drawPath(q,color,style=Stroke(sw,cap=androidx.compose.ui.graphics.StrokeCap.Round,join=androidx.compose.ui.graphics.StrokeJoin.Round))}
         when(page){
+            "Home"->{path(.12f,.46f,.5f,.12f,.88f,.46f);path(.23f,.4f,.23f,.87f,.77f,.87f,.77f,.4f);path(.42f,.87f,.42f,.61f,.58f,.61f,.58f,.87f)}
             "Cockpit"->{drawArc(color,145f,250f,false,topLeft=Offset(w*.12f,h*.12f),size=androidx.compose.ui.geometry.Size(w*.76f,h*.76f),style=Stroke(sw));line(.5f,.52f,.73f,.31f);drawCircle(color,w*.055f,Offset(w*.5f,h*.52f))}
             "Map"->{path(.1f,.24f,.36f,.12f,.64f,.24f,.9f,.12f,.9f,.76f,.64f,.88f,.36f,.76f,.1f,.88f,.1f,.24f);line(.36f,.12f,.36f,.76f);line(.64f,.24f,.64f,.88f)}
             "Music"->{line(.39f,.2f,.39f,.73f);line(.39f,.2f,.82f,.12f);line(.82f,.12f,.82f,.61f);drawCircle(color,w*.13f,Offset(w*.26f,h*.75f));drawCircle(color,w*.13f,Offset(w*.69f,h*.63f))}
@@ -84,8 +85,10 @@ val LocalMotionBudget=compositionLocalOf{MotionBudget(1,60f)}
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("Performance",style=MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){PerformanceMode.entries.forEach{m->FilterChip(mode==m,{onChange(m)},{Text(m.label)})}}
-        Text("Render budget: ${budget.refreshHz.toInt()} Hz · system-managed display",style=MaterialTheme.typography.bodyMedium)
+        Text("Selected mode: ${mode.label}",style=MaterialTheme.typography.titleMedium)
+        Text("Refresh target: ${budget.refreshHz.toInt()} Hz · not a measured frame rate",style=MaterialTheme.typography.bodyMedium)
         Text("Current display: "+(device.currentRefreshHz?.let{"${it.toInt()} Hz"}?:"Unavailable"),style=MaterialTheme.typography.bodyMedium)
+        Text("Motion tier: ${budget.level} · hardware and power limits still apply",style=MaterialTheme.typography.bodyMedium)
         Text("Android API ${android.os.Build.VERSION.SDK_INT} · RAM: ${device.memoryMb} MiB",style=MaterialTheme.typography.bodySmall)
         Text("Thermal status: ${device.reportedThermal?.toString()?:"Not exposed"}"+if(device.powerSave)" · power saver" else "",style=MaterialTheme.typography.bodySmall)
         if(device.memoryPressure)Text("Android reports low available memory; conservative rendering active.",style=MaterialTheme.typography.labelMedium)

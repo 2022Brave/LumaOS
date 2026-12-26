@@ -30,7 +30,7 @@ class MediaRefreshHealth(private val staleAfter:Int=3){
 data class MediaSnapshot(
     val connected:Boolean=false,val packageName:String?=null,val appName:String="",val title:String="",val artist:String="",
     val artwork:Bitmap?=null,val playing:Boolean=false,val actions:Long=0,val clock:MediaClock?=null,val sessionButtons:Boolean=false,val sessionRevision:Long=0L,
-    val sessions:List<MediaSessionChoice> = emptyList()
+    val sessions:List<MediaSessionChoice> = emptyList(), val fromPhone:Boolean=false
 ){
     fun advertised(action:Long)=actions and action !=0L
     // Some legacy sessions advertise no actions but explicitly handle media buttons.
@@ -39,7 +39,12 @@ data class MediaSnapshot(
 object MediaBridge{
     private val main=Handler(Looper.getMainLooper())
     private val _state=MutableStateFlow(MediaSnapshot())
-    val state=_state.asStateFlow()
+    val localState=_state.asStateFlow()
+    private val displayed=MutableStateFlow(MediaSnapshot())
+    val state=displayed.asStateFlow()
+    private var phoneMedia:MediaSnapshot?=null
+    fun phoneSnapshot(snapshot:MediaSnapshot?){phoneMedia=snapshot;displayed.value=snapshot?:_state.value}
+    private fun emit(snapshot:MediaSnapshot){_state.value=snapshot;if(phoneMedia==null)displayed.value=snapshot}
     private var manager:MediaSessionManager?=null
     private var context:Context?=null
     private var component:ComponentName?=null
@@ -149,7 +154,7 @@ object MediaBridge{
     }
     private fun publish(){
         val c=controller
-        if(c==null){_state.value=MediaSnapshot(connected=manager!=null,sessionRevision=revision,sessions=availableSessions);return}
+        if(c==null){emit(MediaSnapshot(connected=manager!=null,sessionRevision=revision,sessions=availableSessions));return}
         val md=c.metadata;val ps=c.playbackState
         val raw=md?.getBitmap(MediaMetadata.METADATA_KEY_ART)?:md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)?:md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if(raw!==lastArt){
@@ -162,7 +167,7 @@ object MediaBridge{
         val label=appLabel(c.packageName)
         val playing=ps?.state==PlaybackState.STATE_PLAYING
         val clock=ps?.let{MediaClock(it.position,md?.getLong(MediaMetadata.METADATA_KEY_DURATION)?:0L,it.lastPositionUpdateTime.takeIf{t->t>0}?:SystemClock.elapsedRealtime(),playing,it.playbackSpeed)}
-        _state.value=MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false),revision,availableSessions)
+        emit(MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false),revision,availableSessions))
     }
     private fun clearController(){
         if(selected!=null)revision++
@@ -173,7 +178,7 @@ object MediaBridge{
         runCatching{manager?.removeOnActiveSessionsChangedListener(sessionsListener)}
         watchers.values.forEach{(c,cb)->runCatching{c.unregisterCallback(cb)}}
         watchers.clear()
-        clearController();refreshHealth.recovered();preferredPackage=null;availableSessions=emptyList();labelCache.clear();manager=null;component=null;context=null;_state.value=MediaSnapshot(sessionRevision=revision)
+        clearController();refreshHealth.recovered();preferredPackage=null;availableSessions=emptyList();labelCache.clear();manager=null;component=null;context=null;emit(MediaSnapshot(sessionRevision=revision))
     }
     private fun mediaKey(c:MediaController,key:Int):Boolean{
         val time=SystemClock.uptimeMillis()
@@ -181,18 +186,23 @@ object MediaBridge{
         val up=c.dispatchMediaButtonEvent(KeyEvent(time,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,key,0))
         return down||up
     }
-    fun toggle(expectedRevision:Long?=null):Boolean=command(expectedRevision){c,s->
+    fun toggle(expectedRevision:Long?=null):Boolean=if(phoneMedia!=null)remoteCommand("toggle",expectedRevision) else command(expectedRevision){c,s->
         val action=if(s.playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
         if(s.advertised(action)||s.advertised(PlaybackState.ACTION_PLAY_PAUSE)){
             if(s.playing)c.transportControls.pause() else c.transportControls.play()
             true
         }else if(s.supports(action))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) else false
     }
-    fun previous(expectedRevision:Long?=null)=command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_PREVIOUS)){c.transportControls.skipToPrevious();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PREVIOUS) else false}
-    fun next(expectedRevision:Long?=null)=command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_NEXT)){c.transportControls.skipToNext();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_NEXT))mediaKey(c,KeyEvent.KEYCODE_MEDIA_NEXT) else false}
-    fun seek(position:Long,expectedRevision:Long?=null)=command(expectedRevision){c,s->
+    fun previous(expectedRevision:Long?=null)=if(phoneMedia!=null)remoteCommand("previous",expectedRevision) else command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_PREVIOUS)){c.transportControls.skipToPrevious();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PREVIOUS) else false}
+    fun next(expectedRevision:Long?=null)=if(phoneMedia!=null)remoteCommand("next",expectedRevision) else command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_NEXT)){c.transportControls.skipToNext();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_NEXT))mediaKey(c,KeyEvent.KEYCODE_MEDIA_NEXT) else false}
+    fun seek(position:Long,expectedRevision:Long?=null)=if(phoneMedia!=null)false else command(expectedRevision){c,s->
         val duration=s.clock?.duration?:0L
         if(duration<=0||!s.supports(PlaybackState.ACTION_SEEK_TO))false else{c.transportControls.seekTo(position.coerceIn(0,duration));true}
+    }
+    private fun remoteCommand(action:String,expected:Long?):Boolean {
+        val m=phoneMedia?:return false
+        if(expected!=null&&expected!=m.sessionRevision)return false
+        return PhoneLink.command(action,m.sessionRevision)
     }
     private fun command(expectedRevision:Long?,action:(MediaController,MediaSnapshot)->Boolean):Boolean{
         // A handover between a button press and refresh must not control a different session.

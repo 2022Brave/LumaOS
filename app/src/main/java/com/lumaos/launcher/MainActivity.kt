@@ -64,6 +64,11 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 class MainActivity:ComponentActivity(){
+    var destinationRequest by mutableStateOf<String?>(null)
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent);setIntent(intent)
+        destinationRequest=if(intent.getBooleanExtra("open_phone_link",false))"Phone" else if(intent.hasCategory(Intent.CATEGORY_HOME))"Home" else null
+    }
     var touchEpoch by mutableLongStateOf(0L)
         private set
     var touchInProgress by mutableStateOf(false)
@@ -180,7 +185,11 @@ class MainActivity:ComponentActivity(){
     var make by remember{mutableIntStateOf(prefs.getInt("make",defaultMake).coerceIn(makes.indices))}
     val defaultPalette=legacy.getInt("luma_palette",0).takeIf{it>0}?.minus(1)?:defaultPalettes[make]
     var palette by remember{mutableIntStateOf(prefs.getInt("palette",defaultPalette).coerceIn(palettes.indices))}
-    var page by rememberSaveable{mutableStateOf("Cockpit")}
+    var page by rememberSaveable{mutableStateOf(if(activity.intent?.getBooleanExtra("open_phone_link",false)==true)"Phone" else "Home")}
+    LaunchedEffect(activity.destinationRequest){activity.destinationRequest?.let{page=it;activity.destinationRequest=null}}
+    var shellStyle by remember{mutableStateOf(ShellStyle.entries.firstOrNull{it.name==prefs.getString("shell_style",null)}?:ShellStyle.RETRO)}
+    val phoneLink by PhoneLink.state.collectAsStateWithLifecycle()
+    val phoneDestination by PhoneLink.destination.collectAsStateWithLifecycle()
     var settingsSectionName by rememberSaveable{mutableStateOf("")}
     val settingsSection=SettingsSection.entries.firstOrNull{it.name==settingsSectionName}
     androidx.activity.compose.BackHandler(page=="Settings"&&settingsSection!=null){settingsSectionName=""}
@@ -333,12 +342,12 @@ class MainActivity:ComponentActivity(){
         barController.isAppearanceLightStatusBars=!dark
         barController.isAppearanceLightNavigationBars=!dark
     }
-    LumaTheme(palette,dark){
+    LumaTheme(palette,dark,shellStyle){
         Scaffold(containerColor=MaterialTheme.colorScheme.background,contentColor=MaterialTheme.colorScheme.onBackground,
             contentWindowInsets=WindowInsets(0,0,0,0),snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().background(if(immersivePage(page))MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background).padding(inset)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
-                val pages=listOf("Cockpit","Map","Music","Apps","Saved","Settings")
+                val pages=if(maxWidth<400.dp)listOf("Home","Cockpit","Map","Music","Settings") else listOf("Home","Cockpit","Map","Music","Apps","Saved","Settings")
                 val searchKeyboard=page=="Search"&&WindowInsets.ime.getBottom(LocalDensity.current)>0
                 val keyboard=LocalSoftwareKeyboardController.current
                 val content:@Composable (Modifier)->Unit={modifier->
@@ -359,6 +368,8 @@ class MainActivity:ComponentActivity(){
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
                     Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
+                            "Home"->HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p})
+                            "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome)}}
                             "Cockpit"->Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,dashboard=dashboard,dashboardInfo=dashboardInfo,
@@ -561,6 +572,11 @@ class MainActivity:ComponentActivity(){
                                         }
                                     }
                                     SettingsSection.APPEARANCE->{
+                                        item{
+                                            Text("Design language",style=MaterialTheme.typography.titleLarge)
+                                            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ShellStyle.entries.forEach{style->FilterChip(shellStyle==style,{shellStyle=style;prefs.edit().putString("shell_style",style.name).apply()},label={Text(style.label)})}}
+                                            Text("Retro uses instrument labels and outlined controls. Expressive uses bold tonal shapes. Both keep large touch targets.",style=MaterialTheme.typography.bodySmall)
+                                        }
                                         
                                         item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
                                         item{Text("Manufacturer: ${makes[make]}",style=MaterialTheme.typography.titleLarge)}
@@ -616,6 +632,7 @@ class MainActivity:ComponentActivity(){
                                         item{OutlinedButton(onClick={page="Music"}){Text("Open music player")}}
                                     }
                                     SettingsSection.CONNECTIVITY->{
+                                        item{PhoneLinkPanel(launcherCatalog,chooseHome)}
                                         item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
                                     }
                                     SettingsSection.PERFORMANCE->{
@@ -725,7 +742,7 @@ class MainActivity:ComponentActivity(){
                     }
                 }
                 // One stable page slot; dock changes do not move AndroidView or stale theme providers.
-                val side=wide&&cockpit.dock!=DockSide.BOTTOM
+                val side=wide&&cockpit.dock!=DockSide.BOTTOM&&page!="Home"&&page!="Phone"
                 val dockHeight=if(maxWidth>=330.dp)59.dp else 57.dp
                 // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
@@ -742,7 +759,7 @@ class MainActivity:ComponentActivity(){
                     val direction=androidx.compose.ui.platform.LocalLayoutDirection.current
                     val startCutout=cutout.calculateStartPadding(direction)
                     val endCutout=cutout.calculateEndPadding(direction)
-                    val showPersistentGuidance=(nativeActive||externalActive)&&page !in setOf("Cockpit","Map","Search")
+                    val showPersistentGuidance=(nativeActive||externalActive)&&page !in setOf("Home","Cockpit","Map","Search")
                     content(Modifier.fillMaxSize().padding(
                         top=if(showPersistentGuidance)92.dp else 0.dp,
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve+if(dockReserve>0.dp)startCutout else 0.dp else 0.dp,
@@ -784,6 +801,10 @@ class MainActivity:ComponentActivity(){
                 }
             }
         }
+        phoneDestination?.let{place->AlertDialog(onDismissRequest={PhoneLink.dismissDestination()},
+            title={Text("Destination from phone")},text={Text(place)},
+            confirmButton={TextButton(onClick={query=place;page="Search";PhoneLink.dismissDestination()}){Text("Search on LumaOS")}},
+            dismissButton={TextButton(onClick={PhoneLink.dismissDestination()}){Text("Dismiss")}})}
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
             Text("Choose navigation provider")
             TextButton(onClick={vm.recordRecent(d);vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text("LumaOS · native route")}

@@ -58,6 +58,7 @@ class ExternalGuidanceRegressionTest {
         var previous:Provider?=null
         try{
             ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                compose.onNodeWithContentDescription("Cockpit").performClick()
                 scenario.onActivity{activity->
                     model=NavigationOwner.model(activity.application)
                     previous=model?.preferredProvider?.value
