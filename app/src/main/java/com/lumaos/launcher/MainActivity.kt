@@ -348,7 +348,7 @@ class MainActivity:ComponentActivity(){
             contentWindowInsets=WindowInsets(0,0,0,0),snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().background(if(immersivePage(page))MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background).padding(inset)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
-                val pages=if(maxWidth<348.dp)listOf("Home","Cockpit","Map","Music","Settings") else listOf("Home","Cockpit","Map","Music","Apps","Saved","Settings")
+                val pages=listOf("Home","Cockpit","Map","Music","Apps","Saved","Settings")
                 val searchKeyboard=page=="Search"&&WindowInsets.ime.getBottom(LocalDensity.current)>0
                 val keyboard=LocalSoftwareKeyboardController.current
                 val content:@Composable (Modifier)->Unit={modifier->
@@ -369,7 +369,7 @@ class MainActivity:ComponentActivity(){
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
                     Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
-                            "Home"->HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p})
+                            "Home"->HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
                             "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome)}}
                             "Cockpit"->Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
@@ -575,8 +575,7 @@ class MainActivity:ComponentActivity(){
                                     SettingsSection.APPEARANCE->{
                                         item{
                                             Text("Design language",style=MaterialTheme.typography.titleLarge)
-                                            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ShellStyle.entries.forEach{style->FilterChip(shellStyle==style,{shellStyle=style;prefs.edit().putString("shell_style",style.name).apply()},label={Text(style.label)})}}
-                                            Text("Retro uses instrument labels and outlined controls. Expressive uses bold tonal shapes. Both keep large touch targets.",style=MaterialTheme.typography.bodySmall)
+                                            ShellStylePicker(shellStyle){style->shellStyle=style;prefs.edit().putString("shell_style",style.name).apply()}
                                         }
                                         
                                         item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
@@ -744,7 +743,10 @@ class MainActivity:ComponentActivity(){
                 }
                 // One stable page slot; dock changes do not move AndroidView or stale theme providers.
                 val side=wide&&cockpit.dock!=DockSide.BOTTOM&&page!="Home"&&page!="Phone"
-                val dockHeight=if(maxWidth>=330.dp)59.dp else 57.dp
+                val layoutDirection=androidx.compose.ui.platform.LocalLayoutDirection.current
+                val dockInsets=WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+                val dockSafeWidth=maxWidth-with(LocalDensity.current){(dockInsets.getLeft(this,layoutDirection)+dockInsets.getRight(this,layoutDirection)).toDp()}
+                val dockHeight=(9+50*launcherDockRows(dockSafeWidth.value,pages.size).size).dp
                 // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
                 val duration=if(overlayMap&&motionBudget.level>0)200 else 0

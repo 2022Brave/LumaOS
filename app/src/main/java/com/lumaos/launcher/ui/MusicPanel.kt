@@ -68,7 +68,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val background=if(glass)Color.Transparent else Color.Black
     val textColor=Color.White
     val joined=LocalJoinedCockpit.current
-    val panelShape=RoundedCornerShape(if(joined)10.dp else 24.dp)
+    val panelShape=if(joined)RoundedCornerShape(10.dp) else MaterialTheme.shapes.large
     Card(modifier,shape=panelShape,colors=CardDefaults.cardColors(containerColor=background,contentColor=textColor)){
         BoxWithConstraints(Modifier.fillMaxSize().then(if(glass)Modifier.border(1.dp,glassRim(),panelShape)else Modifier)){
             val panelWidth = maxWidth
@@ -289,7 +289,8 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
 }
 private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",ms/60000,(ms/1000)%60)
 @Composable private fun PlaybackButtons(media:MediaSnapshot,style:MusicStyle,compactButtons:Boolean=false,result:(Boolean)->Unit){
-    val shape=CircleShape
+    val retro=LocalRetro.current
+    val shape=if(retro)MaterialTheme.shapes.medium else CircleShape
     val glass=style==MusicStyle.LUMA_GLASS
     val tonalColors=if(glass)ButtonDefaults.filledTonalButtonColors(
         containerColor=Color.White.copy(alpha=.15f),contentColor=Color.White,
@@ -303,7 +304,7 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
     val canToggle=if(media.playing)media.supports(PlaybackState.ACTION_PAUSE)||media.supports(PlaybackState.ACTION_PLAY_PAUSE) else media.supports(PlaybackState.ACTION_PLAY)||media.supports(PlaybackState.ACTION_PLAY_PAUSE)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
         FilledTonalButton(onClick={result(MediaBridge.previous(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,colors=tonalColors,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false)}
-        Button(onClick={result(MediaBridge.toggle(media.sessionRevision))},enabled=canToggle,shape=RoundedCornerShape(radius),colors=mainColors,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(if(compactButtons)1.10f else 1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
+        Button(onClick={result(MediaBridge.toggle(media.sessionRevision))},enabled=canToggle,shape=if(retro)MaterialTheme.shapes.medium else RoundedCornerShape(radius),colors=mainColors,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(if(compactButtons)1.10f else 1.35f).height(if(compactButtons)48.dp else 60.dp).semantics{contentDescription=if(media.playing)"Pause" else "Play"}){PlaybackGlyph(0,media.playing)}
         FilledTonalButton(onClick={result(MediaBridge.next(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,colors=tonalColors,contentPadding=PaddingValues(0.dp),modifier=Modifier.weight(1f).height(if(compactButtons)48.dp else 52.dp).semantics{contentDescription="Next track"}){PlaybackGlyph(1,false)}
     }
 }
@@ -319,7 +320,7 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
 }
 
 /** Native vector symbols: no font-dependent emoji or external assets. */
-@Composable private fun PlaybackGlyph(direction:Int,playing:Boolean){
+@Composable internal fun PlaybackGlyph(direction:Int,playing:Boolean){
     val color=LocalContentColor.current
     Canvas(Modifier.size(24.dp)){
         val w=size.width;val h=size.height
@@ -365,7 +366,7 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
                         PlaybackButtons(media,MusicStyle.IMMERSIVE){if(!it)message="Control unavailable in this player"}
                         Text(if(media.playing)"PLAYING" else "PAUSED",style=MaterialTheme.typography.labelMedium)
                     }else{
-                        Text("Your music, in reach.",style=MaterialTheme.typography.headlineMedium)
+                        Text("No audio playing",style=MaterialTheme.typography.headlineMedium)
                         Text("Connect your phone or start a music app on this device.")
                         if(!media.connected)FilledTonalButton(onClick=allowNotifications,modifier=Modifier.heightIn(min=56.dp)){Text("Enable media access")}
                         onLaunchPlayer?.let{FilledTonalButton(onClick=it,modifier=Modifier.heightIn(min=56.dp)){Text("Open player")}}

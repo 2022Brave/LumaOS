@@ -28,7 +28,7 @@ fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.()
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
     if(LocalRetro.current){
-        val shape=RoundedCornerShape(topStart=8.dp,topEnd=22.dp,bottomStart=22.dp,bottomEnd=8.dp)
+        val shape=instrumentShape(0,true)
         Box(modifier.clip(shape).background(c.surfaceContainerLow).border(1.dp,c.primary.copy(alpha=.42f),shape)){
             CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
         }
@@ -55,7 +55,7 @@ fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.()
         }
         return
     }
-    val shape=RoundedCornerShape(20.dp)
+    val shape=MaterialTheme.shapes.large
     // Static finish must not change when GPS/thermal policy changes animation budget.
     val fill=remember(c,dark){
         if(dark)Brush.verticalGradient(listOf(lerp(c.surface,c.primary,.09f),lerp(c.surface,Color.Black,.14f)))

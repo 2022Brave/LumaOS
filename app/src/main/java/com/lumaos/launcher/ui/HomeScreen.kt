@@ -2,10 +2,8 @@ package com.lumaos.launcher.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,71 +12,97 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lumaos.launcher.MediaBridge
 import com.lumaos.launcher.MediaSnapshot
 import com.lumaos.launcher.core.Guidance
 import com.lumaos.launcher.core.Fix
 
-/** Native controls; instrument details are drawn once, never animated CRT effects. */
-@Composable fun HomeScreen(media:MediaSnapshot,fix:Fix?,guidance:Guidance?,phoneConnected:Boolean,onSelect:(String)->Unit,modifier:Modifier=Modifier){
+/** All entry points remain available; the grid scrolls only when the window cannot fit three/two rows. */
+@Composable fun HomeScreen(media:MediaSnapshot,fix:Fix?,guidance:Guidance?,phoneConnected:Boolean,onSelect:(String)->Unit,modifier:Modifier=Modifier,nativeInstruction:String?=null){
     val colors=MaterialTheme.colorScheme
     val retro=LocalRetro.current
-    val tiles=remember{listOf(
-        Triple("Navigation","Search & directions","Map"),
-        Triple("Music","Now playing","Music"),
-        Triple("Phone","Bluetooth & companion","Phone"),
-        Triple("Cockpit","Map & instruments","Cockpit"),
-        Triple("Saved places","Your destinations","Saved"),
-        Triple("All apps","On this device","Apps")
-    )}
+    val tiles=remember{listOf("Navigation" to "Map","Music" to "Music","Phone" to "Phone","Cockpit" to "Cockpit","Saved places" to "Saved","All apps" to "Apps")}
+    val clock by produceState(initialValue=homeClock()){
+        while(true){value=homeClock();kotlinx.coroutines.delay(15000)}
+    }
+    val playing=media.packageName!=null
+    val direction=guidance?.title?.takeIf{it.isNotBlank()}?:nativeInstruction
     BoxWithConstraints(modifier.fillMaxSize().background(colors.background).padding(horizontal=12.dp,vertical=8.dp).testTag("home-screen")){
-        val columns=if(maxWidth>=560.dp)3 else 2
-        val tileHeight=maxOf(104.dp,((maxHeight-118.dp)/if(columns==3)2 else 3).coerceAtMost(170.dp))
+        val columns=if(maxWidth>=540.dp)3 else 2
+        val rows=(tiles.size+columns-1)/columns
+        val roomy=maxWidth>=520.dp
         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Row(Modifier.fillMaxWidth().heightIn(min=32.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                Text("LUMA / OS",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Black,modifier=Modifier.weight(1f))
-                Text(if(phoneConnected)"PHONE LINKED" else "HOME",style=MaterialTheme.typography.labelMedium,color=colors.primary)
-                Text(fix?.speedKmh?.let{"${it.toInt()} km/h"}?:"GPS —",style=MaterialTheme.typography.labelLarge,fontFamily=FontFamily.Monospace)
+            Row(Modifier.fillMaxWidth().heightIn(min=34.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                Text("LumaOS",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1)
+                if(roomy||phoneConnected)Text(if(phoneConnected)"Phone linked" else "Phone offline",style=MaterialTheme.typography.labelMedium,color=if(phoneConnected)colors.primary else colors.onSurfaceVariant,maxLines=1)
+                Text(fix?.speedKmh?.let{"${it.toInt()} km/h"}?:"GPS —",style=MaterialTheme.typography.labelLarge,fontFamily=FontFamily.Monospace,maxLines=1)
+                Text(clock,style=MaterialTheme.typography.labelLarge,maxLines=1)
             }
-            LazyVerticalGrid(columns=GridCells.Fixed(columns),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                itemsIndexed(tiles,key={_,t->t.third}){index,tile->
-                    val accent=when(index){0->colors.primary;1->if(LocalLumaDark.current)Color(0xffffc780) else Color(0xff744500);else->colors.secondary}
-                    val fill=if(retro)colors.surfaceContainerLow else when(index){0->colors.primaryContainer;1->colors.tertiaryContainer;else->colors.surfaceContainerHigh}
-                    val shape=if(retro)RoundedCornerShape(topStart=8.dp,topEnd=24.dp,bottomEnd=8.dp,bottomStart=24.dp)
-                        else RoundedCornerShape(topStart=32.dp,topEnd=18.dp,bottomEnd=32.dp,bottomStart=18.dp)
-                    Surface(onClick={onSelect(tile.third)},shape=shape,color=fill,contentColor=colors.onSurface,
-                        modifier=Modifier.fillMaxWidth().height(tileHeight).testTag("home-${tile.third}").border(if(retro)1.dp else 0.dp,if(retro)colors.primary.copy(alpha=.55f) else Color.Transparent,shape)){
-                        Column(Modifier.padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.SpaceBetween){
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                                HomeGlyph(tile.third,accent,Modifier.size(34.dp))
-                                Text("0${index+1}",fontFamily=FontFamily.Monospace,style=MaterialTheme.typography.labelMedium,color=accent)
-                            }
-                            Column{
-                                Text(tile.first,style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                if(tileHeight>=120.dp)Text(tile.second,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+                val tileHeight=maxOf(100.dp,(maxHeight-10.dp*(rows-1))/rows)
+                LazyVerticalGrid(columns=GridCells.Fixed(columns),modifier=Modifier.fillMaxSize().testTag("home-grid"),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    itemsIndexed(tiles,key={_,t->t.second}){index,tile->
+                        val detail=when(tile.second){
+                            "Map"->direction?:"Find destination"
+                            "Music"->if(playing)media.title.ifBlank{"Now playing"} else "Play audio"
+                            "Phone"->if(phoneConnected)"Companion connected" else "Connect phone"
+                            "Cockpit"->"Map & instruments"
+                            "Saved"->"Your destinations"
+                            else->"Installed apps"
+                        }
+                        val tone=instrumentTone(index,retro)
+                        val shape=instrumentShape(index,retro)
+                        Surface(onClick={onSelect(tile.second)},shape=shape,color=tone.fill,contentColor=tone.ink,
+                            border=androidx.compose.foundation.BorderStroke(if(retro)1.5.dp else 1.dp,tone.edge),
+                            modifier=Modifier.fillMaxWidth().height(tileHeight).testTag("home-${tile.second}")){
+                            if(tileHeight<126.dp){
+                                Row(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                                    HomeGlyph(tile.second,tone.glyph,Modifier.size(if(roomy)40.dp else 32.dp))
+                                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                        Text(tile.first,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                        Text(detail,style=MaterialTheme.typography.labelMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }else{
+                                Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.SpaceBetween){
+                                    HomeGlyph(tile.second,tone.glyph,Modifier.size(46.dp))
+                                    Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
+                                        Text(tile.first,style=MaterialTheme.typography.headlineSmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                        Text(detail,style=MaterialTheme.typography.labelLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-            Surface(shape=RoundedCornerShape(20.dp),color=colors.surfaceContainerHigh,modifier=Modifier.fillMaxWidth().heightIn(min=62.dp)){
-                Row(Modifier.padding(start=14.dp,end=6.dp,top=4.dp,bottom=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Surface(shape=MaterialTheme.shapes.medium,color=colors.surfaceContainerHigh,border=if(retro)androidx.compose.foundation.BorderStroke(1.dp,colors.outline) else null,modifier=Modifier.fillMaxWidth().heightIn(min=62.dp)){
+                Row(Modifier.padding(start=12.dp,end=6.dp,top=4.dp,bottom=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                     Column(Modifier.weight(1f)){
-                        Text(if(media.packageName!=null)media.title.ifBlank{"Now playing"} else guidance?.title?:"Ready when you are",style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Text(if(media.packageName!=null)media.artist.ifBlank{media.appName} else "Choose navigation or connect your phone",style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(if(playing)media.title.ifBlank{"Now playing"} else "No audio playing",style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(if(playing)media.artist.ifBlank{media.appName} else "Music",style=MaterialTheme.typography.labelMedium,color=colors.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
-                    if(media.packageName!=null){
-                        FilledTonalButton(onClick={MediaBridge.toggle(media.sessionRevision)},enabled=media.supports(if(media.playing)android.media.session.PlaybackState.ACTION_PAUSE else android.media.session.PlaybackState.ACTION_PLAY),modifier=Modifier.heightIn(min=52.dp)){Text(if(media.playing)"Pause" else "Play")}
-                    }
-                    FilledTonalButton(onClick={onSelect("Settings")},modifier=Modifier.heightIn(min=52.dp)){Text("Settings")}
+                    if(playing){
+                        if(roomy)HomeTransport("Previous track",-1,false,media.supports(android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS)){MediaBridge.previous(media.sessionRevision)}
+                        HomeTransport(if(media.playing)"Pause" else "Play",0,media.playing,media.supports(if(media.playing)android.media.session.PlaybackState.ACTION_PAUSE else android.media.session.PlaybackState.ACTION_PLAY)||media.supports(android.media.session.PlaybackState.ACTION_PLAY_PAUSE)){MediaBridge.toggle(media.sessionRevision)}
+                        if(roomy)HomeTransport("Next track",1,false,media.supports(android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT)){MediaBridge.next(media.sessionRevision)}
+                    }else if(roomy)FilledTonalButton(onClick={onSelect("Music")},modifier=Modifier.heightIn(min=52.dp)){Text("Music")}
+                    FilledTonalButton(onClick={onSelect("Settings")},modifier=Modifier.heightIn(min=52.dp).testTag("home-Settings")){Text("Settings")}
                 }
             }
         }
+    }
+}
+private fun homeClock()=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+@Composable private fun HomeTransport(label:String,direction:Int,playing:Boolean,enabled:Boolean,onClick:()->Unit){
+    FilledTonalIconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(52.dp).semantics{contentDescription=label}){
+        PlaybackGlyph(direction,playing)
     }
 }
 

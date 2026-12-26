@@ -21,15 +21,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.lumaos.launcher.core.launcherDockRows
 
 @Composable
 fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String)->Unit,modifier:Modifier=Modifier,edgeStart:Boolean=true){
     val current=if(page=="Search")"Map" else if(page=="Control")"Settings" else if(page=="Phone")"Home" else page
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
-    val railColor=remember(c,dark,vertical,edgeStart){
+    val retro=LocalRetro.current
+    val railColor=remember(c,dark,vertical,edgeStart,retro){
         val base=if(dark)c.surfaceContainerLowest else c.surfaceContainerLow
-        val tones=listOf(lerp(base,c.onSurface,.105f),lerp(base,c.primary,.035f),base)
+        val tones=if(retro)listOf(base,base) else listOf(lerp(base,c.onSurface,.075f),lerp(base,c.primary,.035f),base)
         if(vertical)Brush.horizontalGradient(if(edgeStart)tones.reversed() else tones)
         else Brush.verticalGradient(tones)
     }
@@ -50,11 +52,19 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
             }
         }else{
             BoxWithConstraints(Modifier.fillMaxWidth()){
-                val labels=maxWidth>=330.dp
-                Column(Modifier.fillMaxWidth()){
+                val rows=launcherDockRows(maxWidth.value,pages.size)
+                Column(Modifier.fillMaxWidth().selectableGroup()){
                     Box(Modifier.fillMaxWidth().height(0.75.dp).background(dividerColor))
-                    Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp).selectableGroup(),verticalAlignment=Alignment.CenterVertically){
-                        pages.forEach{p->DockItem(p,current==p,{onSelect(p)},Modifier.weight(1f).height(if(labels)50.dp else 48.dp),labels,vertical=false,edgeStart=true)}
+                    Column(Modifier.padding(horizontal=6.dp,vertical=4.dp)){
+                        var offset=0
+                        rows.forEach{count->
+                            val rowPages=pages.subList(offset,offset+count)
+                            offset+=count
+                            val labels=(maxWidth-12.dp)/count>=48.dp
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                rowPages.forEach{p->DockItem(p,current==p,{onSelect(p)},Modifier.weight(1f).height(50.dp),labels,vertical=false,edgeStart=true)}
+                            }
+                        }
                     }
                 }
             }
@@ -69,9 +79,10 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
     val scale by animateFloatAsState(if(pressed&&level>0).93f else 1f,animationSpec=motionSpec(),label="Dock pressure")
     val color=if(selected)c.primary else c.surface.copy(alpha=0f)
     val barFraction by animateFloatAsState(if(selected)1f else 0f,animationSpec=motionSpec(),label="Dock accent bar")
-    val shape=RoundedCornerShape(topStart=18.dp,bottomEnd=18.dp,topEnd=7.dp,bottomStart=7.dp)
-    val fill=remember(color,c,selected){
-        if(selected)Brush.linearGradient(listOf(lerp(color,c.onPrimary,.08f),color,lerp(color,c.onPrimary,.12f)))
+    val retro=LocalRetro.current
+    val shape=if(retro)instrumentShape(0,true) else RoundedCornerShape(20.dp)
+    val fill=remember(color,c,selected,retro){
+        if(retro)Brush.verticalGradient(listOf(color,color)) else if(selected)Brush.linearGradient(listOf(lerp(color,c.onPrimary,.08f),color,lerp(color,c.onPrimary,.12f)))
         else Brush.verticalGradient(listOf(color,color))
     }
     val rim=remember(c,selected){
@@ -81,7 +92,7 @@ fun PremiumDock(pages:List<String>,page:String,vertical:Boolean,onSelect:(String
     Box(modifier.semantics{contentDescription=page}.selectable(selected=selected,interactionSource=source,indication=null,role=Role.Tab,onClick=onClick),
         contentAlignment=Alignment.Center){
         Box(Modifier.fillMaxSize().padding(2.dp).graphicsLayer{scaleX=scale;scaleY=scale}.clip(shape).background(fill).border(0.75.dp,rim,shape)){
-            if(barFraction>0.01f){
+            if(!retro&&barFraction>0.01f){
                 if(vertical){
                     Box(Modifier.align(if(edgeStart)Alignment.CenterStart else Alignment.CenterEnd).width(3.dp).fillMaxHeight(.48f*barFraction).background(c.onPrimary,RoundedCornerShape(2.dp)))
                 }else{

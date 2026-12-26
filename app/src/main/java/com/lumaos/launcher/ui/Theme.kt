@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 data class Palette(val name:String,val background:Long,val surface:Long,val container:Long,val accent:Long,val text:Long)
 enum class ShellStyle(val label:String){RETRO("Retro instruments"),EXPRESSIVE("Material 3 Expressive")}
 val LocalRetro=staticCompositionLocalOf{true}
+val LocalMonochrome=staticCompositionLocalOf{false}
 val palettes=listOf(
     Palette("Škoda Signature",0xff000000,0xff0c1c16,0xff174333,0xff5ff0ab,0xffeffbf6),
     Palette("Midnight Emerald",0xff030a07,0xff0b241b,0xff124532,0xff5ff0ab,0xffeffbf6),
@@ -39,7 +41,8 @@ val palettes=listOf(
     Palette("Teal Ocean",0xff062c30,0xff0b6b6e,0xff0fa3a8,0xff82ece4,0xffd9faf6),
     Palette("Champagne Gold",0xff2e1a05,0xff5c3311,0xffa66b2e,0xfff2d7a4,0xfffff5e1),
     Palette("Retro Amber",0xff140e05,0xff241b0d,0xff47331a,0xffffc26b,0xffffedce),
-    Palette("Phosphor Green",0xff04100a,0xff0e2016,0xff234a32,0xffa5e6a4,0xffe7f5db)
+    Palette("Phosphor Green",0xff04100a,0xff0e2016,0xff234a32,0xffa5e6a4,0xffe7f5db),
+    Palette("Monochrome",0xff000000,0xff171717,0xff363636,0xffd9d9d9,0xfff5f5f5)
 )
 val makes=listOf("Generic","Škoda","Volkswagen","Audi","BMW","Mercedes-Benz","Porsche","Lamborghini","Tata","Mahindra","Hyundai","Kia","Toyota","Honda","Maruti Suzuki")
 val defaultPalettes=listOf(7,0,3,8,3,9,8,4,3,8,3,9,8,8,3)
@@ -100,7 +103,7 @@ fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESS
             surfaceContainerHighest=lightContainerHighest
         )
     }}
-    val shapes=remember(style){Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))}
+    val shapes=remember(style){if(style==ShellStyle.RETRO)Shapes(extraSmall=CutCornerShape(3.dp),small=CutCornerShape(5.dp),medium=CutCornerShape(8.dp),large=CutCornerShape(12.dp),extraLarge=CutCornerShape(16.dp)) else Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))}
     val typography=remember(style){
         val t=Typography()
         t.copy(
@@ -119,5 +122,5 @@ fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESS
             labelSmall=t.labelSmall.copy(fontFamily=if(style==ShellStyle.RETRO)FontFamily.Monospace else FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=12.sp,lineHeight=15.sp)
         )
     }
-    CompositionLocalProvider(LocalLumaDark provides dark,LocalRetro provides (style==ShellStyle.RETRO)){MaterialTheme(colorScheme=colors,shapes=shapes,typography=typography){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
+    CompositionLocalProvider(LocalLumaDark provides dark,LocalRetro provides (style==ShellStyle.RETRO),LocalMonochrome provides (p.name=="Monochrome")){MaterialTheme(colorScheme=colors,shapes=shapes,typography=typography){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
 }

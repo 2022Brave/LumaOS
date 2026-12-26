@@ -31,13 +31,13 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
     SignatureSurface(Modifier.fillMaxWidth().testTag("settings-section-${section.name}").clickable(onClick=onClick)){
         Row(Modifier.fillMaxWidth().padding(14.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
             val colors=MaterialTheme.colorScheme
-            val iconShape=RoundedCornerShape(14.dp)
+            val iconShape=MaterialTheme.shapes.small
             Box(Modifier.size(48.dp).clip(iconShape).background(Brush.verticalGradient(listOf(lerp(colors.primaryContainer,colors.primary,.20f),colors.surface))).border(1.dp,colors.primary.copy(alpha=.30f),iconShape),contentAlignment=Alignment.Center){
                 when(section){
-                    SettingsSection.COCKPIT->DockGlyph("Cockpit",true)
-                    SettingsSection.NAVIGATION->DockGlyph("Map",true)
-                    SettingsSection.MUSIC->DockGlyph("Music",true)
-                    SettingsSection.ADVANCED->DockGlyph("Settings",true)
+                    SettingsSection.COCKPIT->DockGlyph("Cockpit",true,filled=false)
+                    SettingsSection.NAVIGATION->DockGlyph("Map",true,filled=false)
+                    SettingsSection.MUSIC->DockGlyph("Music",true,filled=false)
+                    SettingsSection.ADVANCED->DockGlyph("Settings",true,filled=false)
                     else->Text(section.glyph,style=MaterialTheme.typography.headlineSmall,color=colors.primary)
                 }
             }

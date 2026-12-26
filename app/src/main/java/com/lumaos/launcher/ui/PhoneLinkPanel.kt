@@ -29,30 +29,10 @@ import com.lumaos.launcher.data.*
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
     fun settings(action:String){runCatching{context.startActivity(Intent(action))}.onFailure{error="This settings page is unavailable. Open your system settings."}}
     Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        Text("PHONE / CONNECTION",style=MaterialTheme.typography.labelLarge)
-        Text("Your phone. Your dashboard.",style=MaterialTheme.typography.headlineSmall)
-        Text("Keep LumaOS on screen",style=MaterialTheme.typography.titleLarge)
-        Text("Set LumaOS as Home. In your factory projection app, turn off automatic Android Auto / wireless projection launch. Keep Bluetooth calls and media audio enabled. LumaOS cannot override another app’s startup setting.",style=MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            FilledTonalButton(onClick=chooseHome,modifier=Modifier.heightIn(min=56.dp)){Text("Default launcher")}
-            OutlinedButton(onClick={settings(Settings.ACTION_BLUETOOTH_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Bluetooth settings")}
-        }
-        OutlinedButton(onClick={
-            runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.google.android.projection.gearhead")))}
-                .onFailure{error="Open system Apps, then Android Auto or your projection receiver settings."}
-        },modifier=Modifier.heightIn(min=56.dp)){Text("Android Auto app settings")}
-        Text("Phone music",style=MaterialTheme.typography.titleLarge)
-        Text("Play your playlist on the phone and choose Blaupunkt as its Bluetooth audio output. The factory Bluetooth player receives the sound. The link below brings track information and supported controls into LumaOS; it does not transfer audio or browse the phone’s playlists.")
-        val bindings=remember{FactoryApps(context)}
-        OutlinedButton(onClick={
-            val id=bindings.get(FactoryRole.PHONE)
-            if(id==null||!catalog.launch(id))error="Assign Factory Bluetooth below, then open it to select Bluetooth audio."
-        },modifier=Modifier.heightIn(min=56.dp)){Text("Open factory Bluetooth player")}
-        HorizontalDivider()
-        Text("Link navigation & media",style=MaterialTheme.typography.titleLarge)
-        Text("Install this LumaOS build on both devices. Pair them in Android Bluetooth settings. Choose Head unit here on Blaupunkt and Phone on your phone, select each other, then connect. Allow notification access on the phone. Only active Google Maps instructions and active-player metadata are shared with the selected device.")
-        Text("For a searched place, use Google Maps Share → LumaOS → Send destination; confirm the search on the head unit. Searching alone in Google Maps does not publish guidance. Start navigation on the phone. Its reported turns appear over LumaOS’s map; Google Maps does not supply its route line through notifications.",style=MaterialTheme.typography.bodySmall)
-        Text("Some aftermarket units hide Bluetooth from Android apps. If no paired device appears, this data link needs firmware support. Bluetooth audio may still work through the factory player.",style=MaterialTheme.typography.bodySmall)
+        Text("Phone",style=MaterialTheme.typography.headlineMedium)
+        PhoneSection("Companion link"){
+            Text(state.detail,style=MaterialTheme.typography.titleMedium,color=if(state.connected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            Text("Install LumaOS on both devices and pair them in Bluetooth settings. Choose the role and paired device on each.",style=MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             FilterChip(!phone,{if(!state.running){phone=false;prefs.edit().putBoolean("phone",false).apply()}},label={Text("Head unit")},enabled=!state.running)
             FilterChip(phone,{if(!state.running){phone=true;prefs.edit().putBoolean("phone",true).apply()}},label={Text("Phone")},enabled=!state.running)
@@ -67,8 +47,40 @@ import com.lumaos.launcher.data.*
             Button(onClick={if(state.running)PhoneLink.stop(context) else if(!PhoneLink.start(context,phone,peer))error="Allow Nearby devices and choose a paired device first."},enabled=state.running||peer.isNotBlank(),modifier=Modifier.heightIn(min=56.dp)){Text(if(state.running)"Disconnect" else "Connect")}
             OutlinedButton(onClick={settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Notification access")}
         }
-        Text(state.detail,style=MaterialTheme.typography.titleMedium)
+        }
+        PhoneSection("Bluetooth audio"){
+            Text("Play music on your phone and select Blaupunkt as its Bluetooth audio output. LumaOS displays track details and supported controls through the companion link; the factory receiver carries the sound.")
+            val bindings=remember{FactoryApps(context)}
+            FilledTonalButton(onClick={
+                val id=bindings.get(FactoryRole.PHONE)
+                if(id==null||!catalog.launch(id))error="Assign Factory Bluetooth below, then select Bluetooth audio."
+            },modifier=Modifier.heightIn(min=56.dp)){Text("Open factory Bluetooth player")}
+        }
+        PhoneSection("Navigation from phone"){
+            Text("Allow notification access on the phone, then start Google Maps navigation. Active instructions appear in LumaOS. To send a destination, use Google Maps Share → LumaOS → Send destination, then confirm the search on the head unit.")
+            Text("The link shares instructions, not Google’s route line. Searching on the phone alone does not publish a destination.",style=MaterialTheme.typography.bodySmall)
+        }
+        PhoneSection("Keep LumaOS on screen"){
+            Text("Set LumaOS as Home. Turn off automatic Android Auto / wireless projection launch in your factory projection app; leave Bluetooth calls and media enabled. LumaOS cannot override another app’s startup setting.")
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                FilledTonalButton(onClick=chooseHome,modifier=Modifier.heightIn(min=56.dp)){Text("Default launcher")}
+                OutlinedButton(onClick={settings(Settings.ACTION_BLUETOOTH_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Bluetooth settings")}
+                OutlinedButton(onClick={
+                    runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.google.android.projection.gearhead")))}
+                        .onFailure{error="Open system Apps, then Android Auto or your projection receiver settings."}
+                },modifier=Modifier.heightIn(min=56.dp)){Text("Android Auto app settings")}
+            }
+        }
+        Text("Some aftermarket units hide Bluetooth from Android apps. If no paired devices appear, the companion data link needs firmware support; factory Bluetooth audio may still work.",style=MaterialTheme.typography.bodySmall)
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         FactoryPanel(catalog,true)
+    }
+}
+@Composable private fun PhoneSection(title:String,content:@Composable ColumnScope.()->Unit){
+    SignatureSurface(Modifier.fillMaxWidth()){
+        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+            Text(title,style=MaterialTheme.typography.titleLarge)
+            content()
+        }
     }
 }

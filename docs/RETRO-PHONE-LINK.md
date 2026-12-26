@@ -19,3 +19,20 @@ The app uses bonded-device secure RFCOMM, accepting only the selected peer. A ve
 JVM tests cover peer selection, freshness, frame bounds, command allowlisting and Maps-share extraction. Instrumentation covers Home navigation/orientation and phone guidance surviving local-listener refresh then clearing on disconnect. Existing cockpit tests now navigate to Cockpit explicitly because the launch destination is Home. API 28/30/35 CI and physical head-unit/phone acceptance are required. No field success is claimed by these tests.
 
 Google API key/SDK integration is a separate pending task. This change does not consume the saved MAPS_API_KEY or call paid Google endpoints.
+
+## Native design system follow-up
+
+The shared visual language is implemented in Compose rather than a WebView. The retro shell uses matte instrument surfaces, cut corners, monochrome labels, clear outlines, and static geometry. Material 3 Expressive uses a related set of filled tonal tiles with high-contrast ink and varied corner shapes. Style is independent from palette; Škoda Signature remains the default palette. Amber, phosphor green and monochrome are available in both styles and day/night modes. No imported stock assets, font-dependent transport icons, CRT effects or new runtime dependencies are required.
+
+Home adapts to available width and height, with all six destinations (Navigation, Music, Phone, Cockpit, Saved places, All apps), a Settings action, a live mini-player and navigation instruction summary. The dock retains all seven navigation destinations on any supported width by balancing rows rather than truncating the list. Settings has visual style previews; App drawer, destination search, control surfaces, media controls and the Phone setup share the instrument tokens. Existing map rendering, route/session state, OTA signing, manufacturer preferences and Bluetooth ownership boundaries remain intact.
+
+### References and application
+
+- https://retroui.io/components and https://github.com/Dksie09/RetroUI — tactile controls, legible borders and panel hierarchy; reference only, not a React dependency.
+- https://github.com/NovusGFX/retro-design-system — restrained terminal/instrument styling; no borrowed CSS or protected assets.
+- https://developer.android.com/develop/ui/compose/designsystems/material3 and https://m3.material.io/get-started — native Material theming, shape, typography, semantic selection and motion; preserve the existing Material 3 library.
+- https://dribbble.com/tags/retro-ui and https://dribbble.com/search/minimal-monochrome — broad visual inspiration; not a copy of a specific screen.
+- https://stock.adobe.com/in/templates/monochrome-minimalist-ui-components-and-elements-set/1841256196 — reference for the monochrome palette only; no purchased or downloaded template assets.
+- Earlier supplied Material 3 Expressive, motion and liquid-glass references — retain native spring/tween motion with hardware and power budgets; no web animation engines in the head-unit build.
+
+Runtime verification: preserve all dock destinations, large home actions and style persistence through rotation/activity recreation. Physical screen readability, touch ergonomics and phone connectivity must still be tested on the Palm Bay.

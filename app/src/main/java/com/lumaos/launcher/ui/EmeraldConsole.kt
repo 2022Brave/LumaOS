@@ -114,10 +114,11 @@ internal fun CockpitStatusStrip(
 internal fun DestinationStrip(onSearch:()->Unit,title:String="Where to?"){
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
-    val shape=RoundedCornerShape(18.dp)
+    val retro=LocalRetro.current
+    val shape=instrumentShape(1,retro)
     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min=58.dp).testTag("destination-strip")
         .clip(shape).drawWithCache {
-            val tint=Brush.linearGradient(listOf(
+            val tint=if(retro)Brush.horizontalGradient(listOf(c.surfaceContainerLow,c.surfaceContainerLow)) else Brush.linearGradient(listOf(
                 lerp(c.surfaceContainerHigh,c.primary,if(dark).20f else .10f),
                 lerp(c.surfaceContainer,c.primary,if(dark).07f else .04f),
                 if(dark)lerp(c.surfaceContainer,Color.Black,.10f) else c.surfaceContainerLowest
@@ -125,9 +126,9 @@ internal fun DestinationStrip(onSearch:()->Unit,title:String="Where to?"){
             val rim=Brush.horizontalGradient(listOf(c.primary.copy(alpha=if(dark).90f else .65f),c.onSurface.copy(alpha=if(dark).20f else .12f),c.primary.copy(alpha=.12f)))
             onDrawBehind {
                 drawRect(tint)
-                drawLine(rim,Offset.Zero,Offset(size.width,0f),1.75.dp.toPx())
+                if(!retro)drawLine(rim,Offset.Zero,Offset(size.width,0f),1.75.dp.toPx())
             }
-        }.border(0.75.dp,c.outlineVariant.copy(alpha=if(dark).45f else .65f),shape)
+        }.border(0.75.dp,if(retro)c.primary.copy(alpha=.65f) else c.outlineVariant.copy(alpha=if(dark).45f else .65f),shape)
         .clickable(role=Role.Button,onClickLabel="Search",onClick=onSearch),
         contentAlignment=Alignment.CenterStart){
         val roomy=maxWidth>=340.dp
