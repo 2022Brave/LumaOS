@@ -38,9 +38,9 @@ import kotlinx.coroutines.CancellationException
         loading=true
         try{apps=catalog.apps();packs=catalog.packs();recent=catalog.recent();musicApp=catalog.preferredMusic()}catch(e:CancellationException){throw e}catch(e:Exception){error="Unable to list installed apps."}finally{loading=false}
     }
-    Column(modifier.fillMaxSize().padding(horizontal=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Column(modifier.fillMaxSize().padding(horizontal=if(LocalLumaV4.current)16.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            Text("Apps",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
+            Text(if(LocalLumaV4.current)"All apps" else "Apps",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
             TextButton(onClick={refresh++}){Text("Refresh")}
             TextButton(onClick={customizing=true},enabled=canEdit&&!customizing){Text("Customize")}
             if(customizing)TextButton(onClick={customizing=false;showHidden=false}){Text("Done")}
@@ -82,8 +82,8 @@ import kotlinx.coroutines.CancellationException
                 val isPinned=a.component in pinned
                 val retro=LocalRetro.current
                 val shape=instrumentShape(if(isPinned)0 else 1,retro)
-                Surface(shape=shape,color=if(isPinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    border=if(isPinned||retro)BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=if(isPinned).8f else .38f)) else null,
+                Surface(shape=shape,color=if(LocalLumaV4.current)androidx.compose.ui.graphics.Color.Transparent else if(isPinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border=if(!LocalLumaV4.current&&(isPinned||retro))BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=if(isPinned).8f else .38f)) else null,
                     modifier=Modifier.height(120.dp).clip(shape).combinedClickable(
                         onClick={if(!showHidden){if(catalog.launch(a.component))recent=catalog.recent() else error="App unavailable. Refresh the list."}},
                         onLongClick=if(customizing&&canEdit){{edit=a}}else null)){

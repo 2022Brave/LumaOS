@@ -1,0 +1,56 @@
+package com.lumaos.launcher
+
+import android.content.pm.ActivityInfo
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.*
+import org.junit.runner.RunWith
+import org.junit.Assert.assertTrue
+
+@RunWith(AndroidJUnit4::class)
+class V4LauncherRegressionTest {
+    @get:Rule val compose=createEmptyComposeRule()
+    private val prefs get()=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
+    @Before fun setup(){prefs.edit().putBoolean("legacy_shell",false).putBoolean("startup_animation",false).putBoolean("auto_immersive",false).putBoolean("immersive_restored_208",true).commit()}
+    @Test fun modernHomeShowsSixActionsWithoutDuplicateDockAcrossRotation(){
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            for(o in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)){
+                scenario.onActivity{it.requestedOrientation=o}
+                compose.onNodeWithTag("page-Home").assertIsDisplayed()
+                for(p in listOf("Map","Phone","Music","Cockpit","Vehicle","Apps")){
+                    compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-$p"))
+                    val bounds=compose.onNodeWithTag("home-$p").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+                    assertTrue("$p touch target",bounds.width>=48*density-1&&bounds.height>=48*density-1)
+                    compose.onAllNodesWithContentDescription(p).assertCountEquals(1)
+                }
+                compose.onNodeWithTag("home-Settings").assertIsDisplayed()
+            }
+        }
+    }
+    @Test fun vehicleDoesNotInventTelemetryAndNavigationRemainsAvailable(){
+        ActivityScenario.launch(MainActivity::class.java).use{
+            compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Vehicle"))
+            compose.onNodeWithTag("home-Vehicle").performClick()
+            compose.onNodeWithTag("v4-vehicle").assertIsDisplayed()
+            compose.onNodeWithText("No scanner connected").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Home").performClick()
+            compose.onNodeWithTag("home-Map").performClick()
+            compose.onNodeWithTag("live-map").assertIsDisplayed()
+            compose.onNodeWithTag("v4-find-destination").performClick()
+            compose.onNodeWithTag("destination-query").assertIsDisplayed()
+        }
+    }
+    @Test fun musicAndDriveOpenTheNewScreens(){
+        ActivityScenario.launch(MainActivity::class.java).use{
+            compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Music"));compose.onNodeWithTag("home-Music").performClick()
+            compose.onNodeWithTag("full-music-panel").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Home").performClick()
+            compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Cockpit"));compose.onNodeWithTag("home-Cockpit").performClick()
+            compose.onNodeWithTag("v4-drive").assertIsDisplayed()
+        }
+    }
+}
