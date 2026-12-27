@@ -1,6 +1,7 @@
 package com.lumaos.launcher
 
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -19,11 +20,20 @@ class V4LauncherRegressionTest {
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             for(o in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)){
                 scenario.onActivity{it.requestedOrientation=o}
+                val expected=if(o==ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+                compose.waitUntil(timeoutMillis=10000){
+                    var actual=Configuration.ORIENTATION_UNDEFINED
+                    scenario.onActivity{actual=it.resources.configuration.orientation}
+                    actual==expected
+                }
+                compose.waitForIdle()
                 compose.onNodeWithTag("page-Home").assertIsDisplayed()
+                compose.onNodeWithTag("home-grid").performScrollToIndex(0)
+                var density=0f
+                scenario.onActivity{density=it.resources.displayMetrics.density}
                 for(p in listOf("Map","Phone","Music","Cockpit","Vehicle","Apps")){
                     compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-$p"))
                     val bounds=compose.onNodeWithTag("home-$p").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                    val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
                     assertTrue("$p touch target",bounds.width>=48*density-1&&bounds.height>=48*density-1)
                     compose.onAllNodesWithContentDescription(p).assertCountEquals(1)
                 }
