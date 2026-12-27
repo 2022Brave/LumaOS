@@ -43,3 +43,20 @@ class CourseHistory{
  * Providers that are no longer available or permitted are removed. */
 fun retainedProviderRegistrations(previous:Set<String>,eligible:Set<String>,successful:Set<String>):Set<String> =
     previous.intersect(eligible)+successful.intersect(eligible)
+
+
+/** Start recovery after a short acquisition window, then back off during outages.
+ * A valid measurement resets the schedule; retries never extend a fix's lifetime. */
+class GpsRecoverySchedule {
+    private var nextAttempt:Long?=null
+    private var attempts=0
+    fun shouldRetry(active:Boolean,locationEnabled:Boolean,precisePermission:Boolean,hasFix:Boolean,now:Long):Boolean{
+        if(!active||!locationEnabled||!precisePermission||hasFix){nextAttempt=null;attempts=0;return false}
+        val due=nextAttempt
+        if(due==null){nextAttempt=now+5000L;return false}
+        if(now<due)return false
+        attempts++
+        nextAttempt=now+if(attempts==1)15000L else 30000L
+        return true
+    }
+}

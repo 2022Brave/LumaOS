@@ -3,6 +3,15 @@ import org.junit.Assert.*
 import org.junit.Test
 class GpsContinuityTest{
     private val point=Coordinates(30.0,78.0)
+    @Test fun acquisitionRetryIsPromptButBacksOffAndResets(){
+        val policy=GpsRecoverySchedule()
+        fun retry(t:Long,hasFix:Boolean=false,active:Boolean=true,enabled:Boolean=true,precise:Boolean=true)=policy.shouldRetry(active,enabled,precise,hasFix,t)
+        assertFalse(retry(0));assertFalse(retry(4999));assertTrue(retry(5000));assertFalse(retry(19999));assertTrue(retry(20000))
+        assertFalse(retry(49999));assertTrue(retry(50000));assertFalse(retry(51000,hasFix=true))
+        assertFalse(retry(52000));assertTrue(retry(57000))
+        assertFalse(retry(58000,enabled=false));assertFalse(retry(120000,precise=false));assertFalse(retry(130000,active=false))
+        assertFalse(retry(131000));assertTrue(retry(136000))
+    }
     @Test fun incomingFixCanBeNewerThanUiTickButNotActualClock(){
         val fresh=Fix(point,5f,20f,1500,0f)
         assertEquals(fresh,currentDisplayFix(fresh,1000,1600))

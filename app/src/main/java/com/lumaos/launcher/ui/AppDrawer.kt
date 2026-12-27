@@ -23,7 +23,7 @@ import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalFoundationApi::class,ExperimentalLayoutApi::class)
 @Composable fun AppDrawer(catalog:LauncherCatalog,canEdit:Boolean,modifier:Modifier=Modifier){
-    var apps by remember{mutableStateOf<List<Launchable>>(emptyList())}
+    var apps by remember(catalog){mutableStateOf(catalog.cachedApps().orEmpty())}
     var packs by remember{mutableStateOf<List<IconPack>>(emptyList())}
     var selectedPack by remember{mutableStateOf(catalog.pack())}
     var pinned by remember{mutableStateOf(catalog.pinned())}
@@ -40,7 +40,7 @@ import kotlinx.coroutines.CancellationException
     var error by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(canEdit){if(!canEdit){edit=null;showPacks=false;showHidden=false;customizing=false}}
     LaunchedEffect(refresh,selectedPack){
-        loading=true
+        loading=true;error=null
         try{apps=catalog.apps();packs=catalog.packs();recent=catalog.recent();musicApp=catalog.preferredMusic()}catch(e:CancellationException){throw e}catch(e:Exception){error="Unable to list installed apps."}finally{loading=false}
     }
     val modern=LocalLumaV4.current
@@ -62,7 +62,10 @@ import kotlinx.coroutines.CancellationException
             query,{query=it},Modifier.fillMaxWidth(),label={Text("Find installed app")},singleLine=true,
             trailingIcon=if(query.isNotEmpty()){{IconButton(onClick={query=""},modifier=Modifier.size(48.dp)){Text("×",style=MaterialTheme.typography.titleLarge)}}}else null
         )
-        if(loading)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(loading){
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(apps.isEmpty())Text("Loading installed apps…",style=MaterialTheme.typography.bodyMedium)
+        }
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         val recentLaunchables=if(query.isBlank()&&!showHidden){
             recent.mapNotNull{id->apps.firstOrNull{it.component==id&&it.component !in hidden}}
@@ -109,7 +112,7 @@ import kotlinx.coroutines.CancellationException
                 }
             }
         }
-        if(!loading&&visible.isEmpty())Text("No matching apps.")
+        if(!loading&&visible.isEmpty()&&error==null)Text(if(query.isNotBlank())"No matching apps." else if(showHidden)"No hidden apps." else "No launchable apps found. Try Refresh.")
     }
     edit?.takeIf{customizing&&canEdit}?.let{a->
         AlertDialog(onDismissRequest={edit=null},title={Text(a.label)},text={Column{

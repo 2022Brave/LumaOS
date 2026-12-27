@@ -32,12 +32,14 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         val c=MaterialTheme.colorScheme
         val style=LocalShellStyle.current
         // Keep the native map's 48dp control rail separate from editable widgets.
-        val canvasW=maxWidth-(if(controlsVisible)64.dp else 0.dp)
+        val rail=if(controlsVisible)64.dp else 0.dp
+        val canvasW=(maxWidth-rail).coerceAtLeast(1.dp)
         val canvasH=maxHeight
         val compact=canvasW<500.dp||canvasH<300.dp
         val showJourney=native.route!=null
         val showGauge=active||driveMode
         val gaugeSize=if(driveMode)132.dp else 96.dp
+        val integratedSpeed=compact&&showJourney&&showGauge&&canvasH<280.dp&&canvasW>=320.dp
         val instrument:@Composable (Modifier)->Unit={m->
             V4Glass(m){
                 if(driveMode||style==ShellStyle.RETRO) V4Gauge(speed,180f,"km/h",Modifier.fillMaxSize().testTag(if(driveMode)"drive-speed" else "map-speed"))
@@ -59,11 +61,11 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
             if(canvasW<320.dp)FilledTonalButton(onClick=onSaved,modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=72.dp).heightIn(min=48.dp)){Text("Saved places")}
         }
         if(compact){
-            if(showJourney)V4Journey(native,Modifier.align(Alignment.BottomStart).padding(start=8.dp,end=8.dp,bottom=8.dp).fillMaxWidth())
-            if(showGauge){
+            if(showJourney)V4Journey(native,Modifier.align(Alignment.BottomStart).padding(start=8.dp,end=rail+8.dp,bottom=8.dp).widthIn(max=560.dp).fillMaxWidth(),showSpeed=integratedSpeed,speed=speed)
+            if(showGauge&&!integratedSpeed){
                 val bottom=if(showJourney)100.dp else 8.dp
                 val size=minOf(gaugeSize,maxOf(88.dp,canvasH*.34f))
-                instrument(Modifier.align(if(style==ShellStyle.RETRO)Alignment.BottomStart else Alignment.BottomEnd).padding(start=8.dp,end=8.dp,bottom=bottom).size(size,if(driveMode)size else 80.dp))
+                instrument(Modifier.align(if(style==ShellStyle.RETRO)Alignment.BottomStart else Alignment.BottomEnd).padding(start=8.dp,end=rail+8.dp,bottom=bottom).size(size,if(driveMode)size else 80.dp))
             }
         }else{
             val trip=layout.widgets.getValue(CanvasWidget.JOURNEY)
@@ -73,7 +75,7 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         }
         // Do not render placeholder ECU values. Unsupported PIDs stay on the Vehicle page.
         if(driveMode&&(rpm!=null||coolant!=null)&&!active&&canvasH>=300.dp){
-            V4Glass(Modifier.align(if(style==ShellStyle.RETRO)Alignment.BottomEnd else Alignment.BottomStart).padding(start=8.dp,end=8.dp,bottom=8.dp).widthIn(max=208.dp)){
+            V4Glass(Modifier.align(if(style==ShellStyle.RETRO)Alignment.BottomEnd else Alignment.BottomStart).padding(start=8.dp,end=rail+8.dp,bottom=8.dp).widthIn(max=208.dp)){
                 Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
                     rpm?.let{V4Metric(it.roundToInt().toString(),"RPM",Modifier.width(80.dp))}
                     coolant?.let{V4Metric("${it.roundToInt()} °C","Coolant",Modifier.width(80.dp))}

@@ -55,7 +55,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var foreground=false
     private var serviceRequested=false
     private var serviceActive=false
-    private var lastGpsRecovery=0L
+    private val gpsRecovery=GpsRecoverySchedule()
     private val _options=MutableStateFlow(RouteOptions(preferences.getBoolean("avoidTolls",false),preferences.getBoolean("avoidHighways",false)))
     val options=_options.asStateFlow()
     fun setOptions(value:RouteOptions){_options.value=value;preferences.edit().putBoolean("avoidTolls",value.avoidTolls).putBoolean("avoidHighways",value.avoidHighways).apply()}
@@ -198,7 +198,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
         viewModelScope.launch{
             while(isActive){
-                gps.refresh()
+                if(foreground||serviceActive)gps.refresh()
                 val now=SystemClock.elapsedRealtime()
                 val liveFix=gps.fixes.value
                 maybeResumeRecoveredJourney(liveFix,now)
@@ -240,7 +240,8 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     }
                 }
                 if(_native.value.busy||_native.value.route==null||externalNavigation.value.active)voice.stop()
-                if((foreground||serviceActive)&&state.progress?.arrived!=true&&gps.fixes.value?.usable(now)!=true&&now-lastGpsRecovery>=30000){lastGpsRecovery=now;gps.recover()}
+                val diagnostic=gps.diagnostics.value
+                if(gpsRecovery.shouldRetry((foreground||serviceActive)&&state.progress?.arrived!=true,diagnostic.locationEnabled,diagnostic.precisePermission,gps.fixes.value?.usable(now)==true,now))gps.recover()
                 delay(1000)
             }
         }

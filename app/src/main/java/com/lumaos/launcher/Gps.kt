@@ -27,13 +27,18 @@ class Gps(context:Context):LocationListener {
     val diagnostics=diagnosticState.asStateFlow()
     private val providers=listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER,"fused")
     fun start(){
-        if(running)return
+        if(running){
+            refresh()
+            if(state.value==null)register()
+            return
+        }
         register()
     }
     private fun register(){
         val fine=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
         val coarse=app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
         if(!fine&&!coarse){stop();return}
+        if(!fine){arbitration.remove(LocationManager.GPS_PROVIDER);courseHistory.remove(LocationManager.GPS_PROVIDER)}
         val previous=registered.toSet()
         val eligible=providers.filterTo(mutableSetOf()){provider->
             provider in manager?.allProviders.orEmpty()&&(provider!=LocationManager.GPS_PROVIDER||fine)
@@ -47,6 +52,7 @@ class Gps(context:Context):LocationListener {
         val prevRegistered=registered.sorted()
         registered.clear()
         registered.addAll(retainedProviderRegistrations(previous,eligible,successful))
+        (previous-registered).forEach{arbitration.remove(it);courseHistory.remove(it)}
         val nextRegistered=registered.sorted()
         if(nextRegistered!=prevRegistered)EventLog.record("GPS","providers=${nextRegistered.joinToString(",").ifBlank{"none"}}")
         running=registered.isNotEmpty()
@@ -56,6 +62,7 @@ class Gps(context:Context):LocationListener {
         // Last-known positions are accepted only through the same elapsed-time/accuracy validation
         // as live updates. Prefer the most recent precise provider measurement, never a fabricated fix.
         val candidates=providers
+            .filter{it in registered}
             .mapNotNull{provider->runCatching{if(manager?.isProviderEnabled(provider)==true)manager.getLastKnownLocation(provider)else null}.getOrNull()}
             .filter{it.hasAccuracy()&&it.accuracy.isFinite()&&it.accuracy in 0f..50f&&SystemClock.elapsedRealtime()-it.elapsedRealtimeNanos/1_000_000L in 0..10000L}
             .sortedByDescending{it.elapsedRealtimeNanos}
@@ -80,7 +87,13 @@ class Gps(context:Context):LocationListener {
     fun stop(){running=false;arbitration.clear();registered.clear();courseHistory.clear();observations.clear();runCatching{manager?.removeUpdates(this)};publish(SystemClock.elapsedRealtime())}
     fun refresh(now:Long=SystemClock.elapsedRealtime()){
         // Expire stale samples and choose the best remaining real provider measurement.
-        if(running)publish(now)
+        if(running){
+            val permitted=app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED||
+                app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
+            if(!permitted){stop();return}
+            if(runCatching{manager?.isLocationEnabled==false}.getOrDefault(false)){arbitration.clear();courseHistory.clear()}
+            publish(now)
+        } else publish(now)
     }
     fun recover(){
         // Re-request existing provider listeners in place; avoid tearing down the working
@@ -98,7 +111,9 @@ class Gps(context:Context):LocationListener {
     private fun acceptLocation(location:Location,publishAfter:Boolean){
         if(!running)return
         val provider=location.provider?:return
-        if(provider !in providers)return
+        if(provider !in registered)return
+        if(provider==LocationManager.GPS_PROVIDER&&app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return
+        if(runCatching{manager?.isProviderEnabled(provider)==false}.getOrDefault(false))return
         val now=SystemClock.elapsedRealtime()
         val time=location.elapsedRealtimeNanos/1_000_000L
         val accuracy=location.accuracy.takeIf{location.hasAccuracy()&&it.isFinite()&&it>=0}
