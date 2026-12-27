@@ -249,6 +249,7 @@ private val homeDestinations=listOf("Map" to "Navigation","Phone" to "Phone","Mu
         val ink=if(artwork!=null)Color.White else c.onBackground
         val muted=if(artwork!=null)Color.White.copy(alpha=.8f) else c.onSurfaceVariant
         BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp)){
+            val artSize=minOf(maxWidth,280.dp)
             val wide=maxWidth>=440.dp&&maxWidth>maxHeight*1.12f
             val art:@Composable (Modifier)->Unit={m->Box(m.clip(RoundedCornerShape(32.dp)).background(Brush.linearGradient(listOf(c.primaryContainer,c.surface))),contentAlignment=Alignment.Center){artwork?.let{Image(it.asImageBitmap(),"Album artwork",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}?:V4Glyph("Music",Modifier.size(72.dp),c.primary)}}
             val controls:@Composable (Modifier)->Unit={m->Column(m,verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -263,7 +264,7 @@ private val homeDestinations=listOf("Map" to "Navigation","Phone" to "Phone","Mu
                 if(media.sessions.size>1)FlowSources(media)
             }}
             if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(24.dp),verticalAlignment=Alignment.CenterVertically){art(Modifier.weight(.85f).fillMaxHeight());controls(Modifier.weight(1.15f).verticalScroll(rememberScrollState()))}
-            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp),horizontalAlignment=Alignment.CenterHorizontally){art(Modifier.size(minOf(maxWidth,280.dp)));controls(Modifier.fillMaxWidth())}
+            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp),horizontalAlignment=Alignment.CenterHorizontally){art(Modifier.size(artSize));controls(Modifier.fillMaxWidth())}
         }
     }
 }
