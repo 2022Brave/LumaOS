@@ -104,6 +104,7 @@ val LocalMapNightDim=compositionLocalOf{0}
     val latestRouteColor by rememberUpdatedState(routeColor)
     val dark=LocalLumaDark.current
     val texture=LocalMapTextureSurface.current
+    val modern=LocalLumaV4.current
     // Choose once per native view. TextureView integrates with Compose overlays on capable phones;
     // retain the less expensive SurfaceView on the Android 11 / 4GB head unit.
     val view=remember(context){MapLibre.getInstance(context);MapView(context,org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(context).textureMode(texture)).apply{onCreate(null)}}
@@ -192,7 +193,7 @@ val LocalMapNightDim=compositionLocalOf{0}
         view.getMapAsync{m->
             if(!closed){
                 map=m
-                m.uiSettings.isCompassEnabled=true
+                m.uiSettings.isCompassEnabled=!modern
                 // Keep the SDK attribution dialog, but separate its button from the copyright label.
                 m.uiSettings.setAttributionGravity(android.view.Gravity.BOTTOM or android.view.Gravity.RIGHT)
                 m.uiSettings.setLogoEnabled(false)
@@ -385,7 +386,7 @@ val LocalMapNightDim=compositionLocalOf{0}
     }
     val identity=remember(view){System.identityHashCode(view)}
     BoxWithConstraints(modifier.testTag("live-map").semantics{this[LiveMapIdentity]=identity}){
-        val showZoom=maxHeight>=340.dp
+        val showZoom=maxHeight>=if(modern)400.dp else 340.dp
         val controlAnimMs=if(motion.level<=0)0 else 180
         val nightDimAlpha=mapNightDimAlpha(LocalMapNightDim.current,dark)
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width},onReset=null,onRelease={retirement.release()})

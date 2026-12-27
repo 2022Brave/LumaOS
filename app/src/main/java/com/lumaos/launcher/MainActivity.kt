@@ -292,6 +292,7 @@ class MainActivity:ComponentActivity(){
     val rotationProgress=rememberOrientationProgress(motionBudget.copy(level=chromeLevel))
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
+    val baseMaps=remember{BaseMapController(context,BaseMapPreference.entries.firstOrNull{it.name==prefs.getString("base_map",null)}?:BaseMapPreference.GOOGLE_PREFERRED){next->prefs.edit().putString("base_map",next.name).apply()}}
     // Single movable native map shared between the two visible map pages. Other pages
     // deliberately release the surface instead of running an invisible GPU renderer.
     val mapPresentation by rememberUpdatedState(presentation)
@@ -299,7 +300,7 @@ class MainActivity:ComponentActivity(){
     val sharedMap=remember{movableContentOf<Modifier>{m->
         val live=mapPresentation
         val route=live.native.value
-        LiveMap(live.valid.value,route.route,m,progress=route.progress,onPin=mapPin)
+        ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin)
     }}
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
@@ -385,7 +386,13 @@ class MainActivity:ComponentActivity(){
                             "HomeEditor"->V4HomeEditor(homeOrder,homeScale,{next->homeOrder=next;prefs.edit().putString(homeKey+"_order",next.joinToString(",")).apply()},{next->homeScale=next;prefs.edit().putFloat(homeKey+"_scale",next).apply()},{page="Home"})
                             "VehicleDiagnostics"->V4Vehicle(onDiagnostics={},diagnostics=true)
                             "Canvas"->V4CanvasEditor(canvasLayout,{next->canvasLayout=next;saveCanvas(prefs,portrait,next)},{page="Map"})
-                            "Cockpit"->if(modernShell)V4Drive(valid,native,guidance,obd.value(0x0C,now.longValue),obd.value(0x05,now.longValue),{page="Map"},{page="Search"},vm::stopNative,externalActive=externalActive,weather=dashboardInfo.weather)else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            "Cockpit"->if(modernShell)Box(Modifier.fillMaxSize().testTag("v4-drive")){
+                                sharedMap(Modifier.fillMaxSize())
+                                val overlayPadding=if(fullScreen)32.dp else 96.dp
+                                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
+                                    V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive,driveMode=true,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue))
+                                }
+                            }else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,dashboard=dashboard,dashboardInfo=dashboardInfo,
                                 canEdit=true,editEnabled=resizeCockpit,
@@ -656,6 +663,7 @@ class MainActivity:ComponentActivity(){
                                         if(!modernShell)item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
                                     }
                                     SettingsSection.NAVIGATION->{
+                                        item{MapProviderSettings(baseMaps)}
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
                                         item{OfflinePanel(!nativeActive)}
                                         item{RoutePreferenceControls(options,vm::setOptions)}
@@ -788,7 +796,7 @@ class MainActivity:ComponentActivity(){
                 // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
                 val duration=if(overlayMap&&motionBudget.level>0)200 else 0
-                val dockReserve=if(fullScreen||overlayMap||searchKeyboard||modernShell&&page in setOf("Home","Map"))0.dp else if(modernShell)68.dp else if(side)68.dp else dockHeight
+                val dockReserve=if(fullScreen||overlayMap||searchKeyboard||modernShell&&page in setOf("Home","Map","Cockpit"))0.dp else if(modernShell)68.dp else if(side)68.dp else dockHeight
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 // Reserve visible bars once for both the dock and page. Descendants inherit
                 // consumed insets. Keep the immersive map stable during transient swipes.
@@ -801,7 +809,7 @@ class MainActivity:ComponentActivity(){
                     val startCutout=cutout.calculateStartPadding(direction)
                     val endCutout=cutout.calculateEndPadding(direction)
                     val showPersistentGuidance=!modernShell&&(nativeActive||externalActive)&&page !in setOf("Home","Cockpit","Map","Search")
-                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map")
+                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map","Cockpit","Music")
                     content(Modifier.fillMaxSize().padding(
                         top=if(showPersistentGuidance)92.dp else if(showV4Header)48.dp else 0.dp,
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve+if(dockReserve>0.dp)startCutout else 0.dp else 0.dp,
@@ -840,7 +848,7 @@ class MainActivity:ComponentActivity(){
                         AnimatedVisibility(visible=!fullScreen&&!searchKeyboard&&(!modernShell||page!="Home"),modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=if(page=="Map")28.dp else 0.dp))
+                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=if(page=="Map"||page=="Cockpit")28.dp else 0.dp))
                             else Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }

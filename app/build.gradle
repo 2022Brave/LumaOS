@@ -5,6 +5,16 @@ plugins {
     id 'com.google.devtools.ksp'
 }
 def ksPath = System.getenv('LUMAOS_KEYSTORE')
+// API keys are intentionally never committed or logged. Android keys remain extractable
+// from the signed APK, so restrict the key to the release package and signing SHA-1.
+def mapSecrets = new Properties()
+def mapSecretsFile = rootProject.file('secrets.properties')
+if (mapSecretsFile.isFile()) mapSecretsFile.withInputStream { mapSecrets.load(it) }
+def mapsKey = [System.getenv('LUMAOS_MAPS_API_KEY'), System.getenv('MAPS_API_KEY'),
+               System.getenv('GOOGLE_MAPS_API_KEY'), mapSecrets.getProperty('MAPS_API_KEY')]
+        .find { it != null && it.trim() && it.trim() != 'DEFAULT_API_KEY' }?.trim() ?: ''
+if (mapsKey && !(mapsKey ==~ /[A-Za-z0-9_-]{20,100}/)) throw new GradleException('Invalid Maps API key format')
+
 android {
     namespace 'com.lumaos.launcher'
     compileSdk 36
@@ -12,9 +22,11 @@ android {
         applicationId 'com.lumaos.launcher'
         minSdk 28
         targetSdk 35
-        versionCode 46
-        versionName '4.2.0'
+        versionCode 47
+        versionName '4.3.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        manifestPlaceholders = [mapsApiKey: mapsKey]
+        buildConfigField 'boolean', 'MAPS_CONFIGURED', mapsKey ? 'true' : 'false'
     }
     signingConfigs {
         if (ksPath) {
@@ -63,6 +75,7 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
     // Keep the conservative OpenGL path for legacy Android head units; use the maintained native renderer.
     implementation 'org.maplibre.gl:android-sdk-opengl:13.5.5'
+    implementation 'com.google.android.gms:play-services-maps:19.2.0'
     implementation 'androidx.room:room-runtime:2.7.2'
     implementation 'androidx.room:room-ktx:2.7.2'
     ksp 'androidx.room:room-compiler:2.7.2'

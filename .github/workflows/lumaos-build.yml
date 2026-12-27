@@ -270,6 +270,9 @@ jobs:
       - name: Build signed release and verify package, version and pinned certificate
         if: steps.release_gate.outputs.build == 'true'
         env:
+          LUMAOS_MAPS_API_KEY: ${{ secrets.LUMAOS_MAPS_API_KEY }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
           LUMAOS_KEYSTORE_BASE64: ${{ secrets.LUMAOS_KEYSTORE_BASE64 }}
           LUMAOS_KEYSTORE_PASSWORD: ${{ secrets.LUMAOS_KEYSTORE_PASSWORD }}
           LUMAOS_KEY_ALIAS: ${{ secrets.LUMAOS_KEY_ALIAS }}
@@ -290,6 +293,12 @@ jobs:
           trap 'rm -f "$LUMAOS_KEYSTORE"' EXIT
           printf '%s' "$LUMAOS_KEYSTORE_BASE64" | base64 -d > "$LUMAOS_KEYSTORE"
           unset LUMAOS_KEYSTORE_BASE64
+          if [[ -n "${LUMAOS_MAPS_API_KEY:-}${MAPS_API_KEY:-}${GOOGLE_MAPS_API_KEY:-}" ]]; then
+            echo "Google Maps Android key provided for release (value not logged)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Google Maps Android key not configured; release uses free maps by default"
+            echo "Google Maps Android key missing; free map fallback remains available." >> "$GITHUB_STEP_SUMMARY"
+          fi
           bash gradlew --no-daemon :app:assembleRelease
           VERSION=$(sed -n "s/^[[:space:]]*versionName '\\([0-9.]*\\)'[[:space:]]*$/\\1/p" app/build.gradle)
           CODE=$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\)[[:space:]]*$/\1/p' app/build.gradle)

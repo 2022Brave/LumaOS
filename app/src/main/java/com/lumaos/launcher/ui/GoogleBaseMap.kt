@@ -1,0 +1,206 @@
+package com.lumaos.launcher.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.GoogleMapOptions
+import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.model.*
+import com.lumaos.launcher.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private fun Coordinates.googlePoint()=LatLng(lat,lon)
+private const val NIGHT_STYLE="""[
+ {"elementType":"geometry","stylers":[{"color":"#142026"}]},
+ {"elementType":"labels.text.fill","stylers":[{"color":"#DDE7EC"}]},
+ {"elementType":"labels.text.stroke","stylers":[{"color":"#152027"}]},
+ {"featureType":"road","elementType":"geometry","stylers":[{"color":"#556571"}]},
+ {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#81929E"}]},
+ {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1D3A31"}]},
+ {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0D313F"}]}
+]"""
+
+/** Google basemap only; the proven LumaOS route tracker remains authoritative.
+ * The view owns lifecycle callbacks; no Google content is cached or sent to MapLibre.
+ * A timeout is a load failure, not a definitive diagnosis of key authorization. */
+@Composable fun GoogleBaseMap(fix:Fix?,route:DrivingRoute?,progress:Progress?,modifier:Modifier,onPin:(Coordinates)->Unit,onLoaded:()->Unit,onFailure:(String)->Unit){
+    val context=LocalContext.current
+    val owner=LocalLifecycleOwner.current
+    val viewport=LocalMapViewport.current
+    val latestPin by rememberUpdatedState(onPin)
+    val latestFailure by rememberUpdatedState(onFailure)
+    val latestLoaded by rememberUpdatedState(onLoaded)
+    val latestFix by rememberUpdatedState(fix)
+    val latestRoute by rememberUpdatedState(route)
+    val creation=remember(context){runCatching{MapView(context,GoogleMapOptions().liteMode(false)).apply{onCreate(null)}}}
+    val view=creation.getOrNull()
+    if(view==null){
+        LaunchedEffect(Unit){latestFailure("Google renderer could not start")}
+        Box(modifier)
+        return
+    }
+    var map by remember(view){mutableStateOf<GoogleMap?>(null)}
+    var loaded by remember(view){mutableStateOf(false)}
+    var follow by rememberSaveable{mutableStateOf(true)}
+    var headingUp by rememberSaveable{mutableStateOf(true)}
+    var perspective by rememberSaveable{mutableStateOf(false)}
+    var autoZoom by rememberSaveable{mutableStateOf(true)}
+    var heightPx by remember{mutableIntStateOf(0)}
+    var closed by remember(view){mutableStateOf(false)}
+    val tracking=remember(view){MapTracking()}
+    val markerTracking=remember(view){MarkerTracking()}
+    val headingTracking=remember(view){HeadingTracking()}
+    val dark=LocalLumaDark.current
+    val color=MaterialTheme.colorScheme.primary.toArgb()
+    val density=LocalDensity.current
+    val motion=LocalMotionBudget.current
+    val arrow=remember(color,density.density){navigationArrowSprite(density.density,color,true)}
+    val neutral=remember(color,density.density){neutralPositionSprite(density.density,color)}
+    val immersive=LocalImmersiveMap.current
+    DisposableEffect(view,owner){
+        var started=false;var resumed=false
+        fun start(){if(!closed&&!started){view.onStart();started=true}}
+        fun resume(){if(!closed&&!resumed){start();view.onResume();resumed=true}}
+        fun pause(){if(resumed){view.onPause();resumed=false}}
+        fun stop(){pause();if(started){view.onStop();started=false}}
+        val observer=LifecycleEventObserver{_,event->when(event){
+            Lifecycle.Event.ON_START->start()
+            Lifecycle.Event.ON_RESUME->resume()
+            Lifecycle.Event.ON_PAUSE->pause()
+            Lifecycle.Event.ON_STOP->stop()
+            else->Unit
+        }}
+        owner.lifecycle.addObserver(observer)
+        if(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))start()
+        if(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))resume()
+        runCatching{
+            view.getMapAsync{g->
+                if(!closed){
+                    map=g
+                    g.uiSettings.isCompassEnabled=false
+                    g.uiSettings.isMapToolbarEnabled=false
+                    g.uiSettings.isMyLocationButtonEnabled=false
+                    g.uiSettings.isZoomControlsEnabled=false
+                    val v=viewport?.initial(latestFix,latestRoute)?:latestFix?.let{MapViewport(it.point,15.5)}?:latestRoute?.points?.firstOrNull()?.let{MapViewport(it,13.0)}
+                    if(v!=null)g.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(v.point.googlePoint()).zoom(v.zoom.toFloat()).bearing(v.bearing.toFloat()).tilt(v.tilt.toFloat().coerceIn(0f,45f)).build()))
+                    g.setOnMapLongClickListener{if(!closed)latestPin(Coordinates(it.latitude,it.longitude))}
+                    g.setOnCameraMoveStartedListener{reason->if(!closed&&reason==GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE){follow=false;autoZoom=false;tracking.reset()}}
+                    g.setOnCameraIdleListener{if(!closed){val p=g.cameraPosition;viewport?.remember(Coordinates(p.target.latitude,p.target.longitude),p.zoom.toDouble(),p.bearing.toDouble(),p.tilt.toDouble())}}
+                    g.setOnMapLoadedCallback{if(!closed){loaded=true;latestLoaded()}}
+                }
+            }
+        }.onFailure{latestFailure("Google renderer could not initialize")}
+        onDispose{
+            closed=true
+            owner.lifecycle.removeObserver(observer)
+            map?.let{g->g.setOnMapLongClickListener(null);g.setOnCameraMoveStartedListener(null);g.setOnCameraIdleListener(null);g.setOnMapLoadedCallback(null)}
+            runCatching{stop();view.onDestroy()}
+        }
+    }
+    // Count only foreground time, and hold the initial viewport until tiles load.
+    // Repeated GPS camera animations would otherwise starve this callback.
+    LaunchedEffect(view,loaded,owner){
+        if(!loaded)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            delay(18000)
+            if(!closed&&!loaded)latestFailure("Google map did not load · check internet, API authorization or billing")
+        }
+    }
+    LaunchedEffect(map,dark){map?.setMapStyle(if(dark)MapStyleOptions(NIGHT_STYLE) else null)}
+    val padding=with(density){24.dp.roundToPx()}
+    LaunchedEffect(map,padding){map?.setPadding(0,0,0,padding)}
+    LaunchedEffect(follow,headingUp,perspective){tracking.reset()}
+    LaunchedEffect(map,loaded,fix,route,follow,headingUp,perspective,heightPx){
+        val g=map?:return@LaunchedEffect
+        if(!loaded||!follow||heightPx<=0)return@LaunchedEffect
+        val target=tracking.update(fix,headingUp,force=g.cameraPosition.zoom<8f)?:return@LaunchedEffect
+        val base=g.cameraPosition.zoom.toDouble().takeIf{it>=8.0}?:15.5
+        val zoom=if(autoZoom&&route!=null)speedAwareZoom(15.8,fix?.speedKmh)else base
+        val p=forwardCameraPoint(target,fix,headingUp,zoom,heightPx)
+        val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.googlePoint()).zoom(zoom.toFloat()).bearing(target.bearing.toFloat()).tilt(preferredMapTilt(perspective).toFloat()).build())
+        if(motion.level==0)g.moveCamera(update)else g.animateCamera(update,220,null)
+    }
+    var marker by remember(view){mutableStateOf<Marker?>(null)}
+    var lastIconKnown by remember(view){mutableStateOf<Boolean?>(null)}
+    var lastIconColor by remember(view){mutableIntStateOf(0)}
+    LaunchedEffect(map,fix,color){
+        val g=map?:return@LaunchedEffect
+        val p=markerTracking.update(fix)
+        val heading=headingTracking.update(fix)
+        if(p==null){marker?.remove();marker=null;return@LaunchedEffect}
+        val known=heading!=null
+        if(marker==null){
+            marker=g.addMarker(MarkerOptions().position(p.googlePoint()).anchor(.5f,.5f).flat(known).rotation(heading?.toFloat()?:0f).icon(BitmapDescriptorFactory.fromBitmap(if(known)arrow else neutral)).zIndex(4f))
+            lastIconKnown=known;lastIconColor=color
+        }else{
+            marker?.position=p.googlePoint()
+            marker?.isFlat=known
+            marker?.rotation=heading?.toFloat()?:0f
+            if(lastIconKnown!=known||lastIconColor!=color){marker?.setIcon(BitmapDescriptorFactory.fromBitmap(if(known)arrow else neutral));lastIconKnown=known;lastIconColor=color}
+        }
+    }
+    var traveled by remember(view){mutableStateOf<Polyline?>(null)}
+    var upcoming by remember(view){mutableStateOf<Polyline?>(null)}
+    var halo by remember(view){mutableStateOf<Polyline?>(null)}
+    // Static muted complete route. Only the remaining portion is highlighted.
+    LaunchedEffect(map,route){
+        traveled?.remove();upcoming?.remove();halo?.remove();traveled=null;upcoming=null;halo=null
+        val g=map?:return@LaunchedEffect
+        val r=route?:return@LaunchedEffect
+        val points=withContext(Dispatchers.Default){r.points.map{it.googlePoint()}}
+        if(closed)return@LaunchedEffect
+        traveled=g.addPolyline(PolylineOptions().addAll(points).width(5f*density.density).color(0xff67717a.toInt()).zIndex(1f).jointType(JointType.ROUND))
+    }
+    val cut=routeRenderDistance(route,progress)
+    LaunchedEffect(map,route,cut,color,traveled){
+        val g=map?:return@LaunchedEffect
+        if(route==null||traveled==null)return@LaunchedEffect
+        val points=withContext(Dispatchers.Default){remainingRoutePoints(route,cut).map{it.googlePoint()}}
+        if(closed)return@LaunchedEffect
+        if(points.size<2){upcoming?.remove();halo?.remove();upcoming=null;halo=null;return@LaunchedEffect}
+        val thickness=7f*density.density
+        if(halo==null)halo=g.addPolyline(PolylineOptions().addAll(points).width(thickness*2).color((color and 0x00ffffff) or 0x55000000).zIndex(2f).jointType(JointType.ROUND))
+        else {halo?.points=points;halo?.color=(color and 0x00ffffff) or 0x55000000}
+        if(upcoming==null)upcoming=g.addPolyline(PolylineOptions().addAll(points).width(thickness).color(color).zIndex(3f).jointType(JointType.ROUND).startCap(RoundCap()).endCap(RoundCap()))
+        else{upcoming?.points=points;upcoming?.color=color}
+    }
+    BoxWithConstraints(modifier.testTag("live-map").semantics{this[LiveMapIdentity]=System.identityHashCode(view)}){
+        val zoomButtons=maxHeight>=400.dp
+        AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{heightPx=it.height})
+        if(!immersive)Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)).padding(top=8.dp,end=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            FilledTonalIconButton(onClick={follow=!follow;if(follow)autoZoom=true},modifier=Modifier.size(48.dp).semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"}){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge)}
+            FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp).semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"}){Text(if(headingUp)"↑" else "N")}
+            FilledTonalIconButton(onClick={perspective=!perspective;if(!follow)map?.let{g->g.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(g.cameraPosition).tilt(preferredMapTilt(perspective).toFloat()).build()))}},modifier=Modifier.size(48.dp).semantics{contentDescription="Toggle map perspective"}){Text(if(perspective)"2D" else "3D")}
+            if(zoomButtons){
+                FilledTonalIconButton(onClick={autoZoom=false;map?.moveCamera(CameraUpdateFactory.zoomIn())},modifier=Modifier.size(48.dp).semantics{contentDescription="Zoom in"}){Text("+")}
+                FilledTonalIconButton(onClick={autoZoom=false;map?.moveCamera(CameraUpdateFactory.zoomOut())},modifier=Modifier.size(48.dp).semantics{contentDescription="Zoom out"}){Text("−")}
+            }
+        }
+        if(!loaded)Column(Modifier.align(Alignment.Center).background(MaterialTheme.colorScheme.surface,MaterialTheme.shapes.large).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Loading Google Maps",style=MaterialTheme.typography.titleMedium)
+            LinearProgressIndicator(Modifier.width(144.dp))
+            TextButton(onClick={latestFailure("Free map selected during Google load")}){Text("Use free map")}
+        }
+    }
+}

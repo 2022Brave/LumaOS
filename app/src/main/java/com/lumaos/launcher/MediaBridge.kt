@@ -19,6 +19,7 @@ import com.lumaos.launcher.core.mediaArtworkMaxEdge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class MediaQueueTrack(val id:Long,val title:String,val subtitle:String)
 data class MediaSessionChoice(val packageName:String,val appName:String,val playing:Boolean)
 class MediaRefreshHealth(private val staleAfter:Int=3){
     init{require(staleAfter>0)}
@@ -30,7 +31,8 @@ class MediaRefreshHealth(private val staleAfter:Int=3){
 data class MediaSnapshot(
     val connected:Boolean=false,val packageName:String?=null,val appName:String="",val title:String="",val artist:String="",
     val artwork:Bitmap?=null,val playing:Boolean=false,val actions:Long=0,val clock:MediaClock?=null,val sessionButtons:Boolean=false,val sessionRevision:Long=0L,
-    val sessions:List<MediaSessionChoice> = emptyList(), val fromPhone:Boolean=false
+    val sessions:List<MediaSessionChoice> = emptyList(), val fromPhone:Boolean=false,
+    val queue:List<MediaQueueTrack> = emptyList(),val activeQueueId:Long?=null
 ){
     fun advertised(action:Long)=actions and action !=0L
     // Some legacy sessions advertise no actions but explicitly handle media buttons.
@@ -144,6 +146,7 @@ object MediaBridge{
                 EventLog.record("MEDIA","session=${chosen.packageName} count=${availableSessions.size}")
                 val cb=object:MediaController.Callback(){
                     override fun onMetadataChanged(metadata:MediaMetadata?){if(selected==chosen.sessionToken)publish()}
+                    override fun onQueueChanged(queue:MutableList<MediaSession.QueueItem>?){if(selected==chosen.sessionToken)publish()}
                     override fun onPlaybackStateChanged(state:PlaybackState?){if(selected==chosen.sessionToken)refresh()}
                     override fun onSessionDestroyed(){if(selected==chosen.sessionToken){clearController();refresh()}}
                 }
@@ -185,7 +188,11 @@ object MediaBridge{
         val label=appLabel(c.packageName)
         val playing=ps?.state==PlaybackState.STATE_PLAYING
         val clock=ps?.let{MediaClock(it.position,md?.getLong(MediaMetadata.METADATA_KEY_DURATION)?:0L,it.lastPositionUpdateTime.takeIf{t->t>0}?:SystemClock.elapsedRealtime(),playing,it.playbackSpeed)}
-        emit(MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false),revision,availableSessions))
+        // Only the queue voluntarily exposed by the active Android MediaSession is used.
+        val queue=runCatching{c.queue.orEmpty().take(100).map{item->
+            MediaQueueTrack(item.queueId,item.description.title?.toString()?.take(160).orEmpty().ifBlank{"Track"},item.description.subtitle?.toString()?.take(160).orEmpty())
+        }}.getOrDefault(emptyList())
+        emit(MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false),revision,availableSessions,queue=queue,activeQueueId=ps?.activeQueueItemId?.takeIf{it!=MediaSession.QueueItem.UNKNOWN_ID.toLong()}))
     }
     private fun clearController(){
         if(selected!=null)revision++
@@ -226,6 +233,14 @@ object MediaBridge{
         val duration=s.clock?.duration?:0L
         if(duration<=0||!s.supports(PlaybackState.ACTION_SEEK_TO))false else{c.transportControls.seekTo(position.coerceIn(0,duration));true}
     }
+    }
+    fun selectQueueTrack(id:Long,expectedRevision:Long):Boolean{
+        val shown=displayed.value
+        if(shown.fromPhone||shown.sessionRevision!=expectedRevision)return false
+        return command(_state.value.sessionRevision){c,s->
+            if(!s.advertised(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)||s.queue.none{it.id==id})false
+            else{c.transportControls.skipToQueueItem(id);true}
+        }
     }
     private fun command(expectedRevision:Long?,action:(MediaController,MediaSnapshot)->Boolean):Boolean{
         // A handover between a button press and refresh must not control a different session.
