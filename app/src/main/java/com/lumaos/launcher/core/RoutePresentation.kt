@@ -53,3 +53,25 @@ fun routeComparisonLabel(durationS:Double,distanceM:Double,baseDurationS:Double,
     return listOfNotNull(timeText,distText).joinToString(" · ")
 }
 
+
+
+/** Display-only snapshot of the last route estimate derived from a real, confirmed
+ * measurement. Kept across screens; never used to advance a route or speak turns. */
+data class ConfirmedJourneyEstimate(
+    val remainingM:Double,val remainingS:Double,val arrivalWallMs:Long,val fixAtMs:Long
+)
+fun rememberConfirmedJourneyEstimate(
+    previous:ConfirmedJourneyEstimate?,progress:Progress?,busy:Boolean,
+    fix:Fix?,nowMs:Long,wallMs:Long
+):ConfirmedJourneyEstimate? {
+    if(busy||progress==null||!confirmedRouteMatch(progress)||fix==null||!fix.usable(nowMs))return previous
+    if(previous!=null&&fix.receivedAtMs<=previous.fixAtMs)return previous
+    val m=progress.remainingM?.takeIf{it.isFinite()&&it>=0.0}?:return previous
+    val s=progress.remainingS?.takeIf{it.isFinite()&&it in 0.0..31536000.0}?:return previous
+    val measuredWall=wallMs-(nowMs-fix.receivedAtMs)
+    return ConfirmedJourneyEstimate(m,s,measuredWall+(s*1000).toLong(),fix.receivedAtMs)
+}
+
+/** Preview coordinates are a destination, never an inferred vehicle fix. */
+fun destinationReviewAllowed(hasRoute:Boolean,busy:Boolean,externalActive:Boolean)=
+    !hasRoute&&!busy&&!externalActive

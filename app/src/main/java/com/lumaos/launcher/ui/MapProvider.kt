@@ -37,17 +37,17 @@ class BaseMapController(context: Context, initial: BaseMapPreference, private va
     fun decision(offline:Boolean) = chooseBaseMap(preference,offline,BuildConfig.MAPS_CONFIGURED,playServices,failure)
 }
 
-@Composable fun ProviderMap(controller:BaseMapController, fix:Fix?,route:DrivingRoute?,modifier:Modifier,progress:Progress?,onPin:(Coordinates)->Unit){
+@Composable fun ProviderMap(controller:BaseMapController, fix:Fix?,route:DrivingRoute?,modifier:Modifier,progress:Progress?,onPin:(Coordinates)->Unit,destinationReview:Destination?=null){
     val context=LocalContext.current
     val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
     val decision=controller.decision(offline.mapEnabled && offline.mapPath!=null)
     when(decision.source){
-        BaseMapSource.GOOGLE -> GoogleBaseMap(fix,route,progress,modifier,onPin,controller::markLoaded,controller::fail)
-        else -> LiveMap(fix,route,modifier,progress,onPin)
+        BaseMapSource.GOOGLE -> GoogleBaseMap(fix,route,progress,modifier,onPin,controller::markLoaded,controller::fail,destinationReview)
+        else -> LiveMap(fix,route,modifier,progress,destinationReview=destinationReview,onPin=onPin)
     }
 }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun MapProviderSettings(controller:BaseMapController){
+@Composable fun MapProviderSettings(controller:BaseMapController,routeSource:String?=null){
     val context=LocalContext.current
     val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
     val decision=controller.decision(offline.mapEnabled && offline.mapPath!=null)
@@ -62,7 +62,12 @@ class BaseMapController(context: Context, initial: BaseMapPreference, private va
             }
         }
         if(controller.failure!=null||!controller.playServices&&BuildConfig.MAPS_CONFIGURED)OutlinedButton(onClick=controller::retry,modifier=Modifier.heightIn(min=48.dp)){Text("Retry Google Maps")}
-        Text("Google Maps supplies the basemap. LumaOS calculates routes, searches and turn guidance with its existing navigation engine. Free and offline maps remain available.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        HorizontalDivider()
+        Text("Destination search",style=MaterialTheme.typography.titleMedium)
+        Text("Photon · OpenStreetMap; saved places remain available offline.",style=MaterialTheme.typography.bodyMedium)
+        Text("Route calculation",style=MaterialTheme.typography.titleMedium)
+        Text(routeSource?.let{"Current route: $it"}?:"Valhalla / OSRM · offline graph when installed",style=MaterialTheme.typography.bodyMedium)
+        Text("Native turn guidance: LumaOS. Google Maps provides the basemap only; its SDK key does not authorize Google Places, Routes or Navigation SDK automatically. External navigation supplies notification turns, not route geometry.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
         Text(if(BuildConfig.MAPS_CONFIGURED)"Android Maps key included in this build" else "No Android Maps key included. Configure the repository’s MAPS_API_KEY secret for the signed release.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
     }
 }

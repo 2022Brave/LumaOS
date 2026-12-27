@@ -33,7 +33,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var lastQueryAt=-3000L
     private val photon=Photon()
     private val routing=Routing(OfflineAssets.get(app))
-    data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null)
+    data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null,val lastConfirmed:ConfirmedJourneyEstimate?=null)
     private val _native=MutableStateFlow(NativeState())
     val native=_native.asStateFlow()
     private var tracker:RouteTracker?=null
@@ -222,7 +222,8 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                         rerouteGate.finished(now,success=true)
                     }
                     val updated=state.copy(progress=progress,busy=state.busy&&!rejoined,
-                        error=if(rejoined||(!state.busy&&confirmedRouteMatch(progress)))null else state.error)
+                        error=if(rejoined||(!state.busy&&confirmedRouteMatch(progress)))null else state.error,
+                        lastConfirmed=rememberConfirmedJourneyEstimate(state.lastConfirmed,progress,state.busy&&!rejoined,liveFix,now,System.currentTimeMillis()))
                     _native.value=updated
                     refreshPit(updated)
                     if(progress.arrived&&_original.value==null&&_resume.value!=null)discardRecovery()
@@ -273,7 +274,8 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 activeOptions=options
                 planner.reset();voice.stop();rerouteGate.reset()
                 tracker=trackerForReroute(route,measured,now,current,currentNow)
-                _native.value=NativeState(route=route,progress=tracker?.update(current,currentNow))
+                val progress=tracker?.update(current,currentNow)
+                _native.value=NativeState(route=route,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,current,currentNow,System.currentTimeMillis()))
                 journeyRecoveryGate.finished(currentNow,true)
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
@@ -340,7 +342,9 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         planner.reset();voice.stop();rerouteGate.reset()
         tracker=RouteTracker(selected,initialForwardM=distance(fix.point,preview.origin)+fix.accuracyM+30.0)
         rememberJourney(_original.value?:selected.destination,activeOptions)
-        _native.value=NativeState(route=selected,progress=tracker?.update(fix,SystemClock.elapsedRealtime()))
+        val now=SystemClock.elapsedRealtime()
+        val progress=tracker?.update(fix,now)
+        _native.value=NativeState(route=selected,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,fix,now,System.currentTimeMillis()))
         _preview.value=null;dismissPit()
         enableBackground()
         EventLog.record("ROUTE","started pit=${preview.pit} lenM=${selected.lengthM.toInt()}")
@@ -383,7 +387,8 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 }
                 val next=trackerForReroute(route,origin,requestedAt,fresh,now)
                 tracker=next
-                _native.value=NativeState(route=route,progress=next.update(fresh,now))
+                val progress=next.update(fresh,now)
+                _native.value=NativeState(route=route,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,fresh,now,System.currentTimeMillis()))
                 rerouteGate.finished(now,success=true)
                 EventLog.record("ROUTE","reroute_applied lenM=${route.lengthM.toInt()}")
             }catch(e:CancellationException){throw e}catch(e:Exception){

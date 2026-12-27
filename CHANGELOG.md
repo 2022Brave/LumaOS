@@ -1,6 +1,13 @@
 # Historial de cambios
 
-## 4.4.1 (candidate)
+## 4.4.2 (candidate)
+- Preserve the last confirmed journey estimate across screen changes and GPS loss; label it as historical rather than live guidance.
+- Inspect or save a destination on either map provider without GPS, while continuing to require a reliable fix for live navigation.
+- Explain the basemap, routing and search providers separately, including free map fallback.
+- Keep canvas edits as a draft until Save, with Cancel, persistent action buttons and runtime fit checks for widget heights and collisions.
+- Refresh paired devices after returning from settings, handle permission denial and prevent connecting to an unavailable peer.
+
+## 4.4.1
 - Retry GPS acquisition after five seconds, then back off; preserve strict live-fix age and accuracy gates. Discard measurements from disabled or no-longer-permitted GPS providers.
 - Collapse nearby identical destination names without merging distinct branches or entrances; make approximate-location and denied Bluetooth access explicit.
 - Keep compact map journey and speed overlays outside the map control rail. Show speed inline on very short landscape navigation layouts.

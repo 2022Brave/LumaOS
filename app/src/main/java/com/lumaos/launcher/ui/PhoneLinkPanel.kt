@@ -16,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.lumaos.launcher.*
 import com.lumaos.launcher.data.*
 
@@ -30,7 +33,16 @@ import com.lumaos.launcher.data.*
     var revision by remember{mutableIntStateOf(0)}
     var error by remember{mutableStateOf<String?>(null)}
     val devices=remember(revision){PhoneLink.devices(context)}
-    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle){
+        val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_RESUME)revision++}
+        lifecycle.addObserver(observer)
+        onDispose{lifecycle.removeObserver(observer)}
+    }
+    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        revision++
+        error=if(granted)null else "Nearby devices access denied. Allow it in LumaOS app permissions to use the companion data link."
+    }
     fun settings(action:String){runCatching{context.startActivity(Intent(action))}.onFailure{error="This settings page is unavailable. Open your system settings."}}
     Column(Modifier.fillMaxWidth().padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text(if(LocalLumaV4.current)"Phone Link" else "Phone",style=MaterialTheme.typography.headlineMedium)
@@ -49,14 +61,18 @@ import com.lumaos.launcher.data.*
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Retry selected device after link loss",Modifier.weight(1f));Switch(reconnect,{reconnect=it;prefs.edit().putBoolean("reconnect",it).apply()},enabled=!state.running)}
         Text("Disconnect to stop automatic retries.",style=MaterialTheme.typography.bodySmall)
-        if(!PhoneLink.hasPermission(context))Button(onClick={if(Build.VERSION.SDK_INT>=31)permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}){Text("Allow nearby devices")}
+        if(!PhoneLink.hasPermission(context))FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Button(onClick={if(Build.VERSION.SDK_INT>=31)permission.launch(Manifest.permission.BLUETOOTH_CONNECT)},modifier=Modifier.heightIn(min=56.dp)){Text("Allow nearby devices")}
+            OutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+context.packageName)))}.onFailure{error="Open LumaOS permissions in system settings."}},modifier=Modifier.heightIn(min=56.dp)){Text("App permissions")}
+        }
         devices.forEach{(address,name)->
             FilterChip(peer==address,{if(!state.running){peer=address;prefs.edit().putString("peer",address).apply()}},label={Text(name)},enabled=!state.running)
         }
         if(devices.isEmpty())Text("No Android-visible paired devices. Pair first, then refresh.")
+        else if(peer.isNotBlank()&&devices.none{it.first==peer})Text("Previously selected device is no longer paired. Choose an available device.")
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedButton(onClick={revision++},modifier=Modifier.heightIn(min=56.dp)){Text("Refresh devices")}
-            Button(onClick={if(state.running)PhoneLink.stop(context) else if(!PhoneLink.start(context,phone,peer,reconnect))error="Allow Nearby devices and choose a paired device first."},enabled=state.running||peer.isNotBlank(),modifier=Modifier.heightIn(min=56.dp)){Text(if(state.running)"Disconnect" else "Connect")}
+            Button(onClick={if(state.running)PhoneLink.stop(context) else if(!PhoneLink.start(context,phone,peer,reconnect))error="Allow Nearby devices and choose a paired device first."},enabled=state.running||(PhoneLink.hasPermission(context)&&devices.any{it.first==peer}),modifier=Modifier.heightIn(min=56.dp)){Text(if(state.running)"Disconnect" else "Connect")}
             OutlinedButton(onClick={settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Notification access")}
         }
         }

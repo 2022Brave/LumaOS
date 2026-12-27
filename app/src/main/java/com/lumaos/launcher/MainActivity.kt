@@ -305,6 +305,10 @@ class MainActivity:ComponentActivity(){
     var savedQuery by rememberSaveable{mutableStateOf("")}
     var savedCategory by rememberSaveable{mutableStateOf("All")}
     var target by remember{mutableStateOf<Destination?>(null)}
+    var mapReview by remember{mutableStateOf<Destination?>(null)}
+    val reviewAllowed=destinationReviewAllowed(nativeHasRoute,nativeBusy,externalActive)
+    val visibleReview=mapReview.takeIf{page=="Map"&&modernShell&&reviewAllowed}
+    LaunchedEffect(page,reviewAllowed,modernShell){if(page!="Map"||!reviewAllowed||!modernShell)mapReview=null}
     var editing by remember{mutableStateOf<SavedPlace?>(null)}
     var saving by remember{mutableStateOf<Destination?>(null)}
     var deleting by remember{mutableStateOf<SavedPlace?>(null)}
@@ -320,13 +324,14 @@ class MainActivity:ComponentActivity(){
     // deliberately release the surface instead of running an invisible GPU renderer.
     val mapPresentation by rememberUpdatedState(presentation)
     val mapPin by rememberUpdatedState<(Coordinates)->Unit>({point->saving=Destination("Map pin","",point)})
+    val reviewForMap by rememberUpdatedState(visibleReview)
     val sharedMap=remember{movableContentOf<Modifier>{m->
         val live=mapPresentation
         val route=live.native.value
-        ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin)
+        ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin,destinationReview=reviewForMap)
     }}
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
-    val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
+    val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&visibleReview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
     // Reset synchronously only on actual page/eligibility changes, never on touch or GPS updates.
     var expandedMap by remember(page,immersiveEligible){mutableStateOf(false)}
@@ -354,6 +359,7 @@ class MainActivity:ComponentActivity(){
     }
     androidx.activity.compose.BackHandler(!fullScreen&&page!="Home"&&!(page=="Settings"&&settingsSection!=null)&&target==null&&preview==null&&!editCockpit&&!showPit&&saving==null&&editing==null&&deleting==null){page="Home"}
     androidx.activity.compose.BackHandler(fullScreen){immersive=false;revealEpoch++}
+    androidx.activity.compose.BackHandler(visibleReview!=null){mapReview=null}
     val barController=remember(activity){androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)}
     // Home is an edge-to-edge launcher, not an idle content page. The physical
     // cutout is still protected inside V4Home; system bars can be reached by swipe.
@@ -470,9 +476,14 @@ class MainActivity:ComponentActivity(){
                                 sharedMap(Modifier.fillMaxSize())
                                 val overlayPadding=if(fullScreen)32.dp else 96.dp
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
-                                    V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive)
+                                    val review=visibleReview
+                                    if(review!=null)DestinationReviewPanel(review,valid!=null,
+                                        onStart={vm.recordRecent(review);mapReview=null;vm.startNative(review)},
+                                        onSave={saving=review},onClose={mapReview=null},
+                                        modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth())
+                                    else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive)
                                 }
-                                if(recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen){
+                                if(recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen&&visibleReview==null){
                                     V4Glass(Modifier.align(Alignment.Center).padding(16.dp)){
                                         Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Resume "+recovery?.name.orEmpty(),Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick=vm::resumeRecoveredJourney,enabled=valid!=null){Text("Resume")};TextButton(onClick=vm::discardRecovery){Text("Discard")}}
                                     }
@@ -691,7 +702,7 @@ class MainActivity:ComponentActivity(){
                                         if(!modernShell)item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
                                     }
                                     SettingsSection.NAVIGATION->{
-                                        item{MapProviderSettings(baseMaps)}
+                                        item{MapProviderSettings(baseMaps,native.route?.source)}
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
                                         item{OfflinePanel(!nativeActive)}
                                         item{RoutePreferenceControls(options,vm::setOptions)}
@@ -905,6 +916,8 @@ class MainActivity:ComponentActivity(){
             dismissButton={TextButton(onClick={PhoneLink.dismissDestination()}){Text("Dismiss")}})}
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
             Text(if(modernShell)"Route to destination" else "Choose navigation provider")
+            if(modernShell&&reviewAllowed)TextButton(onClick={mapReview=d;target=null;page="Map";immersive=false;revealEpoch++},modifier=Modifier.heightIn(min=48.dp).testTag("review-destination")){Text("Show on map")}
+            TextButton(onClick={target=null;saving=d},modifier=Modifier.heightIn(min=48.dp)){Text("Save destination")}
             TextButton(onClick={vm.recordRecent(d);vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text(if(modernShell)"Start LumaOS navigation" else "LumaOS · native route")}
             if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->

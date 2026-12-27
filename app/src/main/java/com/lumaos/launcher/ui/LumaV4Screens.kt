@@ -329,25 +329,37 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
         }
     }
 }
-private fun journeyValues(native:LumaViewModel.NativeState):List<Pair<String,String>>?{
-    val p=native.progress?:return null
-    if(native.busy||!confirmedRouteMatch(p))return null
-    val s=p.remainingS;val d=p.remainingM
-    if(s==null||d==null)return null
-    return listOf("Remaining" to "${(s/60).roundToInt()} min","Distance" to v4Distance(d),"Arrival" to java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis()+(s*1000).toLong())))
-}
-@Composable fun V4Journey(native:LumaViewModel.NativeState,modifier:Modifier=Modifier,showSpeed:Boolean=false,speed:Float?=null){
-    val valid=journeyValues(native)
-    var last by remember(native.route){mutableStateOf<List<Pair<String,String>>?>(null)}
-    SideEffect{if(valid!=null&&valid!=last)last=valid}
-    val values=valid?:last?:listOf("Remaining" to "—","Distance" to "—","Arrival" to "—")
+@Composable fun V4Journey(native:LumaViewModel.NativeState,modifier:Modifier=Modifier,showSpeed:Boolean=false,speed:Float?=null,driveMode:Boolean=false){
+    val snapshot=native.lastConfirmed
+    val live=!native.busy&&native.progress?.let(::confirmedRouteMatch)==true
+    val values=if(snapshot!=null)listOf(
+        "Remaining" to "${(snapshot.remainingS/60).roundToInt()} min",
+        "Distance" to v4Distance(snapshot.remainingM),
+        "Arrival" to java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(snapshot.arrivalWallMs))
+    )else listOf("Remaining" to "—","Distance" to "—","Arrival" to "—")
     V4Glass(modifier){Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        if(valid==null&&last!=null)Text("Last confirmed · not live",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(!live&&snapshot!=null)Text("Last confirmed · not live",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            if(showSpeed)V4Metric(speed?.roundToInt()?.toString()?: "—","km/h",Modifier.weight(1f))
+            if(showSpeed)V4Metric(speed?.roundToInt()?.toString()?: "—","km/h",Modifier.weight(1f).testTag(if(driveMode)"drive-speed" else "map-speed"))
             values.forEach{(label,v)->V4Metric(v,label,Modifier.weight(1f))}
         }
     }}
+}
+@OptIn(ExperimentalLayoutApi::class)
+@Composable fun DestinationReviewPanel(destination:Destination,gpsReady:Boolean,onStart:()->Unit,onSave:()->Unit,onClose:()->Unit,modifier:Modifier=Modifier){
+    V4Glass(modifier.testTag("destination-review")){
+        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("Destination preview",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+            Text(destination.name,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+            if(destination.address.isNotBlank())Text(destination.address,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+            Text(if(gpsReady)"No route started" else "Waiting for reliable GPS to start a route",style=MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Button(onClick=onStart,enabled=gpsReady,modifier=Modifier.heightIn(min=48.dp).testTag("review-start-route")){Text("Route")}
+                FilledTonalButton(onClick=onSave,modifier=Modifier.heightIn(min=48.dp)){Text("Save")}
+                TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("Close")}
+            }
+        }
+    }
 }
 @Composable fun V4Turn(native:LumaViewModel.NativeState,guidance:Guidance?,onSearch:()->Unit,onStop:()->Unit,modifier:Modifier=Modifier,externalActive:Boolean=false){
     val p=native.progress;val c=MaterialTheme.colorScheme
@@ -360,7 +372,7 @@ private fun journeyValues(native:LumaViewModel.NativeState):List<Pair<String,Str
                 if(distance!=null)Text(v4Distance(distance),style=MaterialTheme.typography.headlineMedium,fontFamily=if(LocalRetro.current)LumaMono else LumaSans,color=c.primary,fontWeight=FontWeight.Bold,maxLines=1)
                 Text(if(LocalRetro.current)status.orEmpty().uppercase(java.util.Locale.ROOT) else status.orEmpty(),style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
                 if(externalActive)Text("External route line unavailable",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
-                guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
+                guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(if(externalActive) "${guidance?.provider?.label.orEmpty()} · $it" else it,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
             }
             if(native.route!=null||native.busy)TextButton(onClick=onStop,modifier=Modifier.heightIn(min=48.dp)){Text("Stop")}
         }

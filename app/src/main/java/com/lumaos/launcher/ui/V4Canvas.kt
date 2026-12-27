@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.LumaViewModel
 import com.lumaos.launcher.core.*
@@ -35,11 +36,18 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         val rail=if(controlsVisible)64.dp else 0.dp
         val canvasW=(maxWidth-rail).coerceAtLeast(1.dp)
         val canvasH=maxHeight
-        val compact=canvasW<500.dp||canvasH<300.dp
+        val fontScale=LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val displayLayout=layout.fitForDisplay(canvasW.value,canvasH.value,mapOf(
+            CanvasWidget.TURN to (if(externalActive)152f else 120f)*fontScale,
+            CanvasWidget.JOURNEY to 100f*fontScale,
+            CanvasWidget.SPEED to (if(driveMode)112f else 88f)*fontScale
+        ))
+        val compact=displayLayout==null
+        val fitted=displayLayout?:layout
         val showJourney=native.route!=null
         val showGauge=active||driveMode
         val gaugeSize=if(driveMode)132.dp else 96.dp
-        val integratedSpeed=compact&&showJourney&&showGauge&&canvasH<280.dp&&canvasW>=320.dp
+        val integratedSpeed=compact&&showJourney&&showGauge&&canvasH<340.dp
         val instrument:@Composable (Modifier)->Unit={m->
             V4Glass(m){
                 if(driveMode||style==ShellStyle.RETRO) V4Gauge(speed,180f,"km/h",Modifier.fillMaxSize().testTag(if(driveMode)"drive-speed" else "map-speed"))
@@ -50,9 +58,9 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
             }
         }
         if(active){
-            val turn=layout.widgets.getValue(CanvasWidget.TURN)
+            val turn=fitted.widgets.getValue(CanvasWidget.TURN)
             if(compact) V4Turn(native,guidance,onSearch,onStop,Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=if(controlsVisible)64.dp else 8.dp).fillMaxWidth(),externalActive)
-            else V4Turn(native,guidance,onSearch,onStop,Modifier.offset(canvasW*turn.x,canvasH*turn.y).width(canvasW*turn.width).heightIn(min=64.dp),externalActive)
+            else V4Turn(native,guidance,onSearch,onStop,Modifier.offset(canvasW*turn.x,canvasH*turn.y).width(canvasW*turn.width).height(canvasH*turn.height),externalActive)
         }else if(controlsVisible){
             Row(Modifier.align(Alignment.TopStart).padding(start=8.dp,end=64.dp,top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Button(onClick=onSearch,modifier=Modifier.heightIn(min=56.dp).testTag("v4-find-destination")){Text("Find destination")}
@@ -61,17 +69,17 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
             if(canvasW<320.dp)FilledTonalButton(onClick=onSaved,modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=72.dp).heightIn(min=48.dp)){Text("Saved places")}
         }
         if(compact){
-            if(showJourney)V4Journey(native,Modifier.align(Alignment.BottomStart).padding(start=8.dp,end=rail+8.dp,bottom=8.dp).widthIn(max=560.dp).fillMaxWidth(),showSpeed=integratedSpeed,speed=speed)
+            if(showJourney)V4Journey(native,Modifier.align(Alignment.BottomStart).padding(start=8.dp,end=rail+8.dp,bottom=8.dp).widthIn(max=560.dp).fillMaxWidth(),showSpeed=integratedSpeed,speed=speed,driveMode=driveMode)
             if(showGauge&&!integratedSpeed){
                 val bottom=if(showJourney)100.dp else 8.dp
                 val size=minOf(gaugeSize,maxOf(88.dp,canvasH*.34f))
                 instrument(Modifier.align(if(style==ShellStyle.RETRO)Alignment.BottomStart else Alignment.BottomEnd).padding(start=8.dp,end=rail+8.dp,bottom=bottom).size(size,if(driveMode)size else 80.dp))
             }
         }else{
-            val trip=layout.widgets.getValue(CanvasWidget.JOURNEY)
-            val gauge=layout.widgets.getValue(CanvasWidget.SPEED)
-            if(showJourney)V4Journey(native,Modifier.offset(canvasW*trip.x,canvasH*trip.y).width(canvasW*trip.width))
-            if(showGauge)instrument(Modifier.offset(canvasW*gauge.x,canvasH*gauge.y).width(canvasW*gauge.width).height(maxOf(if(driveMode)96.dp else 76.dp,canvasH*gauge.height)))
+            val trip=fitted.widgets.getValue(CanvasWidget.JOURNEY)
+            val gauge=fitted.widgets.getValue(CanvasWidget.SPEED)
+            if(showJourney)V4Journey(native,Modifier.offset(canvasW*trip.x,canvasH*trip.y).width(canvasW*trip.width).height(canvasH*trip.height))
+            if(showGauge)instrument(Modifier.offset(canvasW*gauge.x,canvasH*gauge.y).width(canvasW*gauge.width).height(canvasH*gauge.height))
         }
         // Do not render placeholder ECU values. Unsupported PIDs stay on the Vehicle page.
         if(driveMode&&(rpm!=null||coolant!=null)&&!active&&canvasH>=300.dp){
@@ -84,33 +92,41 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         }
     }
 }
-@Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier){
+@Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier,onCancel:()->Unit=onSave){
+    var draft by remember(layout){mutableStateOf(layout)}
     var selected by remember{mutableStateOf(CanvasWidget.TURN)}
     val c=MaterialTheme.colorScheme
     val preset=CanvasPreset.valueOf(LocalShellStyle.current.name)
     V4Backdrop(modifier.fillMaxSize().testTag("v4-canvas")){
-        BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp)){
+        Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
             val wide=maxWidth>=480.dp&&maxWidth>maxHeight
             val preview:@Composable (Modifier)->Unit={m->BoxWithConstraints(m.clip(RoundedCornerShape(24.dp)).background(c.surfaceContainerLow).border(1.dp,c.outlineVariant,RoundedCornerShape(24.dp))){
                 val w=maxWidth;val h=maxHeight
                 Canvas(Modifier.fillMaxSize()){for(i in 0..12)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(size.width*i/12,0f),androidx.compose.ui.geometry.Offset(size.width*i/12,size.height));for(i in 0..6)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(0f,size.height*i/6),androidx.compose.ui.geometry.Offset(size.width,size.height*i/6))}
-                val latest by rememberUpdatedState(layout)
-                val change by rememberUpdatedState(onChange)
-                layout.widgets.forEach{(kind,r)->Box(Modifier.offset(w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(12.dp)).background(c.primaryContainer).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(12.dp)).clickable{selected=kind}.pointerInput(kind,w,h){detectDragGestures(onDragStart={selected=kind}){event,amount->event.consume();val start=latest.widgets.getValue(kind);change(latest.changed(kind,start.copy(x=start.x+amount.x/size.width*r.width,y=start.y+amount.y/size.height*r.height)))}}.testTag("canvas-widget-${kind.name}"),contentAlignment=Alignment.Center){Text(kind.label,style=MaterialTheme.typography.labelMedium,maxLines=2)}}
+                val latest by rememberUpdatedState(draft)
+                val change by rememberUpdatedState<(CanvasLayout)->Unit>({draft=it})
+                draft.widgets.forEach{(kind,r)->Box(Modifier.offset(w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(12.dp)).background(c.primaryContainer).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(12.dp)).clickable{selected=kind}.pointerInput(kind,w,h){detectDragGestures(onDragStart={selected=kind}){event,amount->event.consume();val start=latest.widgets.getValue(kind);change(latest.changed(kind,start.copy(x=start.x+amount.x/size.width*r.width,y=start.y+amount.y/size.height*r.height)))}}.testTag("canvas-widget-${kind.name}"),contentAlignment=Alignment.Center){Text(kind.label,style=MaterialTheme.typography.labelMedium,maxLines=2)}}
             }}
             val editor:@Composable (Modifier)->Unit={m->Column(m.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Luma Canvas",style=MaterialTheme.typography.headlineMedium);Text("Map widgets · edit while parked",style=MaterialTheme.typography.bodySmall)
                 CanvasWidget.entries.forEach{w->FilterChip(selected==w,{selected=w},{Text(w.label)})}
-                val r=layout.widgets.getValue(selected)
+                val r=draft.widgets.getValue(selected)
                 Text("Width ${(r.width*100).roundToInt()}%")
-                Slider(r.width,{onChange(layout.changed(selected,r.copy(width=it)))},valueRange=.18f.. .8f,modifier=Modifier.testTag("canvas-width"))
+                Slider(r.width,{draft=draft.changed(selected,r.copy(width=it))},valueRange=.18f.. .8f,modifier=Modifier.testTag("canvas-width"))
                 Text("Height ${(r.height*100).roundToInt()}%")
-                Slider(r.height,{onChange(layout.changed(selected,r.copy(height=it)))},valueRange=.18f.. .55f,modifier=Modifier.testTag("canvas-height"))
+                Slider(r.height,{draft=draft.changed(selected,r.copy(height=it))},valueRange=.18f.. .55f,modifier=Modifier.testTag("canvas-height"))
                 Text("Widgets cannot overlap or leave the safe area.",style=MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={onChange(CanvasLayout.default(preset))}){Text("Reset")};Button(onClick=onSave){Text("Save layout")}}
+                Text("The live map may adapt widget sizes on smaller displays.",style=MaterialTheme.typography.bodySmall)
             }}
             if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)){preview(Modifier.weight(1.4f).fillMaxHeight());editor(Modifier.weight(1f).fillMaxHeight())}
-            else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){preview(Modifier.fillMaxWidth().weight(.8f));editor(Modifier.fillMaxWidth().weight(1.2f))}
+            else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){preview(Modifier.fillMaxWidth().weight(.8f));editor(Modifier.fillMaxWidth().weight(1.2f))}
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+            TextButton(onClick={draft=CanvasLayout.default(preset)},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
+            TextButton(onClick=onCancel,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}
+            Button(onClick={onChange(draft);onSave()},modifier=Modifier.heightIn(min=48.dp)){Text("Save layout")}
+        }
         }
     }
 }

@@ -17,6 +17,17 @@ data class CanvasLayout(val widgets:Map<CanvasWidget,CanvasRect>){
         val r=next.sanitized(widget)
         return if(widgets.any{(w,v)->w!=widget&&r.intersects(v)})this else copy(widgets=widgets+(widget to r))
     }
+    /** Runtime-only expansion to fit content; never overwrite the user's saved layout. */
+    fun fitForDisplay(widthDp:Float,heightDp:Float,minimumHeights:Map<CanvasWidget,Float>):CanvasLayout?{
+        if(!widthDp.isFinite()||!heightDp.isFinite()||widthDp<500f||heightDp<300f)return null
+        val fitted=widgets.mapValues{(widget,rect)->
+            val h=maxOf(rect.height,(minimumHeights[widget]?:0f)/heightDp)
+            if(h>1f)return null
+            rect.copy(y=rect.y.coerceIn(0f,1f-h),height=h)
+        }
+        if(fitted.any{(w,r)->fitted.any{(other,q)->w!=other&&r.intersects(q)}})return null
+        return CanvasLayout(fitted)
+    }
     companion object{
         fun default(preset:CanvasPreset=CanvasPreset.EXPRESSIVE)=CanvasLayout(when(preset){
             CanvasPreset.RETRO->mapOf(CanvasWidget.TURN to CanvasRect(.02f,.02f,.65f,.28f),CanvasWidget.JOURNEY to CanvasRect(.42f,.75f,.56f,.23f),CanvasWidget.SPEED to CanvasRect(.02f,.71f,.32f,.27f))

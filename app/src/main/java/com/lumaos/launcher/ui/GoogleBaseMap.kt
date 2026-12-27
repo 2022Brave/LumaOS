@@ -45,7 +45,7 @@ private const val NIGHT_STYLE="""[
 /** Google basemap only; the proven LumaOS route tracker remains authoritative.
  * The view owns lifecycle callbacks; no Google content is cached or sent to MapLibre.
  * A timeout is a load failure, not a definitive diagnosis of key authorization. */
-@Composable fun GoogleBaseMap(fix:Fix?,route:DrivingRoute?,progress:Progress?,modifier:Modifier,onPin:(Coordinates)->Unit,onLoaded:()->Unit,onFailure:(String)->Unit){
+@Composable fun GoogleBaseMap(fix:Fix?,route:DrivingRoute?,progress:Progress?,modifier:Modifier,onPin:(Coordinates)->Unit,onLoaded:()->Unit,onFailure:(String)->Unit,destinationReview:Destination?=null){
     val context=LocalContext.current
     val owner=LocalLifecycleOwner.current
     val viewport=LocalMapViewport.current
@@ -54,6 +54,7 @@ private const val NIGHT_STYLE="""[
     val latestLoaded by rememberUpdatedState(onLoaded)
     val latestFix by rememberUpdatedState(fix)
     val latestRoute by rememberUpdatedState(route)
+    val latestReview by rememberUpdatedState(destinationReview)
     val creation=remember(context){runCatching{MapView(context,GoogleMapOptions().liteMode(false)).apply{onCreate(null)}}}
     val view=creation.getOrNull()
     if(view==null){
@@ -103,7 +104,7 @@ private const val NIGHT_STYLE="""[
                     g.uiSettings.isMapToolbarEnabled=false
                     g.uiSettings.isMyLocationButtonEnabled=false
                     g.uiSettings.isZoomControlsEnabled=false
-                    val v=viewport?.initial(latestFix,latestRoute)?:latestFix?.let{MapViewport(it.point,15.5)}?:latestRoute?.points?.firstOrNull()?.let{MapViewport(it,13.0)}
+                    val v=latestReview?.let{MapViewport(it.point,15.0)}?:viewport?.initial(latestFix,latestRoute)?:latestFix?.let{MapViewport(it.point,15.5)}?:latestRoute?.points?.firstOrNull()?.let{MapViewport(it,13.0)}
                     if(v!=null)g.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(v.point.googlePoint()).zoom(v.zoom.toFloat()).bearing(v.bearing.toFloat()).tilt(v.tilt.toFloat().coerceIn(0f,45f)).build()))
                     g.setOnMapLongClickListener{if(!closed)latestPin(Coordinates(it.latitude,it.longitude))}
                     g.setOnCameraMoveStartedListener{reason->if(!closed&&reason==GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE){follow=false;autoZoom=false;tracking.reset()}}
@@ -131,15 +132,27 @@ private const val NIGHT_STYLE="""[
     val padding=with(density){24.dp.roundToPx()}
     LaunchedEffect(map,padding){map?.setPadding(0,0,0,padding)}
     LaunchedEffect(follow,headingUp,perspective){tracking.reset()}
-    LaunchedEffect(map,loaded,fix,route,follow,headingUp,perspective,heightPx){
+    LaunchedEffect(map,loaded,fix,route,follow,headingUp,perspective,heightPx,destinationReview){
         val g=map?:return@LaunchedEffect
-        if(!loaded||!follow||heightPx<=0)return@LaunchedEffect
+        if(!loaded||!follow||heightPx<=0||destinationReview!=null)return@LaunchedEffect
         val target=tracking.update(fix,headingUp,force=g.cameraPosition.zoom<8f)?:return@LaunchedEffect
         val base=g.cameraPosition.zoom.toDouble().takeIf{it>=8.0}?:15.5
         val zoom=if(autoZoom&&route!=null)speedAwareZoom(15.8,fix?.speedKmh)else base
         val p=forwardCameraPoint(target,fix,headingUp,zoom,heightPx)
         val update=CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.googlePoint()).zoom(zoom.toFloat()).bearing(target.bearing.toFloat()).tilt(preferredMapTilt(perspective).toFloat()).build())
         if(motion.level==0)g.moveCamera(update)else g.animateCamera(update,220,null)
+    }
+    var reviewMarker by remember(view){mutableStateOf<Marker?>(null)}
+    var reviewing by remember(view){mutableStateOf(false)}
+    LaunchedEffect(map,loaded,destinationReview){
+        val g=map?:return@LaunchedEffect
+        if(!loaded||closed)return@LaunchedEffect
+        reviewMarker?.remove();reviewMarker=null
+        if(destinationReview!=null){
+            reviewing=true;follow=false;tracking.reset()
+            reviewMarker=g.addMarker(MarkerOptions().position(destinationReview.point.googlePoint()).title(destinationReview.name))
+            g.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(destinationReview.point.googlePoint()).zoom(15f).bearing(0f).tilt(0f).build()))
+        }else if(reviewing){reviewing=false;follow=true;autoZoom=true;tracking.reset()}
     }
     var marker by remember(view){mutableStateOf<Marker?>(null)}
     var lastIconKnown by remember(view){mutableStateOf<Boolean?>(null)}
@@ -189,7 +202,7 @@ private const val NIGHT_STYLE="""[
         val zoomButtons=maxHeight>=400.dp
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{heightPx=it.height})
         if(!immersive)Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)).padding(top=8.dp,end=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            FilledTonalIconButton(onClick={follow=!follow;if(follow)autoZoom=true},modifier=Modifier.size(48.dp).semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"}){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge)}
+            FilledTonalIconButton(onClick={follow=!follow;if(follow)autoZoom=true},enabled=destinationReview==null,modifier=Modifier.size(48.dp).semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"}){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge)}
             FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp).semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"}){Text(if(headingUp)"↑" else "N")}
             FilledTonalIconButton(onClick={perspective=!perspective;if(!follow)map?.let{g->g.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(g.cameraPosition).tilt(preferredMapTilt(perspective).toFloat()).build()))}},modifier=Modifier.size(48.dp).semantics{contentDescription="Toggle map perspective"}){Text(if(perspective)"2D" else "3D")}
             if(zoomButtons){

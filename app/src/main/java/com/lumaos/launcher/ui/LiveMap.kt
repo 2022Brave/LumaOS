@@ -84,18 +84,19 @@ val LocalMapNightDim=compositionLocalOf{0}
 @Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,onPin:(Coordinates)->Unit){
     LiveMap(fix,route,modifier,progress=null,onPin=onPin)
 }
-@Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,progress:Progress?,onPin:(Coordinates)->Unit){
+@Composable fun LiveMap(fix:Fix?,route:DrivingRoute?,modifier:Modifier=Modifier,progress:Progress?,destinationReview:Destination?=null,onPin:(Coordinates)->Unit){
     val context=LocalContext.current
     val offline by remember{OfflineAssets.get(context)}.state.collectAsStateWithLifecycle()
     val localPath=offline.mapPath.takeIf{offline.mapEnabled}
     // Preserve the tested v2.1.2 renderer lifetime when basemap sources change.
-    LiveMapInstance(fix,route,modifier,onPin,localPath,progress)
+    LiveMapInstance(fix,route,modifier,onPin,localPath,progress,destinationReview)
 }
-@Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?,progress:Progress?){
+@Composable private fun LiveMapInstance(fix:Fix?,route:DrivingRoute?,modifier:Modifier,onPin:(Coordinates)->Unit,localPath:String?,progress:Progress?,destinationReview:Destination?){
     val context=LocalContext.current;val owner=LocalLifecycleOwner.current
     val latestPin by rememberUpdatedState(onPin)
     val latestFix by rememberUpdatedState(fix)
     val latestRoute by rememberUpdatedState(route)
+    val latestReview by rememberUpdatedState(destinationReview)
     val localViewport=remember{MapViewportMemory()}
     val viewport=LocalMapViewport.current?:localViewport
     val motion=LocalMotionBudget.current
@@ -262,6 +263,10 @@ val LocalMapNightDim=compositionLocalOf{0}
                         addRouteLayer(LineLayer("luma-route-halo","luma-route").withProperties(lineColor(latestRouteColor),lineOpacity(haloAlpha),lineWidth(14.5f),lineCap("round"),lineJoin("round")))
                         addRouteLayer(LineLayer("luma-complete-line","luma-route-history").withFilter(chunkFilter(Int.MAX_VALUE)).withProperties(lineColor(latestRouteColor),lineWidth(8f),lineCap("round"),lineJoin("round")))
                         addRouteLayer(LineLayer("luma-route-line","luma-route").withProperties(lineColor(latestRouteColor),lineWidth(8f),lineCap("round"),lineJoin("round")))
+                        // A separate fixed destination pin cannot be mistaken for the measured GPS arrow.
+                        style.addSource(GeoJsonSource("luma-destination-review",EMPTY_ROUTE_GEOJSON))
+                        style.addLayer(CircleLayer("luma-destination-review-dot","luma-destination-review").withProperties(
+                            circleColor("#E64A83"),circleRadius(10f),circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)))
                         // One feature/source: switching course quality cannot leave the previous marker behind.
                         style.addSource(GeoJsonSource("luma-position",markerJson(null,null)))
                         style.addImage("luma-neutral-arrow",latestNeutralMarker)
@@ -275,7 +280,7 @@ val LocalMapNightDim=compositionLocalOf{0}
                             .withFilter(Expression.eq(Expression.get("sprite"),Expression.literal("luma-neutral-arrow")))
                             .withProperties(iconImage("luma-neutral-arrow"),iconRotationAlignment("viewport"),iconPitchAlignment("viewport"),iconAllowOverlap(true),iconIgnorePlacement(true)))
                 // Some styles initialize the camera at world scale; restore presentation only.
-                if(m.cameraPosition.zoom<3.0)viewport.initial(latestFix,latestRoute)?.let{applyViewport(m,it)}
+                if(m.cameraPosition.zoom<3.0)(latestReview?.let{MapViewport(it.point,15.0)}?:viewport.initial(latestFix,latestRoute))?.let{applyViewport(m,it)}
                 ready=true
                 styleTimedOut=false
             }
@@ -328,6 +333,16 @@ val LocalMapNightDim=compositionLocalOf{0}
         if(sourceUpdates.changed("route",json))
             style.getSourceAs<GeoJsonSource>("luma-route")?.setGeoJson(json)
     }
+    var reviewing by remember{mutableStateOf(false)}
+    LaunchedEffect(ready,styleGeneration,destinationReview){
+        if(closed||!ready)return@LaunchedEffect
+        val review=destinationReview
+        map?.style?.getSourceAs<GeoJsonSource>("luma-destination-review")?.setGeoJson(markerJson(review?.point,null))
+        if(review!=null){
+            reviewing=true;follow=false;cameraTracking.reset()
+            map?.let{applyViewport(it,MapViewport(review.point,15.0))}
+        }else if(reviewing){reviewing=false;follow=true;autoZoom=true;cameraTracking.reset()}
+    }
     LaunchedEffect(ready,styleGeneration,fix,liveMesh){
         if(!closed&&ready){
             val shown=markerTracking.update(fix)
@@ -360,8 +375,8 @@ val LocalMapNightDim=compositionLocalOf{0}
     LaunchedEffect(follow,headingUp,perspective){cameraTracking.reset()}
     var lastFramingHeight by remember{mutableIntStateOf(-1)}
     var lastFramingWidth by remember{mutableIntStateOf(-1)}
-    LaunchedEffect(ready,styleGeneration,fix,follow,autoZoom,headingUp,perspective,viewportHeight,viewportWidth){
-        if(closed||!ready||!follow){cameraTracking.reset();return@LaunchedEffect}
+    LaunchedEffect(ready,styleGeneration,fix,follow,autoZoom,headingUp,perspective,viewportHeight,viewportWidth,destinationReview){
+        if(closed||!ready||!follow||destinationReview!=null){cameraTracking.reset();return@LaunchedEffect}
         if(viewportHeight<=0||viewportWidth<=0)return@LaunchedEffect
         val resized=lastFramingHeight!=viewportHeight||lastFramingWidth!=viewportWidth
         lastFramingHeight=viewportHeight
@@ -410,7 +425,7 @@ val LocalMapNightDim=compositionLocalOf{0}
             contentColor=MaterialTheme.colorScheme.onSurface
         )
         Column(Modifier.padding(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            FilledTonalIconButton(colors=buttonColors,onClick={follow=!follow;if(follow)autoZoom=true},modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
+            FilledTonalIconButton(colors=buttonColors,onClick={follow=!follow;if(follow)autoZoom=true},enabled=destinationReview==null,modifier=Modifier.size(48.dp)){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge,modifier=Modifier.semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"})}
             FilledTonalIconButton(colors=buttonColors,onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp)){Text(if(headingUp)"↑" else "N",modifier=Modifier.semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"})}
             FilledTonalIconButton(colors=buttonColors,onClick={togglePerspective()},enabled=ready,modifier=Modifier.size(48.dp)){Text(if(perspective)"2D" else "3D",modifier=Modifier.semantics{contentDescription=if(perspective)"Switch to flat map" else "Switch to perspective map"})}
             if(showZoom){
