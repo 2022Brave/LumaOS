@@ -179,7 +179,7 @@ class PhoneLinkService:Service(){
                 require(phone)
                 val revision=frame.getLong("revision");val action=frame.getString("action")
                 require(action in PhoneLinkPolicy.commands)
-                main.post{when(action){"toggle"->MediaBridge.toggle(revision);"previous"->MediaBridge.previous(revision);"next"->MediaBridge.next(revision)}}
+                main.post{MediaBridge.localCommand(action,revision)}
             }
             else->error("Unexpected message")
         }

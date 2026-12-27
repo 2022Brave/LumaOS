@@ -25,7 +25,7 @@ import com.lumaos.launcher.core.*
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun V4Vehicle(onDiagnostics:()->Unit,diagnostics:Boolean=false,modifier:Modifier=Modifier){
+@Composable fun V4Vehicle(onDiagnostics:()->Unit,diagnostics:Boolean=false,modifier:Modifier=Modifier,onAnalytics:()->Unit={}){
     val context=LocalContext.current
     val state by ObdBridge.state.collectAsStateWithLifecycle()
     var revision by remember{mutableIntStateOf(0)}
@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
     V4Backdrop(modifier.fillMaxSize().testTag(if(diagnostics)"v4-obd-diagnostics" else "v4-vehicle")){
         LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(diagnostics)"Vehicle diagnostics" else "Engine",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)FilledTonalButton(onClick=onDiagnostics,modifier=Modifier.heightIn(min=48.dp)){Text("Diagnostics")}}}
+            if(!diagnostics)item{Button(onClick=onAnalytics,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Vehicle hub · fuel, parking & reminders")}}
             if(!state.connected){
                 item{Text("Connect a paired Bluetooth Classic ELM-compatible OBD-II scanner. Turn ignition on while parked. Only read requests are sent.",style=MaterialTheme.typography.bodyMedium)}
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){

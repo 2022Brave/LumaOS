@@ -43,8 +43,26 @@ object MediaBridge{
     private val displayed=MutableStateFlow(MediaSnapshot())
     val state=displayed.asStateFlow()
     private var phoneMedia:MediaSnapshot?=null
-    fun phoneSnapshot(snapshot:MediaSnapshot?){phoneMedia=snapshot;displayed.value=snapshot?:_state.value}
-    private fun emit(snapshot:MediaSnapshot){_state.value=snapshot;if(phoneMedia==null)displayed.value=snapshot}
+    private var displayRevision=0L
+    private var displayedKey:Triple<Boolean,String?,Long>?=null
+    fun phoneSnapshot(snapshot:MediaSnapshot?){phoneMedia=snapshot;publishDisplayed()}
+    private fun emit(snapshot:MediaSnapshot){_state.value=snapshot;publishDisplayed()}
+    private fun publishDisplayed(){
+        val local=_state.value
+        val phone=phoneMedia
+        val chosen=if(phone!=null&& (phone.playing||!local.playing))phone else local
+        val key=Triple(chosen.fromPhone,chosen.packageName,chosen.sessionRevision)
+        if(displayedKey!=key){displayedKey=key;displayRevision++}
+        displayed.value=chosen.copy(sessionRevision=displayRevision)
+    }
+    private fun displayedCommand(expected:Long?,action:String):Boolean{
+        val shown=displayed.value
+        if(expected!=null&&expected!=shown.sessionRevision)return false
+        return if(shown.fromPhone){
+            val remote=phoneMedia?:return false
+            PhoneLink.command(action,remote.sessionRevision)
+        }else localCommand(action,_state.value.sessionRevision)
+    }
     private var manager:MediaSessionManager?=null
     private var context:Context?=null
     private var component:ComponentName?=null
@@ -186,23 +204,28 @@ object MediaBridge{
         val up=c.dispatchMediaButtonEvent(KeyEvent(time,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,key,0))
         return down||up
     }
-    fun toggle(expectedRevision:Long?=null):Boolean=if(phoneMedia!=null)remoteCommand("toggle",expectedRevision) else command(expectedRevision){c,s->
+    fun toggle(expectedRevision:Long?=null)=displayedCommand(expectedRevision,"toggle")
+    fun previous(expectedRevision:Long?=null)=displayedCommand(expectedRevision,"previous")
+    fun next(expectedRevision:Long?=null)=displayedCommand(expectedRevision,"next")
+    fun localCommand(action:String,expectedRevision:Long):Boolean=when(action){
+        "toggle"->command(expectedRevision){c,s->
         val action=if(s.playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
         if(s.advertised(action)||s.advertised(PlaybackState.ACTION_PLAY_PAUSE)){
             if(s.playing)c.transportControls.pause() else c.transportControls.play()
             true
         }else if(s.supports(action))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) else false
     }
-    fun previous(expectedRevision:Long?=null)=if(phoneMedia!=null)remoteCommand("previous",expectedRevision) else command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_PREVIOUS)){c.transportControls.skipToPrevious();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PREVIOUS) else false}
-    fun next(expectedRevision:Long?=null)=if(phoneMedia!=null)remoteCommand("next",expectedRevision) else command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_NEXT)){c.transportControls.skipToNext();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_NEXT))mediaKey(c,KeyEvent.KEYCODE_MEDIA_NEXT) else false}
-    fun seek(position:Long,expectedRevision:Long?=null)=if(phoneMedia!=null)false else command(expectedRevision){c,s->
+        "previous"->command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_PREVIOUS)){c.transportControls.skipToPrevious();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PREVIOUS) else false}
+        "next"->command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_NEXT)){c.transportControls.skipToNext();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_NEXT))mediaKey(c,KeyEvent.KEYCODE_MEDIA_NEXT) else false}
+        else->false
+    }
+    fun seek(position:Long,expectedRevision:Long?=null):Boolean{
+        val shown=displayed.value
+        if(shown.fromPhone||expectedRevision!=null&&expectedRevision!=shown.sessionRevision)return false
+        return command(_state.value.sessionRevision){c,s->
         val duration=s.clock?.duration?:0L
         if(duration<=0||!s.supports(PlaybackState.ACTION_SEEK_TO))false else{c.transportControls.seekTo(position.coerceIn(0,duration));true}
     }
-    private fun remoteCommand(action:String,expected:Long?):Boolean {
-        val m=phoneMedia?:return false
-        if(expected!=null&&expected!=m.sessionRevision)return false
-        return PhoneLink.command(action,m.sessionRevision)
     }
     private fun command(expectedRevision:Long?,action:(MediaController,MediaSnapshot)->Boolean):Boolean{
         // A handover between a button press and refresh must not control a different session.

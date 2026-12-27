@@ -44,6 +44,18 @@ class V4LauncherRegressionTest {
             compose.onNodeWithTag("destination-query").assertIsDisplayed()
         }
     }
+    @Test fun homeLongPressOpensEditorAndVehicleHubOpens(){
+        ActivityScenario.launch(MainActivity::class.java).use{
+            compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Map"))
+            compose.onNodeWithTag("home-Map").performTouchInput{longClick()}
+            compose.onNodeWithText("Home layout").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Home").performClick()
+            compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Vehicle"))
+            compose.onNodeWithTag("home-Vehicle").performClick()
+            compose.onNodeWithText("Vehicle hub · fuel, parking & reminders").performClick()
+            compose.onNodeWithTag("vehicle-hub").assertIsDisplayed()
+        }
+    }
     @Test fun musicAndDriveOpenTheNewScreens(){
         ActivityScenario.launch(MainActivity::class.java).use{
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Music"));compose.onNodeWithTag("home-Music").performClick()

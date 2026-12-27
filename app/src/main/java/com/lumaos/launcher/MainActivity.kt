@@ -193,6 +193,9 @@ class MainActivity:ComponentActivity(){
     var ambientGlow by remember{mutableFloatStateOf(prefs.getFloat("ambient_glow",.55f).coerceIn(0f,1f))}
     val portrait=androidx.compose.ui.platform.LocalConfiguration.current.orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE
     var canvasLayout by remember(portrait){mutableStateOf(loadCanvas(prefs,portrait))}
+    val homeKey=if(portrait)"home_portrait" else "home_landscape"
+    var homeOrder by remember(homeKey){mutableStateOf(normalizeHomeOrder(prefs.getString(homeKey+"_order","").orEmpty().split(",")))}
+    var homeScale by remember(homeKey){mutableFloatStateOf(prefs.getFloat(homeKey+"_scale",1f).coerceIn(.8f,1.25f))}
     val obd by ObdBridge.state.collectAsStateWithLifecycle()
     val phoneLink by PhoneLink.state.collectAsStateWithLifecycle()
     val phoneDestination by PhoneLink.destination.collectAsStateWithLifecycle()
@@ -375,12 +378,14 @@ class MainActivity:ComponentActivity(){
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
                     Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
-                            "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p})else HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
+                            "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={page="HomeEditor"},weather=dashboardInfo.weather)else HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
                             "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome)}}
-                            "Vehicle"->V4Vehicle(onDiagnostics={page="VehicleDiagnostics"})
+                            "Vehicle"->V4Vehicle(onDiagnostics={page="VehicleDiagnostics"},onAnalytics={page="VehicleAnalytics"})
+                            "VehicleAnalytics"->V4VehicleAnalytics{page="Vehicle"}
+                            "HomeEditor"->V4HomeEditor(homeOrder,homeScale,{next->homeOrder=next;prefs.edit().putString(homeKey+"_order",next.joinToString(",")).apply()},{next->homeScale=next;prefs.edit().putFloat(homeKey+"_scale",next).apply()},{page="Home"})
                             "VehicleDiagnostics"->V4Vehicle(onDiagnostics={},diagnostics=true)
                             "Canvas"->V4CanvasEditor(canvasLayout,{next->canvasLayout=next;saveCanvas(prefs,portrait,next)},{page="Map"})
-                            "Cockpit"->if(modernShell)V4Drive(valid,native,guidance,obd.value(0x0C,now.longValue),obd.value(0x05,now.longValue),{page="Map"},{page="Search"},vm::stopNative,externalActive=externalActive)else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            "Cockpit"->if(modernShell)V4Drive(valid,native,guidance,obd.value(0x0C,now.longValue),obd.value(0x05,now.longValue),{page="Map"},{page="Search"},vm::stopNative,externalActive=externalActive,weather=dashboardInfo.weather)else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,dashboard=dashboard,dashboardInfo=dashboardInfo,
                                 canEdit=true,editEnabled=resizeCockpit,
@@ -637,6 +642,7 @@ class MainActivity:ComponentActivity(){
                                             Text("Reduces glare from dark-mode map tiles on night highways while keeping markers and controls bright.",style=MaterialTheme.typography.bodySmall)
                                         }}
 
+                                        if(modernShell)item{Button(onClick={page="HomeEditor"},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Customize Home layout")}}
                                         if(modernShell)item{Button(onClick={page="Canvas"},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Luma Canvas · customise map widgets")}}
                                         if(!modernShell)item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
                                         // Keep each selectable family in its own lazy item. Large nested

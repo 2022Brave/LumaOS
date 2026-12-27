@@ -70,7 +70,10 @@ data class DashboardInfo(val clock:String="",val date:String="",val weather:Stri
         val text=if(!current.weather)null else reading?.let{
             val age=((wall-it.receivedAt)/60000).coerceAtLeast(0)
             val moved=latestFix.value?.let{f->weatherGrid(f.point)!=it.point}?:true
-            "${it.temperature.roundToInt()}°C · ${weatherLabel(it.code)}"+if(moved||age>30)" · last location, ${age}m ago" else ""
+            "${it.temperature.roundToInt()}°C · ${weatherLabel(it.code)}"+
+                (it.visibilityM?.let{v->" · visibility "+if(v<1000)"${v.roundToInt()} m" else String.format(java.util.Locale.getDefault(),"%.1f km",v/1000)}?:"")+
+                (it.usAqi?.let{a->" · US AQI $a (model)"}?:"")+
+                if(moved||age>30)" · last location, ${age}m ago" else ""
         }?:"Weather unavailable"
         DashboardInfo(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(wall)),DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(wall)),text,current.warning&&warning)
     }}
@@ -82,7 +85,7 @@ data class DashboardInfo(val clock:String="",val date:String="",val weather:Stri
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
         Text("Dashboard",style=MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Online weather");Switch(settings.weather,{onChange(settings.copy(weather=it))},modifier=Modifier.testTag("dashboard-weather"),enabled=enabled)}
-        Text("Optional: sends rounded location to Open-Meteo.com every 15 minutes while visible. Non-commercial free service. Weather is a model estimate, not vehicle sensor data.",style=MaterialTheme.typography.bodySmall)
+        Text("Optional: sends rounded location to Open-Meteo.com every 15 minutes while visible. Non-commercial free service. Weather, visibility and US AQI are model estimates, not vehicle sensors or an official Indian AQI reading. Some fields may be unavailable. Data: Open-Meteo / CAMS.",style=MaterialTheme.typography.bodySmall)
         Text("Display speed correction: ${speedDraft.roundToInt()}%")
         Slider(speedDraft,{speedDraft=it},modifier=Modifier.testTag("dashboard-speed-correction"),onValueChangeFinished={onChange(settings.copy(speedCorrection=speedDraft.roundToInt()))},valueRange=-10f..10f,steps=19,enabled=enabled)
         Text("Display calibration only; actual GPS speed is used for navigation and warnings.",style=MaterialTheme.typography.bodySmall)
