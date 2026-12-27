@@ -63,6 +63,35 @@ class MusicLayoutRegressionTest{
         checkControls()
     }
 
+    @Test fun modernMiniPlayerKeepsAllThreeLargeControlsOnCompactDisplay(){
+        compose.setContent{
+            LumaTheme(0,true){
+                Box(Modifier.size(320.dp,100.dp)){
+                    com.lumaos.launcher.ui.V4MiniPlayer(fixture(),Modifier.fillMaxSize(),{},compact=true)
+                }
+            }
+        }
+        val density=compose.activity.resources.displayMetrics.density
+        for(tag in listOf("v4-previous","v4-play-pause","v4-next")){
+            val b=compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue("$tag is at least 48dp",b.width>=48*density-1&&b.height>=48*density-1)
+        }
+    }
+    @Test fun modernPlaybackButtonsAreLargeInWideLayout(){
+        compose.setContent{
+            LumaTheme(0,true){
+                Box(Modifier.size(300.dp,100.dp)){
+                    com.lumaos.launcher.ui.V4Playback(fixture(),Modifier.fillMaxSize(),large=true)
+                }
+            }
+        }
+        val density=compose.activity.resources.displayMetrics.density
+        for(tag in listOf("v4-previous","v4-play-pause","v4-next")){
+            val b=compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue("$tag is at least 70dp",b.width>=70*density-1&&b.height>=70*density-1)
+        }
+    }
+
     @Test fun playerPickerOffersOnlyTwoStyles(){
         compose.setContent{
             LumaTheme(0,true){

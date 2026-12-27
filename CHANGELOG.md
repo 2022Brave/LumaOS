@@ -1,6 +1,12 @@
 # Historial de cambios
 
-## 4.3.0 (candidate)
+## 4.3.1 (candidate)
+- Use the full Home display by hiding system bars with swipe-to-reveal and retaining only physical cutout protection and minimal spacing.
+- Add reachable Bluetooth, Wi-Fi, GPS and opt-in weather shortcuts with actual connection state and safe system-settings fallback.
+- Enlarge media play/pause, previous and next targets and glyphs; keep all three controls on compact displays.
+- Retain map providers, media-session validation, configurable tile geometry and legacy compatibility.
+
+## 4.3.0
 - Add native Google Maps basemap and automatic free/offline fallback with secure signed-build key configuration and visible provider diagnostics. Existing routing, search and guidance are unchanged.
 - Refit the launcher around distinct retro, expressive and translucent Home treatments, bundled OFL fonts, unclipped trip data, full-screen map-backed Drive and an artwork-accented media screen.
 - Expose supported local media-session queues and direct launch of installed Metrolist; no bundled unofficial streaming implementation.

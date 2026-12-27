@@ -38,8 +38,26 @@ class V4LauncherRegressionTest {
                     compose.onAllNodesWithContentDescription(p).assertCountEquals(1)
                 }
                 compose.onNodeWithTag("home-Settings").assertIsDisplayed()
+                for(shortcut in listOf("Bluetooth","Wi-Fi","GPS","Weather")){
+                    val bounds=compose.onNodeWithTag("home-quick-$shortcut").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    assertTrue("$shortcut touch target",bounds.width>=48*density-1&&bounds.height>=48*density-1)
+                }
             }
         }
+    }
+    @Test fun homeWeatherShortcutShowsOptInAndDoesNotRequireGps(){
+        val previous=prefs.getBoolean("weather",false)
+        prefs.edit().putBoolean("weather",false).commit()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use{
+                compose.onNodeWithTag("home-quick-Weather").performClick()
+                compose.onNodeWithText("Online weather is off.").assertIsDisplayed()
+                compose.onNodeWithText("Enable weather").assertIsDisplayed()
+                compose.onNodeWithText("Close").performClick()
+                compose.onNodeWithTag("home-grid").assertIsDisplayed()
+                assertTrue(!prefs.getBoolean("weather",false))
+            }
+        } finally { prefs.edit().putBoolean("weather",previous).commit() }
     }
     @Test fun vehicleDoesNotInventTelemetryAndNavigationRemainsAvailable(){
         ActivityScenario.launch(MainActivity::class.java).use{

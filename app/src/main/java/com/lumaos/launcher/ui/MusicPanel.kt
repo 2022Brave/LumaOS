@@ -320,9 +320,9 @@ private fun time(ms:Long):String=String.format(java.util.Locale.ROOT,"%d:%02d",m
 }
 
 /** Native vector symbols: no font-dependent emoji or external assets. */
-@Composable internal fun PlaybackGlyph(direction:Int,playing:Boolean){
+@Composable internal fun PlaybackGlyph(direction:Int,playing:Boolean,glyphSize:androidx.compose.ui.unit.Dp=24.dp){
     val color=LocalContentColor.current
-    Canvas(Modifier.size(24.dp)){
+    Canvas(Modifier.size(glyphSize)){
         val w=size.width;val h=size.height
         if(direction==0&&playing){
             drawLine(color,Offset(w*.36f,h*.22f),Offset(w*.36f,h*.78f),w*.16f,cap=StrokeCap.Round)
