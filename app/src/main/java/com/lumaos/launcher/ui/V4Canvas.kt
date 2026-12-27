@@ -26,29 +26,59 @@ fun loadCanvas(prefs:SharedPreferences,portrait:Boolean):CanvasLayout{
     return if(widgets.any{(w,r)->widgets.any{(other,q)->w!=other&&r.intersects(q)}})defaults else CanvasLayout(widgets)
 }
 fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout){prefs.edit().apply{layout.widgets.forEach{(w,r)->val k="canvas_${portrait}_${w.name}_";putFloat(k+"x",r.x);putFloat(k+"y",r.y);putFloat(k+"w",r.width);putFloat(k+"h",r.height)}}.apply()}
-@Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false){
+@Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null){
     BoxWithConstraints(modifier.fillMaxSize()){
         val active=native.route!=null||native.busy||native.error!=null||guidance!=null||externalActive
         val c=MaterialTheme.colorScheme
-        val canvasW=maxWidth;val canvasH=maxHeight
-        val compact=canvasW<500.dp||canvasH<260.dp
+        // Keep the native map's 48dp control rail separate from editable widgets.
+        val canvasW=maxWidth-(if(controlsVisible)64.dp else 0.dp)
+        val canvasH=maxHeight
+        val compact=canvasW<500.dp||canvasH<300.dp
+        val showJourney=native.route!=null
+        val showGauge=active||driveMode
+        val gaugeSize=if(driveMode)132.dp else 96.dp
+        val instrument:@Composable (Modifier)->Unit={m->
+            V4Glass(m){
+                if(driveMode) V4Gauge(speed,180f,"km/h",Modifier.fillMaxSize().testTag("drive-speed"))
+                else Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Text(speed?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=c.primary,maxLines=1)
+                    Text("km/h",style=MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
         if(active){
             val turn=layout.widgets.getValue(CanvasWidget.TURN)
-            val journey=layout.widgets.getValue(CanvasWidget.JOURNEY)
-            val gauge=layout.widgets.getValue(CanvasWidget.SPEED)
-            if(compact){
-                V4Turn(native,guidance,onSearch,onStop,Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).fillMaxWidth(),externalActive)
-                if(native.route!=null)V4Journey(native,Modifier.align(Alignment.BottomStart).padding(start=8.dp,end=if(canvasW>=340.dp)104.dp else 8.dp,bottom=8.dp).fillMaxWidth())
-                if(canvasW>=340.dp)V4Glass(Modifier.align(Alignment.BottomEnd).padding(end=8.dp,bottom=8.dp).width(88.dp)){Column(Modifier.padding(8.dp).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){Text(speed?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.headlineMedium,color=c.primary);Text("km/h",style=MaterialTheme.typography.labelSmall)}}
-            }else{
-                V4Turn(native,guidance,onSearch,onStop,Modifier.offset(canvasW*turn.x,canvasH*turn.y).width(canvasW*turn.width).heightIn(min=64.dp,max=maxOf(64.dp,canvasH*turn.height)),externalActive)
-                if(native.route!=null)V4Journey(native,Modifier.offset(canvasW*journey.x,canvasH*journey.y).width(canvasW*journey.width).heightIn(min=56.dp,max=maxOf(56.dp,canvasH*journey.height)))
-                V4Glass(Modifier.offset(canvasW*gauge.x,canvasH*gauge.y).width(canvasW*gauge.width).heightIn(min=56.dp,max=maxOf(56.dp,canvasH*gauge.height))){Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally){Text(speed?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.displaySmall,color=c.primary,maxLines=1);Text("km/h",style=MaterialTheme.typography.labelSmall)}}
+            if(compact) V4Turn(native,guidance,onSearch,onStop,Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=if(controlsVisible)64.dp else 8.dp).fillMaxWidth(),externalActive)
+            else V4Turn(native,guidance,onSearch,onStop,Modifier.offset(canvasW*turn.x,canvasH*turn.y).width(canvasW*turn.width).heightIn(min=64.dp),externalActive)
+        }else if(controlsVisible){
+            Row(Modifier.align(Alignment.TopStart).padding(start=8.dp,end=64.dp,top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Button(onClick=onSearch,modifier=Modifier.heightIn(min=56.dp).testTag("v4-find-destination")){Text("Find destination")}
+                if(canvasW>=320.dp)FilledTonalButton(onClick=onSaved,modifier=Modifier.heightIn(min=56.dp)){Text("Saved places")}
             }
-        }else if(controlsVisible){Column(Modifier.align(Alignment.TopCenter).padding(start=16.dp,end=64.dp,top=12.dp).widthIn(max=420.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Button(onClick=onSearch,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp).testTag("v4-find-destination")){Text("Find destination")}
-            FilledTonalButton(onClick=onSaved,modifier=Modifier.heightIn(min=48.dp)){Text("Saved places")}
-        }}
+            if(canvasW<320.dp)FilledTonalButton(onClick=onSaved,modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=72.dp).heightIn(min=48.dp)){Text("Saved places")}
+        }
+        if(compact){
+            if(showJourney)V4Journey(native,Modifier.align(Alignment.BottomStart).padding(start=8.dp,end=8.dp,bottom=8.dp).fillMaxWidth())
+            if(showGauge){
+                val bottom=if(showJourney)100.dp else 8.dp
+                val size=minOf(gaugeSize,maxOf(88.dp,canvasH*.34f))
+                instrument(Modifier.align(Alignment.BottomEnd).padding(end=8.dp,bottom=bottom).size(size,if(driveMode)size else 80.dp))
+            }
+        }else{
+            val trip=layout.widgets.getValue(CanvasWidget.JOURNEY)
+            val gauge=layout.widgets.getValue(CanvasWidget.SPEED)
+            if(showJourney)V4Journey(native,Modifier.offset(canvasW*trip.x,canvasH*trip.y).width(canvasW*trip.width))
+            if(showGauge)instrument(Modifier.offset(canvasW*gauge.x,canvasH*gauge.y).width(canvasW*gauge.width).height(maxOf(if(driveMode)96.dp else 76.dp,canvasH*gauge.height)))
+        }
+        // Do not render placeholder ECU values. Unsupported PIDs stay on the Vehicle page.
+        if(driveMode&&(rpm!=null||coolant!=null)&&!active&&canvasH>=300.dp){
+            V4Glass(Modifier.align(Alignment.BottomStart).padding(start=8.dp,bottom=8.dp).widthIn(max=208.dp)){
+                Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                    rpm?.let{V4Metric(it.roundToInt().toString(),"RPM",Modifier.width(80.dp))}
+                    coolant?.let{V4Metric("${it.roundToInt()} °C","Coolant",Modifier.width(80.dp))}
+                }
+            }
+        }
     }
 }
 @Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier){

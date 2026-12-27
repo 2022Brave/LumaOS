@@ -17,10 +17,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.Font
+import com.lumaos.launcher.R
 
 data class Palette(val name:String,val background:Long,val surface:Long,val container:Long,val accent:Long,val text:Long)
 enum class ShellStyle(val label:String){RETRO("Retro instruments"),EXPRESSIVE("Material 3 Expressive"),GLASS("Luma Glass · hybrid")}
 val LocalRetro=staticCompositionLocalOf{true}
+val LocalShellStyle=staticCompositionLocalOf{ShellStyle.GLASS}
+internal val LumaSans=FontFamily(Font(R.font.luma_regular,FontWeight.Normal),Font(R.font.luma_bold,FontWeight.Bold))
+internal val LumaMono=FontFamily(Font(R.font.luma_mono,FontWeight.Normal))
 val LocalMonochrome=staticCompositionLocalOf{false}
 val palettes=listOf(
     Palette("Škoda Signature",0xff000000,0xff0c1c16,0xff174333,0xff00e887,0xffeffbf6),
@@ -60,7 +65,7 @@ fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESS
     val accent=Color(p.accent)
     // Dark mode is near-black for every palette; retain colour in accents and restrained surfaces.
     val bg=lerp(Color.Black,Color(p.background),.24f)
-    val fg=Color(p.text)
+    val fg=lerp(Color.White,Color(p.text),.35f)
     val surface=lerp(Color(0xff101316),Color(p.surface),.38f)
     val container=lerp(surface,Color(p.container),.30f)
     val low=androidx.compose.ui.graphics.lerp(bg,surface,.55f)
@@ -72,7 +77,7 @@ fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESS
         primary=accent,onPrimary=contrastInk(accent),primaryContainer=container,onPrimaryContainer=fg,
         secondary=fg,onSecondary=bg,secondaryContainer=high,onSecondaryContainer=fg,
         tertiary=accent,onTertiary=bg,tertiaryContainer=container,onTertiaryContainer=fg,
-        background=bg,onBackground=fg,surface=surface,onSurface=fg,surfaceVariant=container,onSurfaceVariant=lerp(fg,surface,.20f),
+        background=bg,onBackground=fg,surface=surface,onSurface=fg,surfaceVariant=container,onSurfaceVariant=lerp(fg,surface,.14f),
         surfaceTint=accent,inverseSurface=fg,inverseOnSurface=bg,inversePrimary=lightAccent,
         outline=outline,outlineVariant=lerp(surface,fg,.18f),
         surfaceBright=high,surfaceDim=low,surfaceContainerLowest=bg,surfaceContainerLow=low,surfaceContainer=surface,surfaceContainerHigh=high,surfaceContainerHighest=container
@@ -108,20 +113,21 @@ fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESS
     val typography=remember(style){
         val t=Typography()
         t.copy(
-            displayLarge=t.displayLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold,fontFeatureSettings="tnum",letterSpacing=(-1.2).sp),
-            displayMedium=t.displayMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold,fontFeatureSettings="tnum"),
-            headlineMedium=t.headlineMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
-            headlineSmall=t.headlineSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
-            titleLarge=t.titleLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
-            titleMedium=t.titleMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold),
-            bodyLarge=t.bodyLarge.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
-            bodyMedium=t.bodyMedium.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium),
-            bodySmall=t.bodySmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=13.sp,lineHeight=18.sp),
-            titleSmall=t.titleSmall.copy(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.SemiBold,fontFeatureSettings="tnum"),
-            labelLarge=t.labelLarge.copy(fontFamily=if(style==ShellStyle.RETRO)FontFamily.Monospace else FontFamily.SansSerif,fontWeight=FontWeight.SemiBold,fontFeatureSettings="tnum"),
-            labelMedium=t.labelMedium.copy(fontFamily=if(style==ShellStyle.RETRO)FontFamily.Monospace else FontFamily.SansSerif,fontWeight=FontWeight.Medium),
-            labelSmall=t.labelSmall.copy(fontFamily=if(style==ShellStyle.RETRO)FontFamily.Monospace else FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=12.sp,lineHeight=15.sp)
+            displayLarge=t.displayLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum",letterSpacing=(-1.2).sp),
+            displaySmall=t.displaySmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
+            displayMedium=t.displayMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
+            headlineMedium=t.headlineMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
+            headlineSmall=t.headlineSmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold),
+            titleLarge=t.titleLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold),
+            titleMedium=t.titleMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold),
+            bodyLarge=t.bodyLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium),
+            bodyMedium=t.bodyMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium),
+            bodySmall=t.bodySmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium,fontSize=13.sp,lineHeight=18.sp),
+            titleSmall=t.titleSmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
+            labelLarge=t.labelLarge.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
+            labelMedium=t.labelMedium.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Medium),
+            labelSmall=t.labelSmall.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Medium,fontSize=12.sp,lineHeight=15.sp)
         )
     }
-    CompositionLocalProvider(LocalLumaDark provides dark,LocalRetro provides (style==ShellStyle.RETRO),LocalMonochrome provides (p.name=="Monochrome")){MaterialTheme(colorScheme=colors,shapes=shapes,typography=typography){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
+    CompositionLocalProvider(LocalLumaDark provides dark,LocalShellStyle provides style,LocalRetro provides (style==ShellStyle.RETRO),LocalMonochrome provides (p.name=="Monochrome")){MaterialTheme(colorScheme=colors,shapes=shapes,typography=typography){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
 }

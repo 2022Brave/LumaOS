@@ -19,3 +19,6 @@ keystore.properties
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Google Maps Android key (local development only)
+secrets.properties

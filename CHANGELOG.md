@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## 4.3.0 (candidate)
+- Add native Google Maps basemap and automatic free/offline fallback with secure signed-build key configuration and visible provider diagnostics. Existing routing, search and guidance are unchanged.
+- Refit the launcher around distinct retro, expressive and translucent Home treatments, bundled OFL fonts, unclipped trip data, full-screen map-backed Drive and an artwork-accented media screen.
+- Expose supported local media-session queues and direct launch of installed Metrolist; no bundled unofficial streaming implementation.
+- Improve phone-link and engine readout readability. Retain configurable map widgets, Home layout order, signed OTA and legacy renderer.
+
 Las notas detalladas de cada versión están en [`changelogs/`](changelogs) y en [Releases](../../releases).
 
 ## 2.9.4 — Lista para tiendas F-Droid

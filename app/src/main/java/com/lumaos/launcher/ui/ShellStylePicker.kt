@@ -9,6 +9,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -23,7 +28,7 @@ import androidx.compose.ui.unit.dp
         val tile:@Composable (ShellStyle,Modifier)->Unit={style,modifier->
             val retro=style==ShellStyle.RETRO
             val active=selected==style
-            val shape=instrumentShape(0,retro)
+            val shape=when(style){ShellStyle.RETRO->CutCornerShape(8.dp);ShellStyle.EXPRESSIVE->instrumentShape(0,false);ShellStyle.GLASS->RoundedCornerShape(20.dp)}
             Surface(modifier.heightIn(min=112.dp).clip(shape).testTag("shell-style-${style.name}")
                 .selectable(active,role=Role.RadioButton,onClick={onSelect(style)}),shape=shape,
                 color=colors.surface,border=BorderStroke(if(active)2.dp else 1.dp,if(active)colors.primary else colors.outlineVariant)){
@@ -32,9 +37,10 @@ import androidx.compose.ui.unit.dp
                         repeat(2){row->Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                             repeat(3){col->
                                 val index=row*3+col
-                                val tone=instrumentTone(index,retro)
-                                val sample=instrumentShape(index,retro)
-                                Box(Modifier.weight(1f).fillMaxHeight().clip(sample).background(tone.fill).border(1.dp,tone.edge,sample))
+                                val accent=listOf(colors.primary,Color(0xff39a9ff),Color(0xffce7aff),Color(0xff00d9ec),Color(0xffffbc4b),Color(0xffff8050))[index]
+                                val sample=if(style==ShellStyle.GLASS)RoundedCornerShape(5.dp)else instrumentShape(index,retro)
+                                val fill=when(style){ShellStyle.RETRO->Brush.verticalGradient(listOf(colors.surface,colors.background));ShellStyle.EXPRESSIVE->Brush.verticalGradient(listOf(accent,accent));ShellStyle.GLASS->Brush.verticalGradient(listOf(lerp(Color(0xff101923),accent,.55f),Color(0xff071019)))}
+                                Box(Modifier.weight(1f).fillMaxHeight().clip(sample).background(fill).then(if(style==ShellStyle.EXPRESSIVE)Modifier else Modifier.border(1.dp,if(retro)colors.primary else accent,sample)))
                             }
                         }}
                     }

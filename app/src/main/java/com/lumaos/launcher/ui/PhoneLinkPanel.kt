@@ -7,6 +7,9 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -31,15 +34,21 @@ import com.lumaos.launcher.data.*
     fun settings(action:String){runCatching{context.startActivity(Intent(action))}.onFailure{error="This settings page is unavailable. Open your system settings."}}
     Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Text(if(LocalLumaV4.current)"Phone Link" else "Phone",style=MaterialTheme.typography.headlineMedium)
+        Row(Modifier.fillMaxWidth().heightIn(min=64.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
+            Box(Modifier.size(56.dp).background(MaterialTheme.colorScheme.primaryContainer,CircleShape),contentAlignment=Alignment.Center){Text("⌁",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary)}
+            Column(Modifier.weight(1f)){
+                Text(if(state.connected)"Connected" else if(state.running)"Connecting" else "Not connected",style=MaterialTheme.typography.headlineSmall,color=if(state.connected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         PhoneSection("Companion link"){
-            Text(state.detail,style=MaterialTheme.typography.titleMedium,color=if(state.connected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            Text("Install LumaOS on both devices and pair them in Bluetooth settings. Choose the role and paired device on each.",style=MaterialTheme.typography.bodyMedium)
+            Text("Pair both devices with LumaOS installed. Choose phone or head unit.",style=MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             FilterChip(!phone,{if(!state.running){phone=false;prefs.edit().putBoolean("phone",false).apply()}},label={Text("Head unit")},enabled=!state.running)
             FilterChip(phone,{if(!state.running){phone=true;prefs.edit().putBoolean("phone",true).apply()}},label={Text("Phone")},enabled=!state.running)
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Retry selected device after link loss",Modifier.weight(1f));Switch(reconnect,{reconnect=it;prefs.edit().putBoolean("reconnect",it).apply()},enabled=!state.running)}
-        Text("Retries only while you leave this foreground link running. Disconnect to stop.",style=MaterialTheme.typography.bodySmall)
+        Text("Disconnect to stop automatic retries.",style=MaterialTheme.typography.bodySmall)
         if(!PhoneLink.hasPermission(context))Button(onClick={if(Build.VERSION.SDK_INT>=31)permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}){Text("Allow nearby devices")}
         devices.forEach{(address,name)->
             FilterChip(peer==address,{if(!state.running){peer=address;prefs.edit().putString("peer",address).apply()}},label={Text(name)},enabled=!state.running)
@@ -52,7 +61,7 @@ import com.lumaos.launcher.data.*
         }
         }
         PhoneSection("Bluetooth audio"){
-            Text("Play music on your phone and select Blaupunkt as its Bluetooth audio output. LumaOS displays track details and supported controls through the companion link; the factory receiver carries the sound.")
+            Text("Select Blaupunkt as phone audio output. LumaOS shows track details and available controls.")
             val bindings=remember{FactoryApps(context)}
             FilledTonalButton(onClick={
                 val id=bindings.get(FactoryRole.PHONE)
@@ -60,14 +69,14 @@ import com.lumaos.launcher.data.*
             },modifier=Modifier.heightIn(min=56.dp)){Text("Open factory Bluetooth player")}
         }
         PhoneSection("Scanner through phone"){
-            Text("If the head unit hides Bluetooth, connect your OBD scanner in LumaOS Vehicle on the paired phone. While linked, the head unit shows the phone's supported live readings. Direct head-unit scanner readings take priority.")
+            Text("Connect the scanner from Vehicle on the phone if the head unit cannot see it. Supported readings sync while linked.")
         }
         PhoneSection("Navigation from phone"){
-            Text("Allow notification access on the phone, then start Google Maps navigation. Active instructions appear in LumaOS. To send a destination, use Google Maps Share → LumaOS → Send destination, then confirm the search on the head unit.")
-            Text("Shared Maps links can be resolved on the phone; a coordinate destination opens for review. The link shares instructions, not Google’s route line. Searching on the phone alone does not publish a destination.",style=MaterialTheme.typography.bodySmall)
+            Text("Allow notifications on the phone for live turns. In Google Maps: Share → LumaOS → Send destination.")
+            Text("Confirm on the head unit. Search alone does not send a destination; the Google route is not copied.",style=MaterialTheme.typography.bodySmall)
         }
         PhoneSection("Keep LumaOS on screen"){
-            Text("Set LumaOS as Home. Turn off automatic Android Auto / wireless projection launch in your factory projection app; leave Bluetooth calls and media enabled. LumaOS cannot override another app’s startup setting.")
+            Text("Set LumaOS as Home and disable automatic projection in factory settings. Keep Bluetooth calls and audio enabled.")
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 FilledTonalButton(onClick=chooseHome,modifier=Modifier.heightIn(min=56.dp)){Text("Default launcher")}
                 OutlinedButton(onClick={settings(Settings.ACTION_BLUETOOTH_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Bluetooth settings")}
