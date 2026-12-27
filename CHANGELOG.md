@@ -1,6 +1,13 @@
 # Historial de cambios
 
-## 4.4.0 (candidate)
+## 4.4.1 (candidate)
+- Retry GPS acquisition after five seconds, then back off; preserve strict live-fix age and accuracy gates. Discard measurements from disabled or no-longer-permitted GPS providers.
+- Collapse nearby identical destination names without merging distinct branches or entrances; make approximate-location and denied Bluetooth access explicit.
+- Keep compact map journey and speed overlays outside the map control rail. Show speed inline on very short landscape navigation layouts.
+- Retain the app catalogue while refreshing it and show an explicit initial loading state.
+- Record the future Lite/head-unit and Ultra/high-end APK architecture; keep the existing package, signed OTA installation and Google/free map fallback unchanged.
+
+## 4.4.0
 - Introduce distinct retro instrument, Material expressive and Water Drop Glass Home and Music layouts, including a split artwork console on wide glass displays and a hero-cell expressive grid.
 - Keep transport actions on-screen, with real media-clock progress and supported session controls; apply artwork refraction only to capable hardware.
 - Give live navigation and engine instruments a theme-specific readout. Preserve the real GPS/OBD state and map provider fallback.

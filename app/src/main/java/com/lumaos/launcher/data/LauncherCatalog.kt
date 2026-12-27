@@ -64,6 +64,8 @@ class LauncherCatalog(context:Context){
         val b=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
         drawable.setBounds(0,0,96,96);drawable.draw(Canvas(b));b
     }.getOrNull()
+    @Volatile private var lastApps:Pair<String,List<Launchable>>?=null
+    fun cachedApps():List<Launchable>?=lastApps?.takeIf{it.first==pack()}?.second
     suspend fun apps():List<Launchable> = withContext(Dispatchers.IO){
         val chosen=pack()
         val mapping=appFilter(chosen)
@@ -80,7 +82,7 @@ class LauncherCatalog(context:Context){
                     if(drawableId!=0)res?.getDrawable(drawableId,null)else null
                 }.getOrNull()}
                 Launchable(id,info.loadLabel(pm).toString(),activity.packageName,bitmap(custom?:runCatching{info.loadIcon(pm)}.getOrNull()))
-            }
+            }.also{lastApps=chosen to it}
     }
     fun launch(id:String):Boolean=runCatching{
         val component=ComponentName.unflattenFromString(id)?:return false

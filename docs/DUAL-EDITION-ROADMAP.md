@@ -1,0 +1,28 @@
+# LumaOS future editions
+
+Approved direction: two separate APKs in the future, one optimized for Blaupunkt Palm Bay 1000 and one for modern high-end phones and tablets. Do not fork the repository or duplicate navigation, OBD, media, phone-link, persistence or signing logic. Current v4.4.x continues using the universal app and adaptive runtime policies until the field acceptance gates pass.
+
+| | Head-unit edition (Lite) | High-end edition (Ultra) |
+| --- | --- | --- |
+| Target | Palm Bay 1000, 4 GB/64 GB, actual firmware and 1280×800 display | OPPO Find X10, Galaxy S24+, future tablets |
+| Rendering | Conservative static surfaces, no optional animations by default, functional hardware-dependent controls | Rich GPU-gated glass, dynamic ambient art and display-supported refresh modes when thermal headroom permits |
+| Layout | High-contrast landscape first, large reachable controls, RHD defaults | Independent responsive portrait/landscape layouts, scalable widgets, richer effects |
+| Connectivity | Bluetooth media/OBD, vendor settings links, explicit Android Auto launch | Companion handoff, local media sessions, connectivity and richer diagnostics |
+| Navigation | Same validated guidance engine, Google maps when configured, free backup | Same engine, Google maps when configured, free backup |
+
+Provision future Gradle product flavors from one application module or shared :core modules. Share tests, preference migrations, route handoff schema, read-only OBD and user settings schema. Keep critical features in both; do not use edition-specific simulated data. GPU, memory and refresh rates must remain runtime-detected, not assumed from device name. No full-load CPU/GPU targets: sustained smoothness and thermal stability matter more than resource saturation.
+
+## Release and migration gate
+- Preserve the installed com.lumaos.launcher identity and existing signing key for head-unit upgrades, unless explicitly agreed otherwise. Decide whether Ultra should use a separate package (side-by-side install) or share the same application ID (mutually exclusive upgrades) before changing any identifiers.
+- Set separate variant-aware artifacts, independent signed OTA channels and verification of expected package, variant, signer and increasing version code. Never allow an updater to cross-install another edition.
+- A distinct app ID/signing SHA-1 combination needs the relevant Android Maps key restriction. Keep secrets in the existing CI secret path; do not commit or log them.
+- Verify both APKs in CI and run device acceptance tests. Preserve backward-compatible preference migration and fallback maps.
+
+## First field gates
+1. Accurate GPS reacquisition, navigation progress and stale-state suppression, reliable search, truthful provider state.
+2. No overlap or clipped controls at actual landscape resolution and phone portrait/landscape; driver-accessible media controls and independently customizable themes.
+3. Bluetooth phone audio and media transport, explicit destination sharing, tested external navigation handoff; Android Auto auto-launch follows supported OEM/phone controls, not forced interception.
+4. Supported read-only OBD PIDs and stable concurrent phone/OBD connections; unavailable readings remain unavailable.
+5. Measure sustained frame pacing, CPU/GPU/thermal behavior and audio, then select edition defaults. Keep Lite usable when Google Play services or newer rendering APIs are absent.
+
+This is an architecture plan only: no flavor, new app identity, signing change or alternate APK has yet been created.

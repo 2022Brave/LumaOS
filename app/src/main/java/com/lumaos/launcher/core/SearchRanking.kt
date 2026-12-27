@@ -31,5 +31,17 @@ fun rankSearchResults(query:String,results:List<Destination>,bias:Coordinates?):
         val local=bias?.let{1.0/(1.0+distance(it,d.point)/50000.0)}?:0.0
         return matched*10.0+exact*3.0+local
     }
-    return results.sortedByDescending(::score).take(15)
+    val ranked=results.sortedWith(compareByDescending<Destination>(::score).thenByDescending{it.address.length})
+    // A place can appear as both a node and an area. Only collapse near-identical
+    // names within a small radius; preserve distinct entrances, branches and roads.
+    val unique=mutableListOf<Destination>()
+    for(d in ranked){
+        val name=searchWords(d.name)
+        val duplicate=unique.any{other->
+            other.point==d.point||(name.isNotEmpty()&&name==searchWords(other.name)&&distance(other.point,d.point)<=60.0)
+        }
+        if(!duplicate)unique.add(d)
+        if(unique.size>=15)break
+    }
+    return unique
 }

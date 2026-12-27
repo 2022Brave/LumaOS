@@ -336,14 +336,17 @@ private fun journeyValues(native:LumaViewModel.NativeState):List<Pair<String,Str
     if(s==null||d==null)return null
     return listOf("Remaining" to "${(s/60).roundToInt()} min","Distance" to v4Distance(d),"Arrival" to java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date(System.currentTimeMillis()+(s*1000).toLong())))
 }
-@Composable fun V4Journey(native:LumaViewModel.NativeState,modifier:Modifier=Modifier){
+@Composable fun V4Journey(native:LumaViewModel.NativeState,modifier:Modifier=Modifier,showSpeed:Boolean=false,speed:Float?=null){
     val valid=journeyValues(native)
     var last by remember(native.route){mutableStateOf<List<Pair<String,String>>?>(null)}
     SideEffect{if(valid!=null&&valid!=last)last=valid}
     val values=valid?:last?:listOf("Remaining" to "—","Distance" to "—","Arrival" to "—")
     V4Glass(modifier){Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
         if(valid==null&&last!=null)Text("Last confirmed · not live",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){values.forEach{(label,v)->V4Metric(v,label,Modifier.weight(1f))}}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            if(showSpeed)V4Metric(speed?.roundToInt()?.toString()?: "—","km/h",Modifier.weight(1f))
+            values.forEach{(label,v)->V4Metric(v,label,Modifier.weight(1f))}
+        }
     }}
 }
 @Composable fun V4Turn(native:LumaViewModel.NativeState,guidance:Guidance?,onSearch:()->Unit,onStop:()->Unit,modifier:Modifier=Modifier,externalActive:Boolean=false){

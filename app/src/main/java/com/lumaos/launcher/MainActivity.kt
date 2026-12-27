@@ -228,6 +228,7 @@ class MainActivity:ComponentActivity(){
     var btStatus by remember{mutableStateOf("Unknown")}
     var locationEnabled by remember{mutableStateOf<Boolean?>(null)}
     var locationAllowed by remember{mutableStateOf(false)}
+    var preciseLocationAllowed by remember{mutableStateOf(false)}
     var showHomeWeather by rememberSaveable{mutableStateOf(false)}
     fun locationPermitted()=context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||
         context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -237,9 +238,10 @@ class MainActivity:ComponentActivity(){
             android.widget.Toast.makeText(context,"System settings unavailable on this device",android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    val homeBluetoothPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){
+    val homeBluetoothPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         btStatus=capabilities.snapshot().bluetooth
-        openQuickSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+        if(granted)openQuickSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+        else android.widget.Toast.makeText(context,"Allow Nearby devices in LumaOS app permissions to show Bluetooth status.",android.widget.Toast.LENGTH_LONG).show()
     }
     LaunchedEffect(lifecycle,capabilities){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
@@ -248,10 +250,11 @@ class MainActivity:ComponentActivity(){
                 if(snap.wifi!=wifiActive)wifiActive=snap.wifi
                 btStatus=snap.bluetooth
                 locationAllowed=locationPermitted()
+                preciseLocationAllowed=context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED
                 locationEnabled=runCatching{context.getSystemService(android.location.LocationManager::class.java)?.let{androidx.core.location.LocationManagerCompat.isLocationEnabled(it)}}.getOrNull()
                 val bt=snap.bluetooth=="A2DP connected"
                 if(bt!=btConnected)btConnected=bt
-                delay(15000)
+                delay(3000)
             }
         }
     }
@@ -404,12 +407,12 @@ class MainActivity:ComponentActivity(){
                     Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
                             "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={page="HomeEditor"},
-                                quickState=HomeQuickState(btStatus,wifiActive,when{valid!=null->"Fix";locationEnabled==false->"Off";!locationAllowed->"Permission";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
+                                quickState=HomeQuickState(btStatus,wifiActive,when{locationEnabled==false->"Off";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
                                 onQuick={key->when(key){
                                     "Bluetooth"->if(android.os.Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                                         homeBluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) else openQuickSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
                                     "Wi-Fi"->openQuickSettings(Settings.ACTION_WIFI_SETTINGS)
-                                    "GPS"->if(!locationPermitted())allowLocation()else openQuickSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                    "GPS"->if(!preciseLocationAllowed)allowLocation()else openQuickSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                                     "Weather"->showHomeWeather=true
                                     else->Unit
                                 }})else HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})

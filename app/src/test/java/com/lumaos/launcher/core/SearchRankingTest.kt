@@ -9,6 +9,16 @@ class SearchRankingTest{
         val generic=Destination("Service Centre","Meerut, India",near)
         assertEquals(correct,rankSearchResults("Skoda service centre Dehradun",listOf(wrong,generic,correct),near).first())
     }
+    @Test fun nearbySameNameEntriesCollapseButSeparateEntrancesAndBranchesRemain(){
+        val base=Coordinates(28.6,77.2)
+        val terminal=Destination("ISBT","Delhi, India",base)
+        val duplicate=terminal.copy(name="isbt",point=offsetPoint(base,90.0,25.0))
+        val entrance=terminal.copy(name="ISBT Gate 2",point=offsetPoint(base,90.0,20.0))
+        val branch=terminal.copy(point=offsetPoint(base,90.0,800.0))
+        val ranked=rankSearchResults("isbt delhi",listOf(terminal,duplicate,entrance,branch),base)
+        assertEquals(3,ranked.size);assertTrue(entrance in ranked);assertTrue(branch in ranked)
+        assertTrue(terminal in ranked||duplicate in ranked)
+    }
     @Test fun validatesRegionFilter(){assertTrue(validSearchCountry("IN"));assertFalse(validSearchCountry("XX"));assertFalse(validSearchCountry("in"));assertFalse(validSearchCountry("IN&foo"))}
     @Test fun noFabricatedResults(){assertTrue(rankSearchResults("service centre",emptyList(),null).isEmpty())}
     @Test fun savedFallbackRequiresEveryTermAndHandlesAccents(){
