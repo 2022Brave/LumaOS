@@ -45,6 +45,24 @@ class V4LauncherRegressionTest {
             }
         }
     }
+    @Test fun everyDesignKeepsAllHomeShortcutsAvailable(){
+        val selected=prefs.getString("shell_style",null)
+        val explicit=prefs.getBoolean("v4_design_selected",false)
+        try {
+            for(style in listOf("RETRO","EXPRESSIVE","GLASS")){
+                prefs.edit().putString("shell_style",style).putBoolean("v4_design_selected",true).commit()
+                ActivityScenario.launch(MainActivity::class.java).use{
+                    compose.onNodeWithTag("home-layout-$style").assertIsDisplayed()
+                    for(p in listOf("Map","Phone","Music","Cockpit","Vehicle","Apps")){
+                        compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-$p"))
+                        compose.onNodeWithTag("home-$p").assertIsDisplayed().assertHasClickAction()
+                    }
+                    for(quick in listOf("Bluetooth","Wi-Fi","GPS","Weather"))
+                        compose.onNodeWithTag("home-quick-$quick").assertIsDisplayed().assertHasClickAction()
+                }
+            }
+        } finally {prefs.edit().putString("shell_style",selected).putBoolean("v4_design_selected",explicit).commit()}
+    }
     @Test fun homeWeatherShortcutShowsOptInAndDoesNotRequireGps(){
         val previous=prefs.getBoolean("weather",false)
         prefs.edit().putBoolean("weather",false).commit()

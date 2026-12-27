@@ -1,6 +1,12 @@
 # Historial de cambios
 
-## 4.3.1 (candidate)
+## 4.4.0 (candidate)
+- Introduce distinct retro instrument, Material expressive and Water Drop Glass Home and Music layouts, including a split artwork console on wide glass displays and a hero-cell expressive grid.
+- Keep transport actions on-screen, with real media-clock progress and supported session controls; apply artwork refraction only to capable hardware.
+- Give live navigation and engine instruments a theme-specific readout. Preserve the real GPS/OBD state and map provider fallback.
+- Simplify Appearance to theme, display mode and ambient colours without OEM selectors. Existing saved colour/layout preferences stay compatible.
+
+## 4.3.1
 - Use the full Home display by hiding system bars with swipe-to-reveal and retaining only physical cutout protection and minimal spacing.
 - Add reachable Bluetooth, Wi-Fi, GPS and opt-in weather shortcuts with actual connection state and safe system-settings fallback.
 - Enlarge media play/pause, previous and next targets and glyphs; keep all three controls on compact displays.

@@ -17,19 +17,20 @@ import com.lumaos.launcher.LumaViewModel
 import com.lumaos.launcher.core.*
 import kotlin.math.roundToInt
 
-fun loadCanvas(prefs:SharedPreferences,portrait:Boolean):CanvasLayout{
-    val defaults=CanvasLayout.default()
+fun loadCanvas(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle=ShellStyle.EXPRESSIVE):CanvasLayout{
+    val defaults=CanvasLayout.default(CanvasPreset.valueOf(style.name))
     val widgets=CanvasWidget.entries.associateWith{w->
-        val k="canvas_${portrait}_${w.name}_";val d=defaults.widgets.getValue(w)
+        val themed="canvas_${style.name}_${portrait}_${w.name}_";val legacy="canvas_${portrait}_${w.name}_";val k=if(prefs.contains(themed+"x"))themed else legacy;val d=defaults.widgets.getValue(w)
         CanvasRect(prefs.getFloat(k+"x",d.x),prefs.getFloat(k+"y",d.y),prefs.getFloat(k+"w",d.width),prefs.getFloat(k+"h",d.height)).sanitized(w)
     }
     return if(widgets.any{(w,r)->widgets.any{(other,q)->w!=other&&r.intersects(q)}})defaults else CanvasLayout(widgets)
 }
-fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout){prefs.edit().apply{layout.widgets.forEach{(w,r)->val k="canvas_${portrait}_${w.name}_";putFloat(k+"x",r.x);putFloat(k+"y",r.y);putFloat(k+"w",r.width);putFloat(k+"h",r.height)}}.apply()}
+fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,style:ShellStyle=ShellStyle.EXPRESSIVE){prefs.edit().apply{layout.widgets.forEach{(w,r)->val k="canvas_${style.name}_${portrait}_${w.name}_";putFloat(k+"x",r.x);putFloat(k+"y",r.y);putFloat(k+"w",r.width);putFloat(k+"h",r.height)}}.apply()}
 @Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null){
     BoxWithConstraints(modifier.fillMaxSize()){
         val active=native.route!=null||native.busy||native.error!=null||guidance!=null||externalActive
         val c=MaterialTheme.colorScheme
+        val style=LocalShellStyle.current
         // Keep the native map's 48dp control rail separate from editable widgets.
         val canvasW=maxWidth-(if(controlsVisible)64.dp else 0.dp)
         val canvasH=maxHeight
@@ -39,7 +40,7 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout){pre
         val gaugeSize=if(driveMode)132.dp else 96.dp
         val instrument:@Composable (Modifier)->Unit={m->
             V4Glass(m){
-                if(driveMode) V4Gauge(speed,180f,"km/h",Modifier.fillMaxSize().testTag("drive-speed"))
+                if(driveMode||style==ShellStyle.RETRO) V4Gauge(speed,180f,"km/h",Modifier.fillMaxSize().testTag(if(driveMode)"drive-speed" else "map-speed"))
                 else Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
                     Text(speed?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=c.primary,maxLines=1)
                     Text("km/h",style=MaterialTheme.typography.labelSmall)
@@ -62,7 +63,7 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout){pre
             if(showGauge){
                 val bottom=if(showJourney)100.dp else 8.dp
                 val size=minOf(gaugeSize,maxOf(88.dp,canvasH*.34f))
-                instrument(Modifier.align(Alignment.BottomEnd).padding(end=8.dp,bottom=bottom).size(size,if(driveMode)size else 80.dp))
+                instrument(Modifier.align(if(style==ShellStyle.RETRO)Alignment.BottomStart else Alignment.BottomEnd).padding(start=8.dp,end=8.dp,bottom=bottom).size(size,if(driveMode)size else 80.dp))
             }
         }else{
             val trip=layout.widgets.getValue(CanvasWidget.JOURNEY)
@@ -72,7 +73,7 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout){pre
         }
         // Do not render placeholder ECU values. Unsupported PIDs stay on the Vehicle page.
         if(driveMode&&(rpm!=null||coolant!=null)&&!active&&canvasH>=300.dp){
-            V4Glass(Modifier.align(Alignment.BottomStart).padding(start=8.dp,bottom=8.dp).widthIn(max=208.dp)){
+            V4Glass(Modifier.align(if(style==ShellStyle.RETRO)Alignment.BottomEnd else Alignment.BottomStart).padding(start=8.dp,end=8.dp,bottom=8.dp).widthIn(max=208.dp)){
                 Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
                     rpm?.let{V4Metric(it.roundToInt().toString(),"RPM",Modifier.width(80.dp))}
                     coolant?.let{V4Metric("${it.roundToInt()} °C","Coolant",Modifier.width(80.dp))}
@@ -84,6 +85,7 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout){pre
 @Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier){
     var selected by remember{mutableStateOf(CanvasWidget.TURN)}
     val c=MaterialTheme.colorScheme
+    val preset=CanvasPreset.valueOf(LocalShellStyle.current.name)
     V4Backdrop(modifier.fillMaxSize().testTag("v4-canvas")){
         BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp)){
             val wide=maxWidth>=480.dp&&maxWidth>maxHeight
@@ -103,7 +105,7 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout){pre
                 Text("Height ${(r.height*100).roundToInt()}%")
                 Slider(r.height,{onChange(layout.changed(selected,r.copy(height=it)))},valueRange=.18f.. .55f,modifier=Modifier.testTag("canvas-height"))
                 Text("Widgets cannot overlap or leave the safe area.",style=MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={onChange(CanvasLayout.default())}){Text("Reset")};Button(onClick=onSave){Text("Save layout")}}
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={onChange(CanvasLayout.default(preset))}){Text("Reset")};Button(onClick=onSave){Text("Save layout")}}
             }}
             if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)){preview(Modifier.weight(1.4f).fillMaxHeight());editor(Modifier.weight(1f).fillMaxHeight())}
             else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp)){preview(Modifier.fillMaxWidth().weight(.8f));editor(Modifier.fillMaxWidth().weight(1.2f))}

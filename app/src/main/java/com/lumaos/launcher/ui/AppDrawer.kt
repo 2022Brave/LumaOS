@@ -4,6 +4,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -38,7 +43,11 @@ import kotlinx.coroutines.CancellationException
         loading=true
         try{apps=catalog.apps();packs=catalog.packs();recent=catalog.recent();musicApp=catalog.preferredMusic()}catch(e:CancellationException){throw e}catch(e:Exception){error="Unable to list installed apps."}finally{loading=false}
     }
-    Column(modifier.fillMaxSize().padding(horizontal=if(LocalLumaV4.current)16.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    val modern=LocalLumaV4.current
+    val style=LocalShellStyle.current
+    val c=MaterialTheme.colorScheme
+    val retro=style==ShellStyle.RETRO
+    Column(modifier.fillMaxSize().padding(horizontal=if(modern)8.dp else 6.dp).testTag("apps-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Text(if(LocalLumaV4.current)"All apps" else "Apps",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
             TextButton(onClick={refresh++}){Text("Refresh")}
@@ -75,22 +84,26 @@ import kotlinx.coroutines.CancellationException
             }
         }
         val visible=apps.filter{(if(showHidden)it.component in hidden else it.component !in hidden)&&it.label.contains(query,true)}
-        LazyVerticalGrid(columns=GridCells.Adaptive(112.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        LazyVerticalGrid(columns=GridCells.Adaptive(if(modern&&retro)220.dp else if(modern&&style==ShellStyle.GLASS)100.dp else 132.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val ordered=visible.sortedWith(compareByDescending<Launchable>{it.component in pinned}.thenBy{it.label.lowercase()})
             items(ordered,key={it.component}){a->
                 val isMusic=a.component==musicApp
                 val isPinned=a.component in pinned
-                val retro=LocalRetro.current
-                val shape=instrumentShape(if(isPinned)0 else 1,retro)
-                Surface(shape=shape,color=if(LocalLumaV4.current)androidx.compose.ui.graphics.Color.Transparent else if(isPinned)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                val shape=if(modern&&style==ShellStyle.GLASS)RoundedCornerShape(24.dp)else instrumentShape(if(isPinned)0 else 1,retro)
+                Surface(shape=shape,color=if(modern&&retro)c.surfaceContainerLow else if(modern&&style==ShellStyle.GLASS)Color.Transparent else if(isPinned)c.primaryContainer else c.surface,
                     border=if(!LocalLumaV4.current&&(isPinned||retro))BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=if(isPinned).8f else .38f)) else null,
-                    modifier=Modifier.height(120.dp).clip(shape).combinedClickable(
+                    modifier=Modifier.height(if(modern&&retro)72.dp else 112.dp).clip(shape).then(if(modern&&style==ShellStyle.GLASS)Modifier.background(Brush.verticalGradient(listOf(c.primaryContainer.copy(alpha=.66f),c.surface.copy(alpha=.45f))))else Modifier).combinedClickable(
                         onClick={if(!showHidden){if(catalog.launch(a.component))recent=catalog.recent() else error="App unavailable. Refresh the list."}},
                         onLongClick=if(customizing&&canEdit){{edit=a}}else null)){
-                    Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                        if(a.icon!=null)Image(a.icon.asImageBitmap(),null,Modifier.size(48.dp))else Text(a.label.take(1),style=MaterialTheme.typography.headlineMedium)
-                        Spacer(Modifier.height(6.dp))
-                        val prefix=(if(a.component in pinned)"★ " else "")+(if(isMusic)"♪ " else "")
+                    val prefix=(if(isPinned)"★ " else "")+(if(isMusic)"♪ " else "")
+                    val image:@Composable (Modifier)->Unit={m->if(a.icon!=null)Image(a.icon.asImageBitmap(),null,m)else Box(m,contentAlignment=Alignment.Center){Text(a.label.take(1),style=MaterialTheme.typography.titleLarge)}}
+                    if(modern&&retro)Row(Modifier.fillMaxSize().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        image(Modifier.size(40.dp))
+                        Text(prefix+a.label,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleMedium)
+                    }else Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                        if(modern&&style==ShellStyle.GLASS)Box(Modifier.size(64.dp).background(c.primaryContainer.copy(alpha=.35f),CircleShape),contentAlignment=Alignment.Center){image(Modifier.size(48.dp))}
+                        else image(Modifier.size(48.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(prefix+a.label,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
                     }
                 }

@@ -1,6 +1,7 @@
 package com.lumaos.launcher.core
 
 /** Unit-square widget geometry, independent of device pixels. Critical controls retain minimum sizes. */
+enum class CanvasPreset { RETRO, EXPRESSIVE, GLASS }
 enum class CanvasWidget(val label:String){TURN("Turn guidance"),JOURNEY("Journey"),SPEED("Speed")}
 data class CanvasRect(val x:Float,val y:Float,val width:Float,val height:Float){
     fun sanitized(widget:CanvasWidget):CanvasRect{
@@ -16,5 +17,11 @@ data class CanvasLayout(val widgets:Map<CanvasWidget,CanvasRect>){
         val r=next.sanitized(widget)
         return if(widgets.any{(w,v)->w!=widget&&r.intersects(v)})this else copy(widgets=widgets+(widget to r))
     }
-    companion object{fun default()=CanvasLayout(mapOf(CanvasWidget.TURN to CanvasRect(.02f,.02f,.57f,.28f),CanvasWidget.JOURNEY to CanvasRect(.02f,.75f,.62f,.23f),CanvasWidget.SPEED to CanvasRect(.76f,.71f,.22f,.27f)))}
+    companion object{
+        fun default(preset:CanvasPreset=CanvasPreset.EXPRESSIVE)=CanvasLayout(when(preset){
+            CanvasPreset.RETRO->mapOf(CanvasWidget.TURN to CanvasRect(.02f,.02f,.65f,.28f),CanvasWidget.JOURNEY to CanvasRect(.42f,.75f,.56f,.23f),CanvasWidget.SPEED to CanvasRect(.02f,.71f,.32f,.27f))
+            CanvasPreset.EXPRESSIVE->mapOf(CanvasWidget.TURN to CanvasRect(.02f,.02f,.57f,.28f),CanvasWidget.JOURNEY to CanvasRect(.02f,.75f,.62f,.23f),CanvasWidget.SPEED to CanvasRect(.76f,.71f,.22f,.27f))
+            CanvasPreset.GLASS->mapOf(CanvasWidget.TURN to CanvasRect(.02f,.02f,.60f,.28f),CanvasWidget.JOURNEY to CanvasRect(.02f,.75f,.55f,.23f),CanvasWidget.SPEED to CanvasRect(.65f,.62f,.33f,.36f))
+        })
+    }
 }

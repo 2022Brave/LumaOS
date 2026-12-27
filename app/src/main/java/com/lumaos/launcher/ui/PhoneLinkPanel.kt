@@ -32,10 +32,10 @@ import com.lumaos.launcher.data.*
     val devices=remember(revision){PhoneLink.devices(context)}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
     fun settings(action:String){runCatching{context.startActivity(Intent(action))}.onFailure{error="This settings page is unavailable. Open your system settings."}}
-    Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+    Column(Modifier.fillMaxWidth().padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text(if(LocalLumaV4.current)"Phone Link" else "Phone",style=MaterialTheme.typography.headlineMedium)
         Row(Modifier.fillMaxWidth().heightIn(min=64.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
-            Box(Modifier.size(56.dp).background(MaterialTheme.colorScheme.primaryContainer,CircleShape),contentAlignment=Alignment.Center){Text("⌁",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary)}
+            Box(Modifier.size(64.dp).background(MaterialTheme.colorScheme.primaryContainer,if(LocalRetro.current)androidx.compose.foundation.shape.CutCornerShape(4.dp)else CircleShape),contentAlignment=Alignment.Center){V4Glyph("Phone",Modifier.size(36.dp),MaterialTheme.colorScheme.primary)}
             Column(Modifier.weight(1f)){
                 Text(if(state.connected)"Connected" else if(state.running)"Connecting" else "Not connected",style=MaterialTheme.typography.headlineSmall,color=if(state.connected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -102,7 +102,13 @@ import com.lumaos.launcher.data.*
             content()
         }
     }
-    if(LocalLumaV4.current){body();HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.35f))}
+    if(LocalLumaV4.current){
+        when(LocalShellStyle.current){
+            ShellStyle.RETRO->{body();HorizontalDivider(color=MaterialTheme.colorScheme.primary.copy(alpha=.30f))}
+            ShellStyle.EXPRESSIVE->{body();HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.35f))}
+            ShellStyle.GLASS->V4Glass(Modifier.fillMaxWidth()){Box(Modifier.padding(horizontal=8.dp)){body()}}
+        }
+    }
     else SignatureSurface(Modifier.fillMaxWidth()){Box(Modifier.padding(14.dp)){body()}}
 
 }
