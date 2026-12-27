@@ -1,0 +1,162 @@
+package com.lumaos.launcher.ui
+
+import android.os.SystemClock
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lumaos.launcher.MediaSnapshot
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+/** Distinct screen geometry by theme; all controls retain the same actions and accessibility. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable internal fun ThemedHomeTile(style:ShellStyle,page:String,label:String,detail:String,accent:Color,index:Int,height:Dp,onClick:()->Unit,onEdit:()->Unit){
+    val c=MaterialTheme.colorScheme
+    val retro=style==ShellStyle.RETRO
+    val glass=style==ShellStyle.GLASS
+    val shape=when(style){ShellStyle.RETRO->CutCornerShape(4.dp);ShellStyle.EXPRESSIVE->instrumentShape(index,false);ShellStyle.GLASS->RoundedCornerShape(28.dp)}
+    val bright=lerp(accent,Color.White,.10f)
+    val ink=if(retro)c.primary else if(glass)c.onSurface else if(bright.luminance()>.179f)Color(0xff081012) else Color.White
+    val fill=when(style){
+        ShellStyle.RETRO->Brush.verticalGradient(listOf(c.surface,c.background))
+        ShellStyle.EXPRESSIVE->Brush.verticalGradient(listOf(bright,bright))
+        ShellStyle.GLASS->Brush.linearGradient(listOf(lerp(c.surface,accent,.38f).copy(alpha=.94f),c.surface.copy(alpha=.72f),lerp(c.surface,accent,.13f).copy(alpha=.88f)))
+    }
+    val rim=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.55f),accent.copy(alpha=.4f),accent.copy(alpha=.08f),accent.copy(alpha=.45f)))
+    Box(Modifier.fillMaxWidth().height(height).clip(shape).background(fill)
+        .then(when(style){ShellStyle.RETRO->Modifier.border(1.dp,c.primary.copy(alpha=.65f),shape);ShellStyle.GLASS->Modifier.border(1.dp,rim,shape);else->Modifier})
+        .combinedClickable(role=Role.Button,onClick=onClick,onLongClick=onEdit,onLongClickLabel="Customize Home")
+        .testTag("home-$page").semantics{contentDescription=page}){
+        if(retro){
+            Row(Modifier.fillMaxSize().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                V4Glyph(page,Modifier.size(if(height>=100.dp)44.dp else 32.dp),ink)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(label.uppercase(),fontFamily=LumaMono,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+            }
+            if(height>=88.dp)Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(6.dp).background(accent,CircleShape))
+        }else if(glass){
+            Row(Modifier.fillMaxSize().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Box(Modifier.size(if(height>=104.dp)56.dp else 40.dp).clip(CircleShape).background(Brush.radialGradient(listOf(accent.copy(alpha=.75f),accent.copy(alpha=.16f)))).border(1.dp,rim,CircleShape),contentAlignment=Alignment.Center){
+                    V4Glyph(page,Modifier.size(if(height>=104.dp)32.dp else 24.dp),if(LocalLumaDark.current)Color.White else c.onSurface)
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(label,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+            }
+        }else{
+            BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)){
+                // The wide hero cells get a horizontal, prominent headline. Smaller cells stay centered.
+                if(maxWidth>=216.dp||height<112.dp){
+                    Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        V4Glyph(page,Modifier.size(if(height>=100.dp)48.dp else 32.dp),ink)
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            Text(label,style=MaterialTheme.typography.titleLarge,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+                    V4Glyph(page,Modifier.size((height*.36f).coerceIn(36.dp,64.dp)),ink)
+                    Spacer(Modifier.height(8.dp))
+                    Text(label,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable internal fun ThemedArtwork(media:MediaSnapshot,style:ShellStyle,modifier:Modifier=Modifier){
+    val c=MaterialTheme.colorScheme
+    val shape=when(style){ShellStyle.RETRO->CutCornerShape(6.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(topStart=36.dp,topEnd=12.dp,bottomStart=12.dp,bottomEnd=36.dp);ShellStyle.GLASS->RoundedCornerShape(32.dp)}
+    val rim=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.6f),Color.Transparent,c.primary.copy(alpha=.5f)))
+    Box(modifier.clip(shape).background(Brush.linearGradient(listOf(c.primaryContainer,c.surface))).then(if(style==ShellStyle.GLASS)Modifier.border(1.dp,rim,shape)else Modifier),contentAlignment=Alignment.Center){
+        if(media.artwork!=null){
+            Image(media.artwork.asImageBitmap(),"Album artwork",Modifier.fillMaxSize().then(if(style==ShellStyle.GLASS)Modifier.artworkRefraction(glassMusic=true)else Modifier),contentScale=ContentScale.Crop)
+        }else V4Glyph("Music",Modifier.size(56.dp),c.primary)
+    }
+}
+
+@Composable internal fun GlassHomeMedia(media:MediaSnapshot,onMusic:()->Unit,modifier:Modifier=Modifier){
+    val c=MaterialTheme.colorScheme
+    V4Glass(modifier.testTag("glass-home-media")){
+        Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            ThemedArtwork(media,ShellStyle.GLASS,Modifier.weight(1f).fillMaxWidth().clickable(onClick=onMusic))
+            Column(Modifier.fillMaxWidth().clickable(onClick=onMusic)){
+                Text(media.title.ifBlank{"No audio playing"},style=MaterialTheme.typography.titleLarge,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(media.artist.ifBlank{if(media.fromPhone)"Phone audio" else media.appName.ifBlank{"Open music"}},style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            val clock=media.clock
+            val position by produceState(initialValue=clock?.positionAt(SystemClock.elapsedRealtime()),key1=clock,key2=media.playing){
+                if(clock!=null){value=clock.positionAt(SystemClock.elapsedRealtime());if(media.playing)while(true){delay(1000);value=clock.positionAt(SystemClock.elapsedRealtime())}}
+            }
+            if(clock!=null&&clock.duration>0&&position!=null)ThemedMediaProgress(position!!.toFloat()/clock.duration,ShellStyle.GLASS,c.primary)
+            if(media.packageName!=null)V4Playback(media,Modifier.fillMaxWidth(),large=true)
+            else Button(onClick=onMusic,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Open music")}
+        }
+    }
+}
+
+/** A media progress visualization, never a fake audio spectrum. Actual seeking remains separate. */
+@Composable internal fun ThemedMediaProgress(progress:Float,style:ShellStyle,accent:Color){
+    val c=MaterialTheme.colorScheme
+    val fraction=progress.takeIf{it.isFinite()}?.coerceIn(0f,1f)?:0f
+    val color=if(style==ShellStyle.RETRO)c.primary else accent
+    Canvas(Modifier.fillMaxWidth().height(if(style==ShellStyle.EXPRESSIVE)18.dp else 12.dp).semantics{progressBarRangeInfo=ProgressBarRangeInfo(fraction,0f..1f)}){
+        val y=size.height/2
+        when(style){
+            ShellStyle.RETRO->{
+                val gap=2.dp.toPx();val count=36;val w=(size.width-gap*(count-1))/count
+                if(w>0)repeat(count){i->drawRect(if((i+1f)/count<=fraction)color else c.outlineVariant,Offset(i*(w+gap),0f),Size(w,size.height))}
+            }
+            ShellStyle.EXPRESSIVE->{
+                drawLine(c.outlineVariant,Offset(0f,y),Offset(size.width,y),4.dp.toPx(),StrokeCap.Round)
+                val p=Path().apply{moveTo(0f,y)}
+                val end=size.width*fraction
+                val steps=(end/3.dp.toPx()).roundToInt().coerceAtLeast(1)
+                repeat(steps){i->val x=end*(i+1)/steps;p.lineTo(x,y+kotlin.math.sin(x/10.dp.toPx())*size.height*.24f)}
+                if(end>0)drawPath(p,color,style=Stroke(4.dp.toPx(),cap=StrokeCap.Round))
+                drawCircle(color,4.dp.toPx(),Offset(end.coerceIn(4.dp.toPx(),maxOf(4.dp.toPx(),size.width-4.dp.toPx())),y))
+            }
+            ShellStyle.GLASS->{
+                drawLine(c.outlineVariant,Offset(0f,y),Offset(size.width,y),4.dp.toPx(),StrokeCap.Round)
+                drawLine(color.copy(alpha=.25f),Offset(0f,y),Offset(size.width*fraction,y),8.dp.toPx(),StrokeCap.Round)
+                drawLine(color,Offset(0f,y),Offset(size.width*fraction,y),4.dp.toPx(),StrokeCap.Round)
+                drawCircle(Brush.radialGradient(listOf(Color.White,color),Offset(size.width*fraction,y),6.dp.toPx()),6.dp.toPx(),Offset(size.width*fraction,y))
+            }
+        }
+    }
+}
+
+@Composable internal fun RetroSpeedReadout(value:Float?,maximum:Float,label:String,modifier:Modifier=Modifier){
+    val c=MaterialTheme.colorScheme
+    BoxWithConstraints(modifier,contentAlignment=Alignment.Center){
+        val fontSize=minOf(maxWidth.value*.27f,maxHeight.value*.46f).coerceIn(24f,76f).sp
+        val showBar=maxHeight>=100.dp
+        Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+            Text(value?.roundToInt()?.toString()?.padStart(3,'0')?:"—",fontFamily=LumaMono,fontSize=fontSize,lineHeight=fontSize,color=c.primary,fontWeight=FontWeight.Bold,maxLines=1)
+            Text(label.uppercase(),fontFamily=LumaMono,style=MaterialTheme.typography.labelMedium,maxLines=1)
+            if(showBar&&value!=null&&maximum>0)ThemedMediaProgress(value/maximum,ShellStyle.RETRO,c.primary)
+        }
+    }
+}

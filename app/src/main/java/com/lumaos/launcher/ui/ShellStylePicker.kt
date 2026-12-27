@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +47,7 @@ import androidx.compose.ui.unit.dp
                     }
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                         Text(style.label,style=MaterialTheme.typography.titleMedium)
-                        Text(if(retro)"Instrument outlines · mono labels" else if(style==ShellStyle.GLASS)"Translucent layers · bright accents" else "Tonal colour · expressive shapes",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                        Text(if(retro)"Digital instruments · segmented progress" else if(style==ShellStyle.GLASS)"Floating glass · split media console" else "Asymmetric hero tiles · saturated colour",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                     }
                     if(active)Text("✓",color=colors.primary,style=MaterialTheme.typography.titleLarge)
                 }
@@ -54,5 +55,25 @@ import androidx.compose.ui.unit.dp
         }
         if(wide)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){ShellStyle.entries.forEach{tile(it,Modifier.weight(1f))}}
         else Column(verticalArrangement=Arrangement.spacedBy(8.dp)){ShellStyle.entries.forEach{tile(it,Modifier.fillMaxWidth())}}
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun AmbientColorPicker(selected:Int,enabled:Boolean,onSelect:(Int)->Unit){
+    FlowRow(Modifier.fillMaxWidth().selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        // Keep a previously selected legacy accent visible without offering brand-specific options.
+        (ambientPaletteIndices+selected).distinct().forEach{index->
+            val p=palettes[index]
+            val active=index==selected
+            Surface(modifier=Modifier.heightIn(min=52.dp).clip(RoundedCornerShape(24.dp))
+                .testTag("palette-$index").selectable(active,enabled=enabled,role=Role.RadioButton,onClick={onSelect(index)}),
+                color=MaterialTheme.colorScheme.surfaceContainerHigh,border=if(active)BorderStroke(2.dp,MaterialTheme.colorScheme.primary)else null,shape=RoundedCornerShape(24.dp)){
+                Row(Modifier.padding(horizontal=12.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.size(24.dp).background(Color(p.accent),CircleShape))
+                    Text(ambientPaletteName(index),style=MaterialTheme.typography.labelLarge)
+                    if(active)Text("✓",color=MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
     }
 }

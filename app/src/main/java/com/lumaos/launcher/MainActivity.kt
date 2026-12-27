@@ -188,14 +188,15 @@ class MainActivity:ComponentActivity(){
     var page by rememberSaveable{mutableStateOf(if(activity.intent?.getBooleanExtra("open_phone_link",false)==true)"Phone" else "Home")}
     LaunchedEffect(activity.destinationRequest){activity.destinationRequest?.let{page=it;activity.destinationRequest=null}}
     var modernShell by remember{mutableStateOf(!prefs.getBoolean("legacy_shell",false))}
-    var shellStyle by remember{mutableStateOf(if(modernShell&&!prefs.getBoolean("v4_design_selected",false))ShellStyle.GLASS else ShellStyle.entries.firstOrNull{it.name==prefs.getString("shell_style",null)}?:ShellStyle.GLASS)}
-    var glassOpacity by remember{mutableFloatStateOf(prefs.getFloat("glass_opacity",.78f).coerceIn(.68f,.95f))}
-    var ambientGlow by remember{mutableFloatStateOf(prefs.getFloat("ambient_glow",.55f).coerceIn(0f,1f))}
+    var shellStyle by remember{mutableStateOf(if(modernShell&&!prefs.getBoolean("v4_design_selected",false))ShellStyle.EXPRESSIVE else ShellStyle.entries.firstOrNull{it.name==prefs.getString("shell_style",null)}?:ShellStyle.EXPRESSIVE)}
+    val glassOpacity=.84f
+    val ambientGlow=.65f
     val portrait=androidx.compose.ui.platform.LocalConfiguration.current.orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    var canvasLayout by remember(portrait){mutableStateOf(loadCanvas(prefs,portrait))}
-    val homeKey=if(portrait)"home_portrait" else "home_landscape"
-    var homeOrder by remember(homeKey){mutableStateOf(normalizeHomeOrder(prefs.getString(homeKey+"_order","").orEmpty().split(",")))}
-    var homeScale by remember(homeKey){mutableFloatStateOf(prefs.getFloat(homeKey+"_scale",1f).coerceIn(.8f,1.25f))}
+    var canvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle))}
+    val oldHomeKey=if(portrait)"home_portrait" else "home_landscape"
+    val homeKey=oldHomeKey+"_"+shellStyle.name
+    var homeOrder by remember(homeKey){mutableStateOf(normalizeHomeOrder(prefs.getString(homeKey+"_order",prefs.getString(oldHomeKey+"_order","")).orEmpty().split(",")))}
+    var homeScale by remember(homeKey){mutableFloatStateOf(prefs.getFloat(homeKey+"_scale",prefs.getFloat(oldHomeKey+"_scale",1f)).coerceIn(.8f,1.25f))}
     val obd by ObdBridge.state.collectAsStateWithLifecycle()
     val phoneLink by PhoneLink.state.collectAsStateWithLifecycle()
     val phoneDestination by PhoneLink.destination.collectAsStateWithLifecycle()
@@ -282,7 +283,7 @@ class MainActivity:ComponentActivity(){
     }
     // Keep resolution and mode selection with Android. Release the hint on pause.
     val mapCameraLevel=mapCameraMotionLevel(motionBudget)
-    val rateHint by rememberUpdatedState(if(page=="Music" || page=="Map" || page=="Cockpit") refreshHint(android.os.Build.VERSION.SDK_INT,device,motionBudget) else null)
+    val rateHint by rememberUpdatedState(if(page=="Music" || page=="Map" || page=="Cockpit" || page=="Home") refreshHint(android.os.Build.VERSION.SDK_INT,device,motionBudget) else null)
     LaunchedEffect(lifecycle,performance){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             try { snapshotFlow { rateHint }.collect { performance.requestRate(it) } }
@@ -417,7 +418,7 @@ class MainActivity:ComponentActivity(){
                             "VehicleAnalytics"->V4VehicleAnalytics{page="Vehicle"}
                             "HomeEditor"->V4HomeEditor(homeOrder,homeScale,{next->homeOrder=next;prefs.edit().putString(homeKey+"_order",next.joinToString(",")).apply()},{next->homeScale=next;prefs.edit().putFloat(homeKey+"_scale",next).apply()},{page="Home"})
                             "VehicleDiagnostics"->V4Vehicle(onDiagnostics={},diagnostics=true)
-                            "Canvas"->V4CanvasEditor(canvasLayout,{next->canvasLayout=next;saveCanvas(prefs,portrait,next)},{page="Map"})
+                            "Canvas"->V4CanvasEditor(canvasLayout,{next->canvasLayout=next;saveCanvas(prefs,portrait,next,shellStyle)},{page="Map"})
                             "Cockpit"->if(modernShell)Box(Modifier.fillMaxSize().testTag("v4-drive")){
                                 sharedMap(Modifier.fillMaxSize())
                                 val overlayPadding=if(fullScreen)32.dp else 96.dp
@@ -629,7 +630,7 @@ class MainActivity:ComponentActivity(){
                                             SignatureSurface(Modifier.fillMaxWidth().testTag("quick-vehicle-setup")){
                                                 Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                                     Text("Vehicle & setup overview",style=MaterialTheme.typography.titleMedium)
-                                                    Text("${makes[make]} · ${palettes[palette].name} (${themeMode.label}) · ${if(cockpit.mapFirst)"RHD" else "LHD"}",style=MaterialTheme.typography.bodySmall)
+                                                    Text("${shellStyle.label} · ${ambientPaletteName(palette)} · ${if(cockpit.mapFirst)"RHD" else "LHD"}",style=MaterialTheme.typography.bodySmall)
                                                     FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                                                         AssistChip(onClick={settingsSectionName=SettingsSection.APPEARANCE.name},label={Text("Theme")})
                                                         AssistChip(onClick={settingsSectionName=SettingsSection.COCKPIT.name},label={Text(if(cockpit.mapFirst)"RHD" else "LHD")})
@@ -644,19 +645,11 @@ class MainActivity:ComponentActivity(){
                                         item{
                                             Text("Design language",style=MaterialTheme.typography.titleLarge)
                                             ShellStylePicker(shellStyle){style->shellStyle=style;prefs.edit().putString("shell_style",style.name).putBoolean("v4_design_selected",true).apply()}
-                                            if(modernShell){
-                                                Text("Glass opacity · ${(glassOpacity*100).roundToInt()}%",style=MaterialTheme.typography.bodyMedium)
-                                                Slider(glassOpacity,{glassOpacity=it;prefs.edit().putFloat("glass_opacity",it).apply()},valueRange=.68f.. .95f)
-                                                Text("Ambient light · ${(ambientGlow*100).roundToInt()}%",style=MaterialTheme.typography.bodyMedium)
-                                                Slider(ambientGlow,{ambientGlow=it;prefs.edit().putFloat("ambient_glow",it).apply()})
-                                            }
                                         }
-                                        
-                                        item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
-                                        item{Text("Manufacturer: ${makes[make]}",style=MaterialTheme.typography.titleLarge)}
-                                        item{FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){makes.forEach{name->FilterChip(selected=makes[make]==name,onClick={make=makes.indexOf(name);palette=defaultPalettes[make];prefs.edit().putInt("make",make).putInt("palette",palette).apply()},label={Text(name)},enabled=canStyle)}}}
-                                        item{Text("Free palettes",style=MaterialTheme.typography.titleLarge);Text("Active palette: ${palettes[palette].name}",color=MaterialTheme.colorScheme.onSurface,style=MaterialTheme.typography.bodyMedium)}
-                                        items(palettes,key={it.name}){p->SignatureSurface(Modifier.fillMaxWidth().testTag("palette-${palettes.indexOf(p)}").selectable(selected=palette==palettes.indexOf(p),enabled=canStyle,role=Role.RadioButton,onClick={palette=palettes.indexOf(p);prefs.edit().putInt("palette",palette).apply()})){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){Text(p.name,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);listOf(p.background,p.surface,p.container,p.accent,p.text).forEach{color->Surface(color=androidx.compose.ui.graphics.Color(color),shape=MaterialTheme.shapes.small,modifier=Modifier.size(18.dp)){} };if(palette==palettes.indexOf(p))Text("✓",color=MaterialTheme.colorScheme.primary)}}}
+                                        item{Text("Display mode",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}}}
+                                        item{Text("Ambient colours",style=MaterialTheme.typography.titleLarge)
+                                            AmbientColorPicker(palette,canStyle){next->palette=next;prefs.edit().putInt("palette",next).apply()}
+                                        }
                                     }
                                     SettingsSection.COCKPIT->{
                                         item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){

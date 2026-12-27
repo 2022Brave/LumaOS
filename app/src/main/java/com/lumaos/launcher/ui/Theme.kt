@@ -21,14 +21,14 @@ import androidx.compose.ui.text.font.Font
 import com.lumaos.launcher.R
 
 data class Palette(val name:String,val background:Long,val surface:Long,val container:Long,val accent:Long,val text:Long)
-enum class ShellStyle(val label:String){RETRO("Retro instruments"),EXPRESSIVE("Material 3 Expressive"),GLASS("Luma Glass · hybrid")}
+enum class ShellStyle(val label:String){RETRO("Retro VFD"),EXPRESSIVE("Material 3 Expressive"),GLASS("Water Drop Glass")}
 val LocalRetro=staticCompositionLocalOf{true}
 val LocalShellStyle=staticCompositionLocalOf{ShellStyle.GLASS}
 internal val LumaSans=FontFamily(Font(R.font.luma_regular,FontWeight.Normal),Font(R.font.luma_bold,FontWeight.Bold))
 internal val LumaMono=FontFamily(Font(R.font.luma_mono,FontWeight.Normal))
 val LocalMonochrome=staticCompositionLocalOf{false}
 val palettes=listOf(
-    Palette("Škoda Signature",0xff000000,0xff0c1c16,0xff174333,0xff00e887,0xffeffbf6),
+    Palette("Emerald",0xff000000,0xff0c1c16,0xff174333,0xff00e887,0xffeffbf6),
     Palette("Midnight Emerald",0xff030a07,0xff0b241b,0xff124532,0xff00e887,0xffeffbf6),
     Palette("Blood Moon",0xff090305,0xff211014,0xff5a1827,0xffff3157,0xfffff0f2),
     Palette("Cyber Abyss",0xff080f24,0xff102b55,0xff164b9a,0xff00d5ff,0xffd9eeff),
@@ -51,6 +51,8 @@ val palettes=listOf(
     Palette("Electric Midnight",0xff08091c,0xff141843,0xff25244b,0xff00dfff,0xfff4f6ff)
 )
 val makes=listOf("Generic","Škoda","Volkswagen","Audi","BMW","Mercedes-Benz","Porsche","Lamborghini","Tata","Mahindra","Hyundai","Kia","Toyota","Honda","Maruti Suzuki")
+internal val ambientPaletteIndices=listOf(1,2,3,5,6,7,9,11,17,18,19,20)
+internal fun ambientPaletteName(index:Int)=palettes[index.coerceIn(palettes.indices)].name
 val defaultPalettes=listOf(7,0,3,8,3,9,8,4,3,8,3,9,8,8,3)
 object LumaMotion {
     fun <T> spatial()=spring<T>(dampingRatio=0.82f,stiffness=Spring.StiffnessMediumLow)
@@ -64,16 +66,16 @@ fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESS
     val p=palettes[index.coerceIn(palettes.indices)]
     val accent=Color(p.accent)
     // Dark mode is near-black for every palette; retain colour in accents and restrained surfaces.
-    val bg=lerp(Color.Black,Color(p.background),.24f)
+    val bg=lerp(Color.Black,Color(p.background),if(style==ShellStyle.GLASS).42f else .18f)
     val fg=lerp(Color.White,Color(p.text),.35f)
-    val surface=lerp(Color(0xff101316),Color(p.surface),.38f)
+    val surface=lerp(if(style==ShellStyle.RETRO)Color(0xff090B09) else Color(0xff101316),Color(p.surface),if(style==ShellStyle.GLASS).56f else .38f)
     val container=lerp(surface,Color(p.container),.30f)
     val low=androidx.compose.ui.graphics.lerp(bg,surface,.55f)
     val high=androidx.compose.ui.graphics.lerp(surface,accent,.10f)
     val outline=androidx.compose.ui.graphics.lerp(surface,fg,.40f)
     val lightAccent=darkenForLight(accent)
     val pale=androidx.compose.ui.graphics.lerp(Color.White,accent,.17f)
-    val colors=remember(index,dark){if(dark)darkColorScheme(
+    val colors=remember(index,dark,style){if(dark)darkColorScheme(
         primary=accent,onPrimary=contrastInk(accent),primaryContainer=container,onPrimaryContainer=fg,
         secondary=fg,onSecondary=bg,secondaryContainer=high,onSecondaryContainer=fg,
         tertiary=accent,onTertiary=bg,tertiaryContainer=container,onTertiaryContainer=fg,
@@ -116,10 +118,10 @@ fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESS
             displayLarge=t.displayLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum",letterSpacing=(-1.2).sp),
             displaySmall=t.displaySmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
             displayMedium=t.displayMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
-            headlineMedium=t.headlineMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
+            headlineMedium=t.headlineMedium.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
             headlineSmall=t.headlineSmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold),
             titleLarge=t.titleLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold),
-            titleMedium=t.titleMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold),
+            titleMedium=t.titleMedium.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Bold),
             bodyLarge=t.bodyLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium),
             bodyMedium=t.bodyMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium),
             bodySmall=t.bodySmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium,fontSize=13.sp,lineHeight=18.sp),

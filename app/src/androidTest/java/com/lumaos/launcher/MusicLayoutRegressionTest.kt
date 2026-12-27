@@ -19,6 +19,8 @@ import com.lumaos.launcher.core.MusicStyle
 import com.lumaos.launcher.data.CockpitPreferences
 import org.junit.Assert.assertEquals
 import com.lumaos.launcher.ui.LumaTheme
+import com.lumaos.launcher.ui.ShellStyle
+import com.lumaos.launcher.ui.V4Music
 import com.lumaos.launcher.ui.MusicPanel
 import com.lumaos.launcher.ui.MusicStylePicker
 import org.junit.Rule
@@ -89,6 +91,28 @@ class MusicLayoutRegressionTest{
         for(tag in listOf("v4-previous","v4-play-pause","v4-next")){
             val b=compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
             org.junit.Assert.assertTrue("$tag is at least 70dp",b.width>=70*density-1&&b.height>=70*density-1)
+        }
+    }
+
+    @Test fun eachModernThemeKeepsTransportVisibleInShortLandscape(){
+        compose.runOnUiThread{compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
+        compose.waitForIdle()
+        var style by mutableStateOf(ShellStyle.RETRO)
+        compose.setContent{
+            LumaTheme(17,true,style){
+                Box(Modifier.size(440.dp,180.dp)){
+                    V4Music(fixture(),{}, {},Modifier.fillMaxSize())
+                }
+            }
+        }
+        for(theme in ShellStyle.entries){
+            compose.runOnIdle{style=theme}
+            compose.onNodeWithTag("music-layout-${theme.name}").assertIsDisplayed()
+            for(tag in listOf("v4-previous","v4-play-pause","v4-next")){
+                val bounds=compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+                val density=compose.activity.resources.displayMetrics.density
+                org.junit.Assert.assertTrue("$theme $tag target",bounds.width>=48*density-1&&bounds.height>=48*density-1)
+            }
         }
     }
 

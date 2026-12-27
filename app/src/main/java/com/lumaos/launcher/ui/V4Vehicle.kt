@@ -43,9 +43,10 @@ import kotlinx.coroutines.CancellationException
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
     val now by produceState(initialValue=SystemClock.elapsedRealtime()){while(true){value=SystemClock.elapsedRealtime();delay(1000)}}
     val c=MaterialTheme.colorScheme
+    val style=LocalShellStyle.current
     fun value(pid:Int):String{val parameter=obdParameters.first{it.pid==pid};val v=state.value(pid,now)?:return "—";val shown=if(parameter.unit in listOf("V","g/s","L/h","%"))String.format(java.util.Locale.getDefault(),"%.1f",v) else v.toInt().toString();return "$shown ${parameter.unit}"}
     V4Backdrop(modifier.fillMaxSize().testTag(if(diagnostics)"v4-obd-diagnostics" else "v4-vehicle")){
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal=8.dp).testTag("vehicle-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(diagnostics)"Vehicle diagnostics" else "Engine",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)FilledTonalButton(onClick=onDiagnostics,modifier=Modifier.heightIn(min=48.dp)){Text("Diagnostics")}}}
             if(!diagnostics)item{Button(onClick=onAnalytics,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Vehicle hub · fuel, parking & reminders")}}
             if(!state.connected){
@@ -76,10 +77,24 @@ import kotlinx.coroutines.CancellationException
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){devices.forEach{(address,name)->FilterChip(selected=peer==address,onClick={peer=address},label={Text(name)},enabled=!state.connecting)}};if(devices.isEmpty())Text(if(ble)"No listed BLE adapters. Scan or pair the scanner." else "No Android-visible paired devices.",style=MaterialTheme.typography.bodySmall)}
                 item{scanMessage?.let{Text(it,style=MaterialTheme.typography.bodySmall)};Button(onClick={ObdBridge.connect(context,peer,ble)},enabled=peer.isNotBlank()&&!state.connecting&&!scanning,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Connect scanner")}}
             }else item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${obdParameters.count{it.pid in state.supported}} supported readings",Modifier.weight(1f),color=c.primary);if(state.fromPhone)Text("Disconnect on phone",style=MaterialTheme.typography.bodySmall) else TextButton(onClick=ObdBridge::disconnect){Text("Disconnect")}}}
-            if(!diagnostics){item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp)){Column(Modifier.weight(1f)){V4Metric(value(0x0C),"Engine speed",Modifier.fillMaxWidth())};Column(Modifier.weight(1f)){V4Metric(value(0x0D),"Vehicle speed",Modifier.fillMaxWidth())}}}}
+            if(!diagnostics){item{
+                BoxWithConstraints(Modifier.fillMaxWidth()){
+                    val height=if(maxWidth>=600.dp)144.dp else 120.dp
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                        // No estimated RPM: render the same live, freshness-checked OBD reading.
+                        val rpm=state.value(0x0C,now)?.toFloat()
+                        if(style==ShellStyle.EXPRESSIVE)Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){V4Gauge(rpm,8000f,"RPM",Modifier.height(height).fillMaxWidth());Text("Engine speed",style=MaterialTheme.typography.labelMedium)}
+                        else V4Glass(Modifier.weight(1f).height(height)){V4Gauge(rpm,8000f,"RPM",Modifier.fillMaxSize())}
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            V4Metric(value(0x0D),"Vehicle speed",Modifier.fillMaxWidth())
+                            V4Metric(value(0x05),"Coolant",Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }}
             item{Text(if(diagnostics)"Supported parameters" else "Live readings",style=MaterialTheme.typography.titleLarge)}
             if(diagnostics){items(obdParameters,key={it.pid}){parameter->Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){Text(parameter.name,Modifier.weight(1f));Text(if(!state.connected)"Not connected" else if(parameter.pid !in state.supported)"Not supported" else value(parameter.pid),color=c.onSurfaceVariant)};HorizontalDivider(color=c.outlineVariant.copy(alpha=.35f))}}
-            else {items(obdParameters.filter{it.pid !in listOf(0x0C,0x0D)}.chunked(3)){group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){group.forEach{p->Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){V4Metric(value(p.pid),p.name,Modifier.fillMaxWidth())}};repeat(3-group.size){Spacer(Modifier.weight(1f))}}}}
+            else {items(obdParameters.filter{it.pid !in listOf(0x0C,0x0D,0x05)}.chunked(3)){group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){group.forEach{p->Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){V4Metric(value(p.pid),p.name,Modifier.fillMaxWidth())}};repeat(3-group.size){Spacer(Modifier.weight(1f))}}}}
             item{Text("Unsupported, stale and unavailable values are shown as —. BLE supports selected serial GATT profiles; exact adapter and manufacturer-specific PIDs require hardware validation.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)}
             item{Spacer(Modifier.height(8.dp))}
         }

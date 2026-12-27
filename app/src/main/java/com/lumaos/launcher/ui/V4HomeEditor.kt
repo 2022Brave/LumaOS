@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
     V4Backdrop(Modifier.fillMaxSize()){
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Home layout",style=MaterialTheme.typography.headlineMedium)
-            Text("Arrange shortcuts while parked. Changes save immediately for this orientation.")
+            Text("Arrange shortcuts while parked. Changes save immediately for this theme and orientation.")
             normalizeHomeOrder(order).forEachIndexed{i,page->
                 Row(Modifier.fillMaxWidth().heightIn(min=56.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(labels.getValue(page),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
