@@ -1,6 +1,7 @@
 package com.lumaos.launcher
 
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -24,10 +25,23 @@ class HomeScreenRegressionTest {
             .putBoolean("startup_animation",false).putBoolean("auto_immersive",false).putBoolean("immersive_restored_208",true).commit()
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             compose.onNodeWithTag("page-Home").assertIsDisplayed()
+            compose.onNodeWithTag("home-Map").assertIsDisplayed()
             for(orientation in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)){
                 scenario.onActivity{it.requestedOrientation=orientation}
+                val expected=if(orientation==ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+                compose.waitUntil(timeoutMillis=10000){
+                    var actual=Configuration.ORIENTATION_UNDEFINED
+                    scenario.onActivity{actual=it.resources.configuration.orientation}
+                    actual==expected
+                }
+                compose.waitForIdle()
+                compose.onNodeWithTag("page-Home").assertIsDisplayed()
+                // The lazy grid may retain its previous scroll position during configChanges.
+                // Return to the first tile explicitly, then verify every destination is reachable.
+                compose.onNodeWithTag("home-grid").performScrollToIndex(0)
                 compose.onNodeWithTag("home-Map").assertIsDisplayed()
-                val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+                var density=0f
+                scenario.onActivity{density=it.resources.displayMetrics.density}
                 for(page in listOf("Map","Music","Phone","Cockpit","Saved","Apps")){
                     compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-$page"))
                     val tile=compose.onNodeWithTag("home-$page").assertIsDisplayed()
