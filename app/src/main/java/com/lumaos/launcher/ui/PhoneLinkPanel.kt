@@ -22,6 +22,7 @@ import com.lumaos.launcher.data.*
     val state by PhoneLink.state.collectAsStateWithLifecycle()
     val prefs=remember{context.getSharedPreferences("phone_link_setup",0)}
     var phone by remember{mutableStateOf(prefs.getBoolean("phone",false))}
+    var reconnect by remember{mutableStateOf(prefs.getBoolean("reconnect",true))}
     var peer by remember{mutableStateOf(prefs.getString("peer","").orEmpty())}
     var revision by remember{mutableIntStateOf(0)}
     var error by remember{mutableStateOf<String?>(null)}
@@ -37,6 +38,8 @@ import com.lumaos.launcher.data.*
             FilterChip(!phone,{if(!state.running){phone=false;prefs.edit().putBoolean("phone",false).apply()}},label={Text("Head unit")},enabled=!state.running)
             FilterChip(phone,{if(!state.running){phone=true;prefs.edit().putBoolean("phone",true).apply()}},label={Text("Phone")},enabled=!state.running)
         }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Retry selected device after link loss",Modifier.weight(1f));Switch(reconnect,{reconnect=it;prefs.edit().putBoolean("reconnect",it).apply()},enabled=!state.running)}
+        Text("Retries only while you leave this foreground link running. Disconnect to stop.",style=MaterialTheme.typography.bodySmall)
         if(!PhoneLink.hasPermission(context))Button(onClick={if(Build.VERSION.SDK_INT>=31)permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}){Text("Allow nearby devices")}
         devices.forEach{(address,name)->
             FilterChip(peer==address,{if(!state.running){peer=address;prefs.edit().putString("peer",address).apply()}},label={Text(name)},enabled=!state.running)
@@ -44,7 +47,7 @@ import com.lumaos.launcher.data.*
         if(devices.isEmpty())Text("No Android-visible paired devices. Pair first, then refresh.")
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedButton(onClick={revision++},modifier=Modifier.heightIn(min=56.dp)){Text("Refresh devices")}
-            Button(onClick={if(state.running)PhoneLink.stop(context) else if(!PhoneLink.start(context,phone,peer))error="Allow Nearby devices and choose a paired device first."},enabled=state.running||peer.isNotBlank(),modifier=Modifier.heightIn(min=56.dp)){Text(if(state.running)"Disconnect" else "Connect")}
+            Button(onClick={if(state.running)PhoneLink.stop(context) else if(!PhoneLink.start(context,phone,peer,reconnect))error="Allow Nearby devices and choose a paired device first."},enabled=state.running||peer.isNotBlank(),modifier=Modifier.heightIn(min=56.dp)){Text(if(state.running)"Disconnect" else "Connect")}
             OutlinedButton(onClick={settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Notification access")}
         }
         }
@@ -56,9 +59,12 @@ import com.lumaos.launcher.data.*
                 if(id==null||!catalog.launch(id))error="Assign Factory Bluetooth below, then select Bluetooth audio."
             },modifier=Modifier.heightIn(min=56.dp)){Text("Open factory Bluetooth player")}
         }
+        PhoneSection("Scanner through phone"){
+            Text("If the head unit hides Bluetooth, connect your OBD scanner in LumaOS Vehicle on the paired phone. While linked, the head unit shows the phone's supported live readings. Direct head-unit scanner readings take priority.")
+        }
         PhoneSection("Navigation from phone"){
             Text("Allow notification access on the phone, then start Google Maps navigation. Active instructions appear in LumaOS. To send a destination, use Google Maps Share → LumaOS → Send destination, then confirm the search on the head unit.")
-            Text("The link shares instructions, not Google’s route line. Searching on the phone alone does not publish a destination.",style=MaterialTheme.typography.bodySmall)
+            Text("Shared Maps links can be resolved on the phone; a coordinate destination opens for review. The link shares instructions, not Google’s route line. Searching on the phone alone does not publish a destination.",style=MaterialTheme.typography.bodySmall)
         }
         PhoneSection("Keep LumaOS on screen"){
             Text("Set LumaOS as Home. Turn off automatic Android Auto / wireless projection launch in your factory projection app; leave Bluetooth calls and media enabled. LumaOS cannot override another app’s startup setting.")
@@ -66,9 +72,13 @@ import com.lumaos.launcher.data.*
                 FilledTonalButton(onClick=chooseHome,modifier=Modifier.heightIn(min=56.dp)){Text("Default launcher")}
                 OutlinedButton(onClick={settings(Settings.ACTION_BLUETOOTH_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Bluetooth settings")}
                 OutlinedButton(onClick={
-                    runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.google.android.projection.gearhead")))}
+                    runCatching{
+                        val explicit=FactoryApps(context).get(FactoryRole.PROJECTION)?.let{android.content.ComponentName.unflattenFromString(it)?.packageName}
+                        val pkg=explicit?:"com.google.android.projection.gearhead"
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$pkg")))
+                    }
                         .onFailure{error="Open system Apps, then Android Auto or your projection receiver settings."}
-                },modifier=Modifier.heightIn(min=56.dp)){Text("Android Auto app settings")}
+                },modifier=Modifier.heightIn(min=56.dp)){Text("Projection app settings")}
             }
         }
         Text("Some aftermarket units hide Bluetooth from Android apps. If no paired devices appear, the companion data link needs firmware support; factory Bluetooth audio may still work.",style=MaterialTheme.typography.bodySmall)
@@ -77,10 +87,13 @@ import com.lumaos.launcher.data.*
     }
 }
 @Composable private fun PhoneSection(title:String,content:@Composable ColumnScope.()->Unit){
-    SignatureSurface(Modifier.fillMaxWidth()){
-        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+    val body:@Composable ()->Unit={
+        Column(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
             Text(title,style=MaterialTheme.typography.titleLarge)
             content()
         }
     }
+    if(LocalLumaV4.current){body();HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.35f))}
+    else SignatureSurface(Modifier.fillMaxWidth()){Box(Modifier.padding(14.dp)){body()}}
+
 }

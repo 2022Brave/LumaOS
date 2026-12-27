@@ -23,6 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lumaos.launcher.*
 import com.lumaos.launcher.core.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun V4Vehicle(onDiagnostics:()->Unit,diagnostics:Boolean=false,modifier:Modifier=Modifier,onAnalytics:()->Unit={}){
@@ -30,7 +32,14 @@ import kotlinx.coroutines.delay
     val state by ObdBridge.state.collectAsStateWithLifecycle()
     var revision by remember{mutableIntStateOf(0)}
     var peer by remember{mutableStateOf("")}
-    val devices=remember(revision){PhoneLink.devices(context)}
+    var ble by remember{mutableStateOf(false)}
+    var scanResults by remember{mutableStateOf<List<Pair<String,String>>>(emptyList())}
+    var scanning by remember{mutableStateOf(false)}
+    var scanMessage by remember{mutableStateOf<String?>(null)}
+    val scope=rememberCoroutineScope()
+    val scanPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){revision++}
+
+    val devices=remember(revision,ble,scanResults){(PhoneLink.devices(context)+if(ble)scanResults else emptyList()).distinctBy{it.first}}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
     val now by produceState(initialValue=SystemClock.elapsedRealtime()){while(true){value=SystemClock.elapsedRealtime();delay(1000)}}
     val c=MaterialTheme.colorScheme
@@ -40,21 +49,38 @@ import kotlinx.coroutines.delay
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(diagnostics)"Vehicle diagnostics" else "Engine",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)FilledTonalButton(onClick=onDiagnostics,modifier=Modifier.heightIn(min=48.dp)){Text("Diagnostics")}}}
             if(!diagnostics)item{Button(onClick=onAnalytics,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Vehicle hub · fuel, parking & reminders")}}
             if(!state.connected){
-                item{Text("Connect a paired Bluetooth Classic ELM-compatible OBD-II scanner. Turn ignition on while parked. Only read requests are sent.",style=MaterialTheme.typography.bodyMedium)}
+                item{Text("Select a Classic or BLE ELM-compatible scanner. Turn ignition on while parked. Only read requests are sent.",style=MaterialTheme.typography.bodyMedium)}
+                item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    FilterChip(selected=!ble,onClick={ble=false;peer=""},label={Text("Classic Bluetooth")},enabled=!state.connecting&&!scanning)
+                    FilterChip(selected=ble,onClick={ble=true;peer=""},label={Text("BLE scanner")},enabled=!state.connecting&&!scanning)
+                }}
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     if(!PhoneLink.hasPermission(context)&&Build.VERSION.SDK_INT>=31)Button(onClick={permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}){Text("Allow nearby devices")}
                     OutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}}){Text("Pair scanner")}
                     OutlinedButton(onClick={revision++}){Text("Refresh")}
+                    if(ble)OutlinedButton(enabled=!scanning&&!state.connecting,onClick={
+                        if(!BleScanner.hasPermission(context)){
+                            scanPermission.launch(if(Build.VERSION.SDK_INT>=31)arrayOf(Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_SCAN)else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                            scanMessage="Allow permission, then scan again."
+                        }else{
+                            scanning=true;scanMessage=null
+                            scope.launch{
+                                try{scanResults=BleScanner.find(context);scanMessage=if(scanResults.isEmpty())"No recognized BLE serial adapter found. Try system pairing or check scanner power." else "${scanResults.size} candidate adapter(s). Select yours."}
+                                catch(e:CancellationException){throw e}catch(e:Exception){scanMessage=e.message?.take(100)?:"BLE scan unavailable"}
+                                finally{scanning=false}
+                            }
+                        }
+                    }){Text(if(scanning)"Scanning…" else "Scan BLE adapters")}
                     if(state.connecting)TextButton(onClick=ObdBridge::disconnect){Text("Cancel")}
                 }}
-                item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){devices.forEach{(address,name)->FilterChip(selected=peer==address,onClick={peer=address},label={Text(name)},enabled=!state.connecting)}};if(devices.isEmpty())Text("No Android-visible paired devices.",style=MaterialTheme.typography.bodySmall)}
-                item{Button(onClick={ObdBridge.connect(context,peer)},enabled=peer.isNotBlank()&&!state.connecting,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Connect scanner")}}
-            }else item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${obdParameters.count{it.pid in state.supported}} supported readings",Modifier.weight(1f),color=c.primary);TextButton(onClick=ObdBridge::disconnect){Text("Disconnect")}}}
+                item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){devices.forEach{(address,name)->FilterChip(selected=peer==address,onClick={peer=address},label={Text(name)},enabled=!state.connecting)}};if(devices.isEmpty())Text(if(ble)"No listed BLE adapters. Scan or pair the scanner." else "No Android-visible paired devices.",style=MaterialTheme.typography.bodySmall)}
+                item{scanMessage?.let{Text(it,style=MaterialTheme.typography.bodySmall)};Button(onClick={ObdBridge.connect(context,peer,ble)},enabled=peer.isNotBlank()&&!state.connecting&&!scanning,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Connect scanner")}}
+            }else item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${obdParameters.count{it.pid in state.supported}} supported readings",Modifier.weight(1f),color=c.primary);if(state.fromPhone)Text("Disconnect on phone",style=MaterialTheme.typography.bodySmall) else TextButton(onClick=ObdBridge::disconnect){Text("Disconnect")}}}
             if(!diagnostics){item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp)){Column(Modifier.weight(1f)){Text(value(0x0C),style=MaterialTheme.typography.displayMedium,fontWeight=FontWeight.Bold,color=c.primary,maxLines=1);Text("Engine speed")};Column(Modifier.weight(1f)){Text(value(0x0D),style=MaterialTheme.typography.displayMedium,fontWeight=FontWeight.Bold,maxLines=1);Text("Vehicle speed")}}}}
             item{Text(if(diagnostics)"Supported parameters" else "Live readings",style=MaterialTheme.typography.titleLarge)}
             if(diagnostics){items(obdParameters,key={it.pid}){parameter->Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){Text(parameter.name,Modifier.weight(1f));Text(if(!state.connected)"Not connected" else if(parameter.pid !in state.supported)"Not supported" else value(parameter.pid),color=c.onSurfaceVariant)};HorizontalDivider(color=c.outlineVariant.copy(alpha=.35f))}}
             else {items(obdParameters.filter{it.pid !in listOf(0x0C,0x0D)}.chunked(3)){group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){group.forEach{p->Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(value(p.pid),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold,color=c.primary,maxLines=1);Text(p.name,style=MaterialTheme.typography.bodySmall)}};repeat(3-group.size){Spacer(Modifier.weight(1f))}}}}
-            item{Text("Unsupported, stale and unavailable values are shown as —. Manufacturer-specific diagnostics and BLE adapters require separate validation.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)}
+            item{Text("Unsupported, stale and unavailable values are shown as —. BLE supports selected serial GATT profiles; exact adapter and manufacturer-specific PIDs require hardware validation.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)}
             item{Spacer(Modifier.height(8.dp))}
         }
     }

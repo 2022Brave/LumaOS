@@ -19,7 +19,18 @@ val obdParameters=listOf(
     ObdParameter(0x0E,"Ignition advance","°",1){a,_->a/2f-64f},
     ObdParameter(0x46,"Ambient air temperature","°C",1){a,_->a-40f},
     ObdParameter(0x5C,"Engine oil temperature","°C",1){a,_->a-40f},
-    ObdParameter(0x5E,"Engine fuel rate","L/h",2){a,b->(a*256+b)/20f}
+    ObdParameter(0x5E,"Engine fuel rate","L/h",2){a,b->(a*256+b)/20f},
+    ObdParameter(0x0A,"Fuel pressure","kPa",1){a,_->a*3f},
+    ObdParameter(0x1F,"Engine runtime","s",2){a,b->(a*256+b).toFloat()},
+    ObdParameter(0x21,"Distance with MIL on","km",2){a,b->(a*256+b).toFloat()},
+    ObdParameter(0x23,"Fuel rail pressure","kPa",2){a,b->(a*256+b)*10f},
+    ObdParameter(0x31,"Distance since codes cleared","km",2){a,b->(a*256+b).toFloat()},
+    ObdParameter(0x3C,"Catalyst temperature B1S1","°C",2){a,b->(a*256+b)/10f-40f},
+    ObdParameter(0x45,"Relative throttle","%",1){a,_->a*100f/255f},
+    ObdParameter(0x49,"Accelerator pedal D","%",1){a,_->a*100f/255f},
+    ObdParameter(0x4A,"Accelerator pedal E","%",1){a,_->a*100f/255f},
+    ObdParameter(0x52,"Ethanol fuel percentage","%",1){a,_->a*100f/255f},
+    ObdParameter(0x5B,"Hybrid battery remaining life","%",1){a,_->a*100f/255f}
 )
 /** ELM327 headers are disabled. Accept an exact positive service/PID boundary; ignore echo and NO DATA. */
 fun obdPayload(raw:String,pid:Int,minBytes:Int):List<Int>? {
@@ -39,3 +50,17 @@ fun obdValue(raw:String,parameter:ObdParameter):Float?{
 }
 data class ObdReading(val value:Float,val observedMs:Long)
 fun freshObd(reading:ObdReading?,nowMs:Long,maxAgeMs:Long=12000L):Float?=reading?.takeIf{nowMs>=it.observedMs&&nowMs-it.observedMs<=maxAgeMs}?.value
+
+/** ELM adapter setup and SAE Mode 01 only: reject ECU writes, clears, resets and arbitrary user commands. */
+fun readOnlyElmCommand(command:String)=command in setOf("ATZ","ATE0","ATL0","ATS0","ATH0","ATSP0")||Regex("^01[0-9A-F]{2}$").matches(command)
+fun looksLikeElmAdapter(name:String)=listOf("obd","elm327","veepeak","vlinker","v-link","viecar","vgate","carista").any{name.contains(it,true)}
+val fastObdPids=setOf(0x0C,0x0D,0x5E)
+fun obdMaxAge(pid:Int)=if(pid in fastObdPids)8000L else 30000L
+
+/** Relay age is relative to the sender's monotonic time; never compare clocks across devices. */
+fun relayObdReading(pid:Int,value:Float,age:Long,now:Long):ObdReading?{
+    val p=obdParameters.firstOrNull{it.pid==pid}?:return null
+    val a=p.decode(0,0);val b=p.decode(255,255)
+    if(!value.isFinite()||value !in minOf(a,b)..maxOf(a,b)||age !in 0..obdMaxAge(pid)||now<age)return null
+    return ObdReading(value,now-age)
+}

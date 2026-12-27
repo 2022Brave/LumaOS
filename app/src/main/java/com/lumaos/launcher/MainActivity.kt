@@ -849,7 +849,12 @@ class MainActivity:ComponentActivity(){
         }
         phoneDestination?.let{place->AlertDialog(onDismissRequest={PhoneLink.dismissDestination()},
             title={Text("Destination from phone")},text={Text(place)},
-            confirmButton={TextButton(onClick={query=place;page="Search";PhoneLink.dismissDestination()}){Text("Search on LumaOS")}},
+            confirmButton={TextButton(onClick={
+                val coordinates=explicitSharedCoordinates(place)
+                if(coordinates!=null){target=Destination("Shared location",place,coordinates);page="Map"}
+                else{query=place;page="Search"}
+                PhoneLink.dismissDestination()
+            }){Text(if(explicitSharedCoordinates(place)!=null)"Review location" else "Search on LumaOS")}},
             dismissButton={TextButton(onClick={PhoneLink.dismissDestination()}){Text("Dismiss")}})}
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
             Text(if(modernShell)"Route to destination" else "Choose navigation provider")

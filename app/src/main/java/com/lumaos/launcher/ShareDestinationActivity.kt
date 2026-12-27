@@ -9,6 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.core.sharedMapsSearch
+import com.lumaos.launcher.core.mapsShareUri
+import com.lumaos.launcher.data.resolveSharedMap
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import com.lumaos.launcher.ui.LumaTheme
 
 /** User-confirmed share target; accepts text only and never opens an incoming URL. */
@@ -19,16 +23,31 @@ class ShareDestinationActivity:ComponentActivity(){
         setContent{LumaTheme(0){
             var query by remember{mutableStateOf(sharedMapsSearch(raw).orEmpty())}
             var message by remember{mutableStateOf<String?>(null)}
+            var resolving by remember{mutableStateOf(false)}
+            val scope=rememberCoroutineScope()
             Surface(Modifier.fillMaxSize()){
                 Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
                     Text("Send to LumaOS",style=MaterialTheme.typography.headlineMedium)
                     Text("Send this destination search to your connected head unit. Review the search there before starting a new route.")
                     OutlinedTextField(query,{query=it.take(180)},label={Text("Destination or place name")},modifier=Modifier.fillMaxWidth())
-                    Text("Short Google Maps links may need a place name entered here. The existing Google Maps route is not copied.")
+                    Text("Only an explicit destination is shared. Your existing Google Maps route is not copied.")
+                    if(mapsShareUri(raw)!=null)OutlinedButton(enabled=!resolving,onClick={
+                        resolving=true
+                        scope.launch{
+                            try{
+                                val result=resolveSharedMap(raw)
+                                if(result!=null){query=result;message="Review the destination before sending."}
+                                else message="This Google link did not expose a destination. Enter the place manually."
+                            }catch(e:CancellationException){throw e}catch(_:Exception){message="Could not resolve this link. Enter the place manually."}
+                            finally{resolving=false}
+                        }
+                    },modifier=Modifier.heightIn(min=48.dp)){Text(if(resolving)"Resolving…" else "Resolve Google Maps link")}
+                    if(mapsShareUri(raw)!=null)Text("Resolve contacts Google over HTTPS using the shared link.",style=MaterialTheme.typography.bodySmall)
                     Button(onClick={
-                        message=if(PhoneLink.sendDestination(query.trim()))"Sent to head unit" else "Connect this phone to LumaOS using Phone link first."
+                        message=if(PhoneLink.sendDestination(query.trim()))"Destination queued; confirm it on the head unit." else "Connect this phone to LumaOS using Phone link first."
                     },enabled=query.trim().length>=3,modifier=Modifier.heightIn(min=56.dp)){Text("Send destination")}
                     message?.let{Text(it)}
+                    TextButton(onClick={PhoneLink.receiveDestination(query.trim());startActivity(android.content.Intent(this@ShareDestinationActivity,MainActivity::class.java));finish()},enabled=query.trim().length>=3){Text("Use on this device")}
                     TextButton(onClick={finish()}){Text("Close")}
                 }
             }
