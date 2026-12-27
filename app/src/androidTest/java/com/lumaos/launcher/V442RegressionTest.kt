@@ -1,12 +1,17 @@
 package com.lumaos.launcher
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.ui.DestinationReviewPanel
 import com.lumaos.launcher.ui.V4CanvasEditor
+import com.lumaos.launcher.ui.LocalShellStyle
+import com.lumaos.launcher.ui.ShellStyle
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -30,16 +35,34 @@ class V442RegressionTest {
         compose.runOnIdle{assertEquals(1,starts)}
     }
 
-    @Test fun canvasResetIsDraftUntilExplicitSave(){
-        val initial=CanvasLayout.default().changed(CanvasWidget.SPEED,CanvasRect(.74f,.65f,.22f,.27f))
-        assertNotEquals(CanvasLayout.default(),initial)
+    @Test fun expressiveCanvasResetIsDraftUntilExplicitSave()=checkCanvasReset(ShellStyle.EXPRESSIVE)
+    @Test fun retroCanvasResetIsDraftUntilExplicitSave()=checkCanvasReset(ShellStyle.RETRO)
+    @Test fun glassCanvasResetIsDraftUntilExplicitSave()=checkCanvasReset(ShellStyle.GLASS)
+
+    private fun checkCanvasReset(style:ShellStyle){
+        val expected=CanvasLayout.default(CanvasPreset.valueOf(style.name))
+        val speed=expected.widgets.getValue(CanvasWidget.SPEED)
+        val initial=expected.changed(CanvasWidget.SPEED,speed.copy(y=speed.y-.04f))
+        assertNotEquals(expected,initial)
+        val visible=mutableStateOf(true)
         var applied:CanvasLayout?=null
         var cancels=0;var saves=0
-        compose.setContent{V4CanvasEditor(initial,{applied=it},{saves++},onCancel={cancels++})}
+        compose.setContent{
+            CompositionLocalProvider(LocalShellStyle provides style){
+                if(visible.value)V4CanvasEditor(initial,{applied=it},{saves++;visible.value=false},
+                    onCancel={cancels++;visible.value=false})
+                else Button(onClick={visible.value=true}){Text("Edit again")}
+            }
+        }
         compose.onNodeWithText("Reset").performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle{assertNull(applied);assertEquals(1,cancels);assertEquals(0,saves)}
+        compose.onNodeWithText("Edit again").performClick()
         compose.onNodeWithText("Save layout").performClick()
-        compose.runOnIdle{assertEquals(CanvasLayout.default(),applied);assertEquals(1,saves)}
+        compose.runOnIdle{assertEquals(initial,applied);assertEquals(1,saves)}
+        compose.onNodeWithText("Edit again").performClick()
+        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithText("Save layout").performClick()
+        compose.runOnIdle{assertEquals(expected,applied);assertEquals(2,saves)}
     }
 }
