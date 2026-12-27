@@ -252,11 +252,12 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
 }
 @Composable fun V4MiniPlayer(media:MediaSnapshot,modifier:Modifier=Modifier,onMusic:()->Unit,compact:Boolean=false){
     BoxWithConstraints(modifier){
-        val wide=maxWidth>=520.dp&&!compact
-        val controlsWidth=if(wide)236.dp else if(maxWidth>=350.dp)190.dp else 166.dp
+        val availableWidth=maxWidth
+        val wide=availableWidth>=520.dp&&!compact
+        val controlsWidth=if(wide)236.dp else if(availableWidth>=350.dp)190.dp else 166.dp
         V4Glass(Modifier.fillMaxWidth().heightIn(min=if(wide)82.dp else 64.dp)){
             Row(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                if(maxWidth>=300.dp||media.packageName==null)Box(Modifier.size(if(wide)58.dp else 40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable{onMusic()},contentAlignment=Alignment.Center){
+                if(availableWidth>=300.dp||media.packageName==null)Box(Modifier.size(if(wide)58.dp else 40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable{onMusic()},contentAlignment=Alignment.Center){
                     media.artwork?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}?:V4Glyph("Music",Modifier.size(24.dp))
                 }
                 Column(Modifier.weight(1f).clickable{onMusic()}){
