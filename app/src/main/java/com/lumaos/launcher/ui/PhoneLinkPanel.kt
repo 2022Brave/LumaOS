@@ -29,7 +29,7 @@ import com.lumaos.launcher.data.*
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){revision++}
     fun settings(action:String){runCatching{context.startActivity(Intent(action))}.onFailure{error="This settings page is unavailable. Open your system settings."}}
     Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        Text("Phone",style=MaterialTheme.typography.headlineMedium)
+        Text(if(LocalLumaV4.current)"Phone Link" else "Phone",style=MaterialTheme.typography.headlineMedium)
         PhoneSection("Companion link"){
             Text(state.detail,style=MaterialTheme.typography.titleMedium,color=if(state.connected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             Text("Install LumaOS on both devices and pair them in Bluetooth settings. Choose the role and paired device on each.",style=MaterialTheme.typography.bodyMedium)

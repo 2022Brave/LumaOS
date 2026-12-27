@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun ShellStylePicker(selected:ShellStyle,onSelect:(ShellStyle)->Unit){
     val colors=MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()){
-        val wide=maxWidth>=500.dp
+        val wide=maxWidth>=840.dp
         val tile:@Composable (ShellStyle,Modifier)->Unit={style,modifier->
             val retro=style==ShellStyle.RETRO
             val active=selected==style
@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
                     }
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                         Text(style.label,style=MaterialTheme.typography.titleMedium)
-                        Text(if(retro)"Instrument outlines · mono labels" else "Tonal colour · expressive shapes",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                        Text(if(retro)"Instrument outlines · mono labels" else if(style==ShellStyle.GLASS)"Translucent layers · bright accents" else "Tonal colour · expressive shapes",style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
                     }
                     if(active)Text("✓",color=colors.primary,style=MaterialTheme.typography.titleLarge)
                 }

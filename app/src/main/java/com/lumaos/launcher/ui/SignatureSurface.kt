@@ -27,6 +27,10 @@ val LocalJoinedCockpit=compositionLocalOf{false}
 fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.() -> Unit){
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
+    if(LocalLumaV4.current){
+        Box(modifier){CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}}
+        return
+    }
     if(LocalRetro.current){
         val shape=instrumentShape(0,true)
         Box(modifier.clip(shape).background(c.surfaceContainerLow).border(1.dp,c.primary.copy(alpha=.42f),shape)){

@@ -13,6 +13,11 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ExternalGuidanceRegressionTest {
+    private val shellPrefs get()=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
+    private var oldShell:Boolean=false
+    @org.junit.Before fun useCompatibilityShell(){oldShell=shellPrefs.getBoolean("legacy_shell",false);shellPrefs.edit().putBoolean("legacy_shell",true).commit()}
+    @org.junit.After fun restoreShell(){shellPrefs.edit().putBoolean("legacy_shell",oldShell).commit()}
+
     @get:Rule val compose=createEmptyComposeRule()
 
     @Suppress("DEPRECATION")

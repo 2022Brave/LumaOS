@@ -19,20 +19,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 
 data class Palette(val name:String,val background:Long,val surface:Long,val container:Long,val accent:Long,val text:Long)
-enum class ShellStyle(val label:String){RETRO("Retro instruments"),EXPRESSIVE("Material 3 Expressive")}
+enum class ShellStyle(val label:String){RETRO("Retro instruments"),EXPRESSIVE("Material 3 Expressive"),GLASS("Luma Glass · hybrid")}
 val LocalRetro=staticCompositionLocalOf{true}
 val LocalMonochrome=staticCompositionLocalOf{false}
 val palettes=listOf(
-    Palette("Škoda Signature",0xff000000,0xff0c1c16,0xff174333,0xff5ff0ab,0xffeffbf6),
-    Palette("Midnight Emerald",0xff030a07,0xff0b241b,0xff124532,0xff5ff0ab,0xffeffbf6),
-    Palette("Blood Moon",0xff090305,0xff211014,0xff5a1827,0xffff5369,0xfffff0f2),
-    Palette("Cyber Abyss",0xff080f24,0xff102b55,0xff164b9a,0xff72b9f5,0xffd9eeff),
+    Palette("Škoda Signature",0xff000000,0xff0c1c16,0xff174333,0xff00e887,0xffeffbf6),
+    Palette("Midnight Emerald",0xff030a07,0xff0b241b,0xff124532,0xff00e887,0xffeffbf6),
+    Palette("Blood Moon",0xff090305,0xff211014,0xff5a1827,0xffff3157,0xfffff0f2),
+    Palette("Cyber Abyss",0xff080f24,0xff102b55,0xff164b9a,0xff00d5ff,0xffd9eeff),
     Palette("Toxic Fallout",0xff0f1f17,0xff263d20,0xff4b681f,0xffc5e66b,0xfff1ffd5),
     Palette("Solar Flare",0xff241000,0xff542300,0xff914000,0xffffb13b,0xffffe7ae),
     Palette("Neon Requiem",0xff21091d,0xff50113e,0xff8d1e68,0xfff18bcb,0xfffbe0f1),
     Palette("Chrome Storm",0xff101316,0xff282d32,0xff505961,0xffc1cad2,0xfff1f4f6),
     Palette("Crimson Eclipse",0xff1c080d,0xff400d18,0xff70152b,0xffd9687d,0xfff2c5cd),
-    Palette("Abyssal Teal",0xff01090c,0xff0b2229,0xff0b4651,0xff42e5ec,0xffecfcff),
+    Palette("Abyssal Teal",0xff01090c,0xff0b2229,0xff0b4651,0xff00e5c3,0xffecfcff),
     Palette("Glacier Blue",0xff0a1f44,0xff0d3e7c,0xff1579e6,0xffb9deff,0xffeaf6ff),
     Palette("Indigo Night",0xff0b0f2b,0xff1a1f5a,0xff3a43d6,0xff8b8eff,0xfff2f4ff),
     Palette("Mint Chocolate",0xff3b1f14,0xff6b3a24,0xffa67b5b,0xffb3e6c7,0xfff4fff8),
@@ -40,9 +40,10 @@ val palettes=listOf(
     Palette("Cherry Cola",0xff2b010b,0xff540012,0xff8f001a,0xffff6b7a,0xffffe7ea),
     Palette("Teal Ocean",0xff062c30,0xff0b6b6e,0xff0fa3a8,0xff82ece4,0xffd9faf6),
     Palette("Champagne Gold",0xff2e1a05,0xff5c3311,0xffa66b2e,0xfff2d7a4,0xfffff5e1),
-    Palette("Retro Amber",0xff140e05,0xff241b0d,0xff47331a,0xffffc26b,0xffffedce),
-    Palette("Phosphor Green",0xff04100a,0xff0e2016,0xff234a32,0xffa5e6a4,0xffe7f5db),
-    Palette("Monochrome",0xff000000,0xff171717,0xff363636,0xffd9d9d9,0xfff5f5f5)
+    Palette("Retro Amber",0xff140e05,0xff241b0d,0xff47331a,0xffffb52c,0xffffedce),
+    Palette("Phosphor Green",0xff04100a,0xff0e2016,0xff234a32,0xffa1ff49,0xffe7f5db),
+    Palette("Monochrome",0xff000000,0xff171717,0xff363636,0xffd9d9d9,0xfff5f5f5),
+    Palette("Electric Midnight",0xff08091c,0xff141843,0xff25244b,0xff00dfff,0xfff4f6ff)
 )
 val makes=listOf("Generic","Škoda","Volkswagen","Audi","BMW","Mercedes-Benz","Porsche","Lamborghini","Tata","Mahindra","Hyundai","Kia","Toyota","Honda","Maruti Suzuki")
 val defaultPalettes=listOf(7,0,3,8,3,9,8,4,3,8,3,9,8,8,3)

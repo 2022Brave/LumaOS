@@ -1,0 +1,20 @@
+package com.lumaos.launcher.core
+
+/** Unit-square widget geometry, independent of device pixels. Critical controls retain minimum sizes. */
+enum class CanvasWidget(val label:String){TURN("Turn guidance"),JOURNEY("Journey"),SPEED("Speed")}
+data class CanvasRect(val x:Float,val y:Float,val width:Float,val height:Float){
+    fun sanitized(widget:CanvasWidget):CanvasRect{
+        val minWidth=when(widget){CanvasWidget.TURN->.40f;CanvasWidget.JOURNEY->.49f;CanvasWidget.SPEED->.18f}
+        fun finite(n:Float,f:Float)=n.takeIf{it.isFinite()}?:f
+        val w=finite(width,minWidth).coerceIn(minWidth,.80f);val h=finite(height,.25f).coerceIn(.18f,.55f)
+        return CanvasRect(finite(x,0f).coerceIn(0f,1-w),finite(y,0f).coerceIn(0f,1-h),w,h)
+    }
+    fun intersects(other:CanvasRect)=x<other.x+other.width&&other.x<x+width&&y<other.y+other.height&&other.y<y+height
+}
+data class CanvasLayout(val widgets:Map<CanvasWidget,CanvasRect>){
+    fun changed(widget:CanvasWidget,next:CanvasRect):CanvasLayout{
+        val r=next.sanitized(widget)
+        return if(widgets.any{(w,v)->w!=widget&&r.intersects(v)})this else copy(widgets=widgets+(widget to r))
+    }
+    companion object{fun default()=CanvasLayout(mapOf(CanvasWidget.TURN to CanvasRect(.02f,.02f,.57f,.28f),CanvasWidget.JOURNEY to CanvasRect(.02f,.75f,.62f,.23f),CanvasWidget.SPEED to CanvasRect(.76f,.71f,.22f,.27f)))}
+}

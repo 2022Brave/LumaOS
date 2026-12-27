@@ -187,7 +187,13 @@ class MainActivity:ComponentActivity(){
     var palette by remember{mutableIntStateOf(prefs.getInt("palette",defaultPalette).coerceIn(palettes.indices))}
     var page by rememberSaveable{mutableStateOf(if(activity.intent?.getBooleanExtra("open_phone_link",false)==true)"Phone" else "Home")}
     LaunchedEffect(activity.destinationRequest){activity.destinationRequest?.let{page=it;activity.destinationRequest=null}}
-    var shellStyle by remember{mutableStateOf(ShellStyle.entries.firstOrNull{it.name==prefs.getString("shell_style",null)}?:ShellStyle.RETRO)}
+    var modernShell by remember{mutableStateOf(!prefs.getBoolean("legacy_shell",false))}
+    var shellStyle by remember{mutableStateOf(if(modernShell&&!prefs.getBoolean("v4_design_selected",false))ShellStyle.GLASS else ShellStyle.entries.firstOrNull{it.name==prefs.getString("shell_style",null)}?:ShellStyle.GLASS)}
+    var glassOpacity by remember{mutableFloatStateOf(prefs.getFloat("glass_opacity",.78f).coerceIn(.68f,.95f))}
+    var ambientGlow by remember{mutableFloatStateOf(prefs.getFloat("ambient_glow",.55f).coerceIn(0f,1f))}
+    val portrait=androidx.compose.ui.platform.LocalConfiguration.current.orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    var canvasLayout by remember(portrait){mutableStateOf(loadCanvas(prefs,portrait))}
+    val obd by ObdBridge.state.collectAsStateWithLifecycle()
     val phoneLink by PhoneLink.state.collectAsStateWithLifecycle()
     val phoneDestination by PhoneLink.destination.collectAsStateWithLifecycle()
     var settingsSectionName by rememberSaveable{mutableStateOf("")}
@@ -329,7 +335,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31),LocalMapNightDim provides mapNightDim){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow){
     // The old per-second dashboard recomposition also happened to drive auto-night.
     // Keep that feature independent of GPS, media and the clock shown on Cockpit.
     var hour by remember(themeMode){mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))}
@@ -348,7 +354,7 @@ class MainActivity:ComponentActivity(){
             contentWindowInsets=WindowInsets(0,0,0,0),snackbarHost={SnackbarHost(snackbar)}){inset->
             BoxWithConstraints(Modifier.fillMaxSize().background(if(immersivePage(page))MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background).padding(inset)){
                 val wide=maxWidth>=600.dp || (maxWidth>=480.dp&&maxWidth>maxHeight*1.2f)
-                val pages=listOf("Home","Cockpit","Map","Music","Apps","Saved","Settings")
+                val pages=if(modernShell)listOf("Home","Map","Cockpit","Music","Vehicle","Phone","Apps")else listOf("Home","Cockpit","Map","Music","Apps","Saved","Settings")
                 val searchKeyboard=page=="Search"&&WindowInsets.ime.getBottom(LocalDensity.current)>0
                 val keyboard=LocalSoftwareKeyboardController.current
                 val content:@Composable (Modifier)->Unit={modifier->
@@ -369,9 +375,12 @@ class MainActivity:ComponentActivity(){
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
                     Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
-                            "Home"->HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
+                            "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p})else HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
                             "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome)}}
-                            "Cockpit"->Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            "Vehicle"->V4Vehicle(onDiagnostics={page="VehicleDiagnostics"})
+                            "VehicleDiagnostics"->V4Vehicle(onDiagnostics={},diagnostics=true)
+                            "Canvas"->V4CanvasEditor(canvasLayout,{next->canvasLayout=next;saveCanvas(prefs,portrait,next)},{page="Map"})
+                            "Cockpit"->if(modernShell)V4Drive(valid,native,guidance,obd.value(0x0C,now.longValue),obd.value(0x05,now.longValue),{page="Map"},{page="Search"},vm::stopNative,externalActive=externalActive)else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,dashboard=dashboard,dashboardInfo=dashboardInfo,
                                 canEdit=true,editEnabled=resizeCockpit,
@@ -397,7 +406,10 @@ class MainActivity:ComponentActivity(){
                             }
                             "Apps"->AppDrawer(launcherCatalog,true)
                             "Control"->ControlCentre(activity,valid,true,automotiveStatus,launcherCatalog,mapNightDim=mapNightDim,onMapNightDim=::saveMapNightDim)
-                            "Music"->Box(Modifier.fillMaxSize()){
+                            "Music"->if(modernShell)V4Music(media,allowNotifications,{
+                                val preferredPkg=launcherCatalog.preferredMusic()
+                                if(preferredPkg==null||!launcherCatalog.launch(preferredPkg)){page="Apps";localMessage="Choose a music app or connect your phone."}
+                            })else Box(Modifier.fillMaxSize()){
                                 MusicPanel(media,cockpit.music,uiMotion.level>=2,false,allowNotifications,Modifier.fillMaxSize().testTag("full-music-panel"),onStyleSettings=if(fullScreen)null else { {requestVisualSetup(SettingsSection.MUSIC)} },dedicated=true,onLaunchPlayer={
                                     val preferredPkg=launcherCatalog.preferredMusic()
                                     if(preferredPkg==null||!launcherCatalog.launch(preferredPkg)){
@@ -406,7 +418,18 @@ class MainActivity:ComponentActivity(){
                                     }
                                 })
                             }
-                            "Map"->Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            "Map"->if(modernShell)Box(Modifier.fillMaxSize()){
+                                sharedMap(Modifier.fillMaxSize())
+                                val overlayPadding=if(fullScreen)32.dp else 96.dp
+                                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
+                                    V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive)
+                                }
+                                if(recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen){
+                                    V4Glass(Modifier.align(Alignment.Center).padding(16.dp)){
+                                        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Resume "+recovery?.name.orEmpty(),Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick=vm::resumeRecoveredJourney,enabled=valid!=null){Text("Resume")};TextButton(onClick=vm::discardRecovery){Text("Discard")}}
+                                    }
+                                }
+                            }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(recovery!=null&&native.route==null&&!native.busy&&!externalActive){
                                     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),verticalAlignment=Alignment.CenterVertically){
                                         Text("Resume "+recovery?.name.orEmpty(),modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -449,7 +472,8 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                              }
-                            "Search"->Column(Modifier.fillMaxSize().padding(horizontal=6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            "Search"->Column(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                if(modernShell&&!searchKeyboard)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Find a destination",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f));TextButton(onClick={page="Saved"}){Text("Saved places")}}
                                 val compact=wide||searchKeyboard
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                     OutlinedTextField(
@@ -548,10 +572,10 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                             }
-                            else->key(settingsSectionName){LazyColumn(Modifier.fillMaxSize().testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            else->key(settingsSectionName){LazyColumn(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 0.dp).testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     if(settingsSection!=null)TextButton(onClick={settingsSectionName=""}){Text("‹ Back")}
-                                    Text(settingsSection?.title?:"Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
+                                    Text(settingsSection?.title?:if(modernShell)"Control centre" else "Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
                                 }}
                                 when(settingsSection){
                                     null->{
@@ -575,7 +599,13 @@ class MainActivity:ComponentActivity(){
                                     SettingsSection.APPEARANCE->{
                                         item{
                                             Text("Design language",style=MaterialTheme.typography.titleLarge)
-                                            ShellStylePicker(shellStyle){style->shellStyle=style;prefs.edit().putString("shell_style",style.name).apply()}
+                                            ShellStylePicker(shellStyle){style->shellStyle=style;prefs.edit().putString("shell_style",style.name).putBoolean("v4_design_selected",true).apply()}
+                                            if(modernShell){
+                                                Text("Glass opacity · ${(glassOpacity*100).roundToInt()}%",style=MaterialTheme.typography.bodyMedium)
+                                                Slider(glassOpacity,{glassOpacity=it;prefs.edit().putFloat("glass_opacity",it).apply()},valueRange=.68f.. .95f)
+                                                Text("Ambient light · ${(ambientGlow*100).roundToInt()}%",style=MaterialTheme.typography.bodyMedium)
+                                                Slider(ambientGlow,{ambientGlow=it;prefs.edit().putFloat("ambient_glow",it).apply()})
+                                            }
                                         }
                                         
                                         item{Text("Appearance",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}};Text("Automatic night: 18:00–06:00 local time.",style=MaterialTheme.typography.bodySmall)}
@@ -607,16 +637,17 @@ class MainActivity:ComponentActivity(){
                                             Text("Reduces glare from dark-mode map tiles on night highways while keeping markers and controls bright.",style=MaterialTheme.typography.bodySmall)
                                         }}
 
-                                        item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
+                                        if(modernShell)item{Button(onClick={page="Canvas"},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Luma Canvas · customise map widgets")}}
+                                        if(!modernShell)item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
                                         // Keep each selectable family in its own lazy item. Large nested
                                         // columns made off-screen options expensive and awkward to scroll.
-                                        items(VisualFamily.entries,key={"cockpit-family-"+it.name}){family->
+                                        if(!modernShell)items(VisualFamily.entries,key={"cockpit-family-"+it.name}){family->
                                             VisualFamilyTile(family,cockpit.family==family,canStyle){
                                                 if(canStyle){resizeCockpit=false;saveCockpit(cockpit.copy(family=family,layout=CockpitLayout.SPLIT))}
                                             }
                                         }
                                         item{DashboardSettingsPanel(dashboard,true,::saveDashboard)}
-                                        item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
+                                        if(!modernShell)item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
                                     }
                                     SettingsSection.NAVIGATION->{
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
@@ -628,7 +659,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                     SettingsSection.MUSIC->{
                                         
-                                        item{MusicStylePicker(cockpit.music){style->saveCockpit(cockpit.copy(music=style))}}
+                                        if(!modernShell)item{MusicStylePicker(cockpit.music){style->saveCockpit(cockpit.copy(music=style))}}
                                         item{OutlinedButton(onClick={page="Music"}){Text("Open music player")}}
                                     }
                                     SettingsSection.CONNECTIVITY->{
@@ -668,6 +699,7 @@ class MainActivity:ComponentActivity(){
                                         item{UpdatePanel(controller=ota,navigating=nativeActive||externalActive)}
                                     }
                                     SettingsSection.ADVANCED->{
+                                        item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Legacy compatibility interface");Text("Temporary fallback while the new dashboard is field tested.",style=MaterialTheme.typography.bodySmall)};Switch(!modernShell,{legacyMode->modernShell=!legacyMode;prefs.edit().putBoolean("legacy_shell",legacyMode).apply();page="Home"})}}
                                         item{
                                             val clipboardService=remember(context){context.getSystemService(android.content.ClipboardManager::class.java)}
                                             val gpsDiag by vm.gps.diagnostics.collectAsStateWithLifecycle()
@@ -742,7 +774,7 @@ class MainActivity:ComponentActivity(){
                     }
                 }
                 // One stable page slot; dock changes do not move AndroidView or stale theme providers.
-                val side=wide&&cockpit.dock!=DockSide.BOTTOM&&page!="Home"&&page!="Phone"
+                val side=!modernShell&&wide&&cockpit.dock!=DockSide.BOTTOM&&page!="Home"&&page!="Phone"
                 val layoutDirection=androidx.compose.ui.platform.LocalLayoutDirection.current
                 val dockInsets=WindowInsets.navigationBars.union(WindowInsets.displayCutout)
                 val dockSafeWidth=maxWidth-with(LocalDensity.current){(dockInsets.getLeft(this,layoutDirection)+dockInsets.getRight(this,layoutDirection)).toDp()}
@@ -750,7 +782,7 @@ class MainActivity:ComponentActivity(){
                 // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
                 val duration=if(overlayMap&&motionBudget.level>0)200 else 0
-                val dockReserve=if(fullScreen||overlayMap||searchKeyboard)0.dp else if(side)68.dp else dockHeight
+                val dockReserve=if(fullScreen||overlayMap||searchKeyboard||modernShell&&page in setOf("Home","Map"))0.dp else if(modernShell)68.dp else if(side)68.dp else dockHeight
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 // Reserve visible bars once for both the dock and page. Descendants inherit
                 // consumed insets. Keep the immersive map stable during transient swipes.
@@ -762,9 +794,10 @@ class MainActivity:ComponentActivity(){
                     val direction=androidx.compose.ui.platform.LocalLayoutDirection.current
                     val startCutout=cutout.calculateStartPadding(direction)
                     val endCutout=cutout.calculateEndPadding(direction)
-                    val showPersistentGuidance=(nativeActive||externalActive)&&page !in setOf("Home","Cockpit","Map","Search")
+                    val showPersistentGuidance=!modernShell&&(nativeActive||externalActive)&&page !in setOf("Home","Cockpit","Map","Search")
+                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map")
                     content(Modifier.fillMaxSize().padding(
-                        top=if(showPersistentGuidance)92.dp else 0.dp,
+                        top=if(showPersistentGuidance)92.dp else if(showV4Header)48.dp else 0.dp,
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve+if(dockReserve>0.dp)startCutout else 0.dp else 0.dp,
                         end=if(side&&cockpit.dock==DockSide.RIGHT)dockReserve+if(dockReserve>0.dp)endCutout else 0.dp else 0.dp,
                         bottom=if(side)0.dp else dockReserve
@@ -772,6 +805,9 @@ class MainActivity:ComponentActivity(){
                         start=if(side&&cockpit.dock==DockSide.LEFT&&dockReserve>0.dp)startCutout else 0.dp,
                         end=if(side&&cockpit.dock==DockSide.RIGHT&&dockReserve>0.dp)endCutout else 0.dp
                     )))
+                    if(showV4Header)Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){
+                        V4Header("LumaOS",onSettings={selectPage("Settings")},phone=phoneLink.connected)
+                    }
                     // Reserve a stable band so the capsule never intercepts page controls.
                     if(showPersistentGuidance){
                         PersistentGuidanceCapsule(
@@ -795,10 +831,11 @@ class MainActivity:ComponentActivity(){
                             Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage,edgeStart=left)}
                         }
                     }else{
-                        AnimatedVisibility(visible=!fullScreen&&!searchKeyboard,modifier=Modifier.align(Alignment.BottomCenter),
+                        AnimatedVisibility(visible=!fullScreen&&!searchKeyboard&&(!modernShell||page!="Home"),modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
+                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=if(page=="Map")28.dp else 0.dp))
+                            else Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }
                 }
@@ -809,8 +846,8 @@ class MainActivity:ComponentActivity(){
             confirmButton={TextButton(onClick={query=place;page="Search";PhoneLink.dismissDestination()}){Text("Search on LumaOS")}},
             dismissButton={TextButton(onClick={PhoneLink.dismissDestination()}){Text("Dismiss")}})}
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
-            Text("Choose navigation provider")
-            TextButton(onClick={vm.recordRecent(d);vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text("LumaOS · native route")}
+            Text(if(modernShell)"Route to destination" else "Choose navigation provider")
+            TextButton(onClick={vm.recordRecent(d);vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text(if(modernShell)"Start LumaOS navigation" else "LumaOS · native route")}
             if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
             listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
                 TextButton(onClick={

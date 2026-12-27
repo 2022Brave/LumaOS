@@ -32,7 +32,7 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
         Row(Modifier.fillMaxWidth().padding(14.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
             val colors=MaterialTheme.colorScheme
             val iconShape=MaterialTheme.shapes.small
-            Box(Modifier.size(48.dp).clip(iconShape).background(Brush.verticalGradient(listOf(lerp(colors.primaryContainer,colors.primary,.20f),colors.surface))).border(1.dp,colors.primary.copy(alpha=.30f),iconShape),contentAlignment=Alignment.Center){
+            Box(Modifier.size(48.dp).clip(iconShape).background(Brush.verticalGradient(listOf(lerp(colors.primaryContainer,colors.primary,.20f),colors.surface))).then(if(LocalLumaV4.current)Modifier else Modifier.border(1.dp,colors.primary.copy(alpha=.30f),iconShape)),contentAlignment=Alignment.Center){
                 when(section){
                     SettingsSection.COCKPIT->DockGlyph("Cockpit",true,filled=false)
                     SettingsSection.NAVIGATION->DockGlyph("Map",true,filled=false)
