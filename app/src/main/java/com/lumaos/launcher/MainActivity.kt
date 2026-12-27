@@ -224,11 +224,30 @@ class MainActivity:ComponentActivity(){
     val capabilities=remember(activity){VehicleCapabilities(activity)}
     var wifiActive by remember{mutableStateOf<Boolean?>(null)}
     var btConnected by remember{mutableStateOf(false)}
+    var btStatus by remember{mutableStateOf("Unknown")}
+    var locationEnabled by remember{mutableStateOf<Boolean?>(null)}
+    var locationAllowed by remember{mutableStateOf(false)}
+    var showHomeWeather by rememberSaveable{mutableStateOf(false)}
+    fun locationPermitted()=context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||
+        context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED
+    fun openQuickSettings(action:String){
+        if(!capabilities.open(action)) {
+            page="Control"
+            android.widget.Toast.makeText(context,"System settings unavailable on this device",android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val homeBluetoothPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){
+        btStatus=capabilities.snapshot().bluetooth
+        openQuickSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+    }
     LaunchedEffect(lifecycle,capabilities){
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
             while(true){
                 val snap=capabilities.snapshot()
                 if(snap.wifi!=wifiActive)wifiActive=snap.wifi
+                btStatus=snap.bluetooth
+                locationAllowed=locationPermitted()
+                locationEnabled=runCatching{context.getSystemService(android.location.LocationManager::class.java)?.let{androidx.core.location.LocationManagerCompat.isLocationEnabled(it)}}.getOrNull()
                 val bt=snap.bluetooth=="A2DP connected"
                 if(bt!=btConnected)btConnected=bt
                 delay(15000)
@@ -332,7 +351,10 @@ class MainActivity:ComponentActivity(){
     androidx.activity.compose.BackHandler(!fullScreen&&page!="Home"&&!(page=="Settings"&&settingsSection!=null)&&target==null&&preview==null&&!editCockpit&&!showPit&&saving==null&&editing==null&&deleting==null){page="Home"}
     androidx.activity.compose.BackHandler(fullScreen){immersive=false;revealEpoch++}
     val barController=remember(activity){androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)}
-    val hideSystemBars=fullScreen||overlayMap
+    // Home is an edge-to-edge launcher, not an idle content page. The physical
+    // cutout is still protected inside V4Home; system bars can be reached by swipe.
+    val homeFullscreen=modernShell&&page=="Home"&&!accessibleTouch&&!showStartup
+    val hideSystemBars=fullScreen||overlayMap||homeFullscreen
     LaunchedEffect(hideSystemBars){
         barController.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         // After the first Map fullscreen entry, subsequent dock reveals are overlays.
@@ -364,7 +386,7 @@ class MainActivity:ComponentActivity(){
                 val content:@Composable (Modifier)->Unit={modifier->
                     // Let map content use the cutout-side canvas; keep interactive settings and music inside safe bounds.
                     // Cockpit owns per-pane insets, so the backgrounds fill both sides of the display.
-                    val mapEdge=if(page=="Map"||page=="Cockpit")MapCanvasEdge.BOTH else MapCanvasEdge.NONE
+                    val mapEdge=if(page=="Map"||page=="Cockpit"||(modernShell&&page=="Home"))MapCanvasEdge.BOTH else MapCanvasEdge.NONE
                     val safeSides=when(mapEdge){
                         MapCanvasEdge.BOTH->null
                         MapCanvasEdge.START->WindowInsetsSides.End
@@ -373,13 +395,23 @@ class MainActivity:ComponentActivity(){
                     }
                     val verticalSafe=when(page){
                         "Map","Cockpit","Music"->Modifier
+                        "Home"->if(modernShell)Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
                         "Search"->Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                         else->Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
                     }
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
                     Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
                         pageState.SaveableStateProvider(page){when(page){
-                            "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={page="HomeEditor"},weather=dashboardInfo.weather)else HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
+                            "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={page="HomeEditor"},
+                                quickState=HomeQuickState(btStatus,wifiActive,when{valid!=null->"Fix";locationEnabled==false->"Off";!locationAllowed->"Permission";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
+                                onQuick={key->when(key){
+                                    "Bluetooth"->if(android.os.Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                                        homeBluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) else openQuickSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+                                    "Wi-Fi"->openQuickSettings(Settings.ACTION_WIFI_SETTINGS)
+                                    "GPS"->if(!locationPermitted())allowLocation()else openQuickSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                    "Weather"->showHomeWeather=true
+                                    else->Unit
+                                }})else HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
                             "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome)}}
                             "Vehicle"->V4Vehicle(onDiagnostics={page="VehicleDiagnostics"},onAnalytics={page="VehicleAnalytics"})
                             "VehicleAnalytics"->V4VehicleAnalytics{page="Vehicle"}
@@ -854,6 +886,17 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }
+        }
+        if(showHomeWeather&&page=="Home"){
+            AlertDialog(onDismissRequest={showHomeWeather=false},
+                title={Text("Weather")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text(dashboardInfo.weather?: "Online weather is off.",style=MaterialTheme.typography.titleMedium)
+                    Text("Optional live weather uses rounded location and Open-Meteo while LumaOS is visible. Estimates are not vehicle sensor readings.",style=MaterialTheme.typography.bodySmall)
+                    if(dashboard.weather&&!locationPermitted())TextButton(onClick=allowLocation){Text("Allow location")}
+                    else if(dashboard.weather&&locationEnabled==false)TextButton(onClick={openQuickSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)}){Text("Enable device location")}
+                }},
+                confirmButton={TextButton(onClick={saveDashboard(dashboard.copy(weather=!dashboard.weather))}){Text(if(dashboard.weather)"Turn off" else "Enable weather")}},
+                dismissButton={TextButton(onClick={showHomeWeather=false}){Text("Close")}})
         }
         phoneDestination?.let{place->AlertDialog(onDismissRequest={PhoneLink.dismissDestination()},
             title={Text("Destination from phone")},text={Text(place)},
