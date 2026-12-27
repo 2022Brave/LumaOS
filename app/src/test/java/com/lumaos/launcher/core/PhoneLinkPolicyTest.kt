@@ -23,6 +23,28 @@ class PhoneLinkPolicyTest {
         assertNull(sharedMapsSearch("https://evil.example/?query=ISBT"))
         assertNull(sharedMapsSearch("https://www.google.com/maps/@28.4,77.5,14z"))
     }
+    @Test fun canonicalMapsRoutesAndPlacesAreExplicit(){
+        assertEquals("India Gate",sharedMapsSearch("https://www.google.com/maps/place/India+Gate/@28.6,77.2,15z"))
+        assertEquals("Haridwar",sharedMapsSearch("https://www.google.com/maps/dir/New+Delhi/Haridwar/@28.6,77.2,15z"))
+        assertEquals("Haridwar",sharedMapsSearch("https://www.google.com/maps/dir/?api=1&query=Delhi&destination=Haridwar"))
+        assertNull(sharedMapsSearch("https://www.google.com/maps/dir/New+Delhi/"))
+        assertNull(sharedMapsSearch("https://maps.google.com.evil.test/maps?q=Delhi"))
+        assertNull(trustedMapsUri("https://maps.google.com@evil.test/maps?q=Delhi"))
+        assertNull(trustedMapsUri("https://www.google.com:8443/maps?q=Delhi"))
+        assertNull(trustedMapsUri("http://www.google.com/maps?q=Delhi"))
+        assertNull(trustedMapsUri("https://www.google.com/url?q=https://evil.test"))
+        assertEquals(Coordinates(28.6,77.2),explicitSharedCoordinates("28.6, 77.2"))
+        assertNull(explicitSharedCoordinates("99, 77"))
+        assertNull(explicitSharedCoordinates("@28.6,77.2"))
+    }
+    @Test fun reconnectAndClockAreBounded(){
+        assertEquals(1000L,phoneReconnectDelay(-1))
+        assertEquals(15000L,phoneReconnectDelay(100))
+        assertTrue(validLinkClock(1000,5000))
+        assertFalse(validLinkClock(-1,5000))
+        assertFalse(validLinkClock(9000,5000))
+        assertFalse(validLinkClock(0,Long.MAX_VALUE))
+    }
     @Test fun mediaCommandsAreAllowlisted(){
         assertFalse("launch" in PhoneLinkPolicy.commands)
         assertFalse("seek" in PhoneLinkPolicy.commands)
