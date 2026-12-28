@@ -18,15 +18,27 @@ import com.lumaos.launcher.LumaViewModel
 import com.lumaos.launcher.core.*
 import kotlin.math.roundToInt
 
-fun loadCanvas(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle=ShellStyle.EXPRESSIVE):CanvasLayout{
-    val defaults=CanvasLayout.default(CanvasPreset.valueOf(style.name))
+fun loadCanvas(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle=ShellStyle.EXPRESSIVE,surface:CanvasSurface=CanvasSurface.MAP):CanvasLayout{
+    val preset=CanvasPreset.valueOf(style.name)
+    val defaults=CanvasLayout.default(preset,surface,portrait)
+    val hasSurface=CanvasWidget.entries.any{prefs.contains(canvasKey(surface,preset,portrait,it)+"x")}
+    val hasShared=CanvasWidget.entries.any{prefs.contains("canvas_${style.name}_${portrait}_${it.name}_x")||prefs.contains("canvas_${portrait}_${it.name}_x")}
     val widgets=CanvasWidget.entries.associateWith{w->
-        val themed="canvas_${style.name}_${portrait}_${w.name}_";val legacy="canvas_${portrait}_${w.name}_";val k=if(prefs.contains(themed+"x"))themed else legacy;val d=defaults.widgets.getValue(w)
+        val current=canvasKey(surface,preset,portrait,w)
+        val themed="canvas_${style.name}_${portrait}_${w.name}_"
+        val legacy="canvas_${portrait}_${w.name}_"
+        val k=if(hasSurface)current else if(prefs.contains(themed+"x"))themed else legacy
+        val d=defaults.widgets.getValue(w)
         CanvasRect(prefs.getFloat(k+"x",d.x),prefs.getFloat(k+"y",d.y),prefs.getFloat(k+"w",d.width),prefs.getFloat(k+"h",d.height)).sanitized(w)
     }
-    return if(widgets.any{(w,r)->widgets.any{(other,q)->w!=other&&r.intersects(q)}})defaults else CanvasLayout(widgets)
+    val layout=if(widgets.any{(w,r)->widgets.any{(other,q)->w!=other&&r.intersects(q)}})defaults else CanvasLayout(widgets)
+    if(!hasSurface&&hasShared)saveCanvas(prefs,portrait,layout,style,surface)
+    return layout
 }
-fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,style:ShellStyle=ShellStyle.EXPRESSIVE){prefs.edit().apply{layout.widgets.forEach{(w,r)->val k="canvas_${style.name}_${portrait}_${w.name}_";putFloat(k+"x",r.x);putFloat(k+"y",r.y);putFloat(k+"w",r.width);putFloat(k+"h",r.height)}}.apply()}
+fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,style:ShellStyle=ShellStyle.EXPRESSIVE,surface:CanvasSurface=CanvasSurface.MAP){
+    val preset=CanvasPreset.valueOf(style.name)
+    prefs.edit().apply{layout.widgets.forEach{(w,r)->val k=canvasKey(surface,preset,portrait,w);putFloat(k+"x",r.x);putFloat(k+"y",r.y);putFloat(k+"w",r.width);putFloat(k+"h",r.height)}}.apply()
+}
 @Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null){
     BoxWithConstraints(modifier.fillMaxSize()){
         val active=native.route!=null||native.busy||native.error!=null||guidance!=null||externalActive
@@ -37,15 +49,24 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         val canvasW=(maxWidth-rail).coerceAtLeast(1.dp)
         val canvasH=maxHeight
         val fontScale=LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val showJourney=native.route!=null
+        val showGauge=active||driveMode
+        val visible=buildSet{
+            if(active)add(CanvasWidget.TURN)
+            if(showJourney)add(CanvasWidget.JOURNEY)
+            if(showGauge)add(CanvasWidget.SPEED)
+        }
         val displayLayout=layout.fitForDisplay(canvasW.value,canvasH.value,mapOf(
             CanvasWidget.TURN to (if(externalActive)152f else 120f)*fontScale,
             CanvasWidget.JOURNEY to 100f*fontScale,
             CanvasWidget.SPEED to (if(driveMode)112f else 88f)*fontScale
-        ))
+        ),minimumWidths=mapOf(
+            CanvasWidget.TURN to (if(externalActive)264f else 248f)*fontScale,
+            CanvasWidget.JOURNEY to 240f*fontScale,
+            CanvasWidget.SPEED to (if(driveMode)112f else 88f)*fontScale
+        ),visible=visible)
         val compact=displayLayout==null
         val fitted=displayLayout?:layout
-        val showJourney=native.route!=null
-        val showGauge=active||driveMode
         val gaugeSize=if(driveMode)132.dp else 96.dp
         val integratedSpeed=compact&&showJourney&&showGauge&&canvasH<340.dp
         val instrument:@Composable (Modifier)->Unit={m->
@@ -92,38 +113,63 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         }
     }
 }
-@Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier,onCancel:()->Unit=onSave){
-    var draft by remember(layout){mutableStateOf(layout)}
-    var selected by remember{mutableStateOf(CanvasWidget.TURN)}
+@Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier,onCancel:()->Unit=onSave,surface:CanvasSurface=CanvasSurface.MAP,portrait:Boolean=false){
+    var draft by remember(layout,surface,portrait){mutableStateOf(layout)}
+    var selected by remember(surface,portrait){mutableStateOf(CanvasWidget.TURN)}
+    var blocked by remember{mutableStateOf(false)}
     val c=MaterialTheme.colorScheme
     val preset=CanvasPreset.valueOf(LocalShellStyle.current.name)
+    fun applyEdit(kind:CanvasWidget,rect:CanvasRect){
+        val next=rect.sanitized(kind)
+        val old=draft.widgets.getValue(kind)
+        val changed=draft.changed(kind,next)
+        blocked=changed==draft&&next!=old
+        draft=changed
+    }
     V4Backdrop(modifier.fillMaxSize().testTag("v4-canvas")){
         Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
-            val wide=maxWidth>=480.dp&&maxWidth>maxHeight
-            val preview:@Composable (Modifier)->Unit={m->BoxWithConstraints(m.clip(RoundedCornerShape(24.dp)).background(c.surfaceContainerLow).border(1.dp,c.outlineVariant,RoundedCornerShape(24.dp))){
+            val wide=maxWidth>=540.dp&&maxWidth>maxHeight
+            val preview:@Composable (Modifier)->Unit={m->BoxWithConstraints(m.clip(RoundedCornerShape(16.dp)).background(c.surfaceContainerLow).border(1.dp,c.outlineVariant,RoundedCornerShape(16.dp))){
                 val w=maxWidth;val h=maxHeight
-                Canvas(Modifier.fillMaxSize()){for(i in 0..12)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(size.width*i/12,0f),androidx.compose.ui.geometry.Offset(size.width*i/12,size.height));for(i in 0..6)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(0f,size.height*i/6),androidx.compose.ui.geometry.Offset(size.width,size.height*i/6))}
+                val density=LocalDensity.current
+                val widthPx=with(density){w.toPx()};val heightPx=with(density){h.toPx()}
+                Canvas(Modifier.fillMaxSize()){for(i in 0..12)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(size.width*i/12,0f),androidx.compose.ui.geometry.Offset(size.width*i/12,size.height));for(i in 0..8)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(0f,size.height*i/8),androidx.compose.ui.geometry.Offset(size.width,size.height*i/8))}
                 val latest by rememberUpdatedState(draft)
-                val change by rememberUpdatedState<(CanvasLayout)->Unit>({draft=it})
-                draft.widgets.forEach{(kind,r)->Box(Modifier.offset(w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(12.dp)).background(c.primaryContainer).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(12.dp)).clickable{selected=kind}.pointerInput(kind,w,h){detectDragGestures(onDragStart={selected=kind}){event,amount->event.consume();val start=latest.widgets.getValue(kind);change(latest.changed(kind,start.copy(x=start.x+amount.x/size.width*r.width,y=start.y+amount.y/size.height*r.height)))}}.testTag("canvas-widget-${kind.name}"),contentAlignment=Alignment.Center){Text(kind.label,style=MaterialTheme.typography.labelMedium,maxLines=2)}}
+                val change by rememberUpdatedState<(CanvasWidget,CanvasRect)->Unit>({kind,rect->applyEdit(kind,rect)})
+                draft.widgets.forEach{(kind,r)->Box(Modifier.offset(w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(8.dp)).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(8.dp)).clickable{selected=kind;blocked=false}.pointerInput(kind,widthPx,heightPx){
+                    detectDragGestures(onDragStart={selected=kind;blocked=false}){event,amount->
+                        event.consume();val start=latest.widgets.getValue(kind)
+                        change(kind,moveCanvasRect(start,amount.x,amount.y,widthPx,heightPx))
+                    }
+                }.testTag("canvas-widget-${kind.name}"),contentAlignment=Alignment.Center){
+                    Text(kind.label,style=MaterialTheme.typography.labelMedium,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                }}
             }}
             val editor:@Composable (Modifier)->Unit={m->Column(m.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                Text("Luma Canvas",style=MaterialTheme.typography.headlineMedium);Text("Map widgets · edit while parked",style=MaterialTheme.typography.bodySmall)
-                CanvasWidget.entries.forEach{w->FilterChip(selected==w,{selected=w},{Text(w.label)})}
+                Text(surface.label+" layout",style=MaterialTheme.typography.headlineMedium)
+                Text("${if(portrait)"Portrait" else "Landscape"} · ${preset.name.lowercase().replaceFirstChar{it.uppercase()}} · edit while parked",style=MaterialTheme.typography.bodySmall)
+                CanvasWidget.entries.forEach{w->FilterChip(selected==w,{selected=w;blocked=false},{Text(w.label)})}
                 val r=draft.widgets.getValue(selected)
                 Text("Width ${(r.width*100).roundToInt()}%")
-                Slider(r.width,{draft=draft.changed(selected,r.copy(width=it))},valueRange=.18f.. .8f,modifier=Modifier.testTag("canvas-width"))
+                Slider(r.width,{applyEdit(selected,r.copy(width=it))},valueRange=selected.minWidth..selected.maxWidth,modifier=Modifier.testTag("canvas-width"))
                 Text("Height ${(r.height*100).roundToInt()}%")
-                Slider(r.height,{draft=draft.changed(selected,r.copy(height=it))},valueRange=.18f.. .55f,modifier=Modifier.testTag("canvas-height"))
-                Text("Widgets cannot overlap or leave the safe area.",style=MaterialTheme.typography.bodySmall)
-                Text("The live map may adapt widget sizes on smaller displays.",style=MaterialTheme.typography.bodySmall)
+                Slider(r.height,{applyEdit(selected,r.copy(height=it))},valueRange=.18f.. .55f,modifier=Modifier.testTag("canvas-height"))
+                Text("Position · drag on preview or nudge")
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    listOf("←" to (-.025f to 0f),"↑" to (0f to -.025f),"↓" to (0f to .025f),"→" to (.025f to 0f)).forEach{(label,delta)->
+                        OutlinedButton(onClick={applyEdit(selected,r.copy(x=r.x+delta.first,y=r.y+delta.second))},
+                            modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(0.dp)){Text(label)}
+                    }
+                }
+                if(blocked)Text("Move blocked by another widget. Reposition it or reduce its size.",color=c.error,style=MaterialTheme.typography.bodySmall)
+                Text("Changes apply only to this screen, theme and orientation. On smaller displays LumaOS may safely enlarge widgets or use a compact layout.",style=MaterialTheme.typography.bodySmall)
             }}
             if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)){preview(Modifier.weight(1.4f).fillMaxHeight());editor(Modifier.weight(1f).fillMaxHeight())}
-            else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){preview(Modifier.fillMaxWidth().weight(.8f));editor(Modifier.fillMaxWidth().weight(1.2f))}
+            else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){preview(Modifier.fillMaxWidth().weight(1.1f));editor(Modifier.fillMaxWidth().weight(1f))}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-            TextButton(onClick={draft=CanvasLayout.default(preset)},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
+            TextButton(onClick={draft=CanvasLayout.default(preset,surface,portrait);blocked=false},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
             TextButton(onClick=onCancel,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}
             Button(onClick={onChange(draft);onSave()},modifier=Modifier.heightIn(min=48.dp)){Text("Save layout")}
         }

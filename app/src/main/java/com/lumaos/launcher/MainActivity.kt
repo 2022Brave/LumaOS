@@ -192,7 +192,12 @@ class MainActivity:ComponentActivity(){
     val glassOpacity=.84f
     val ambientGlow=.65f
     val portrait=androidx.compose.ui.platform.LocalConfiguration.current.orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    var canvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle))}
+    var canvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.MAP))}
+    var driveCanvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.DRIVE))}
+    var canvasTargetName by rememberSaveable{mutableStateOf(CanvasSurface.MAP.name)}
+    val canvasTarget=CanvasSurface.entries.firstOrNull{it.name==canvasTargetName}?:CanvasSurface.MAP
+    var canvasBack by rememberSaveable{mutableStateOf("Settings")}
+    fun editCanvas(surface:CanvasSurface){canvasTargetName=surface.name;canvasBack=page;page="Canvas"}
     val oldHomeKey=if(portrait)"home_portrait" else "home_landscape"
     val homeKey=oldHomeKey+"_"+shellStyle.name
     var homeOrder by remember(homeKey){mutableStateOf(normalizeHomeOrder(prefs.getString(homeKey+"_order",prefs.getString(oldHomeKey+"_order","")).orEmpty().split(",")))}
@@ -358,6 +363,7 @@ class MainActivity:ComponentActivity(){
         onDispose{lifecycle.removeObserver(observer)}
     }
     androidx.activity.compose.BackHandler(!fullScreen&&page!="Home"&&!(page=="Settings"&&settingsSection!=null)&&target==null&&preview==null&&!editCockpit&&!showPit&&saving==null&&editing==null&&deleting==null){page="Home"}
+    androidx.activity.compose.BackHandler(page=="Canvas"){page=canvasBack}
     androidx.activity.compose.BackHandler(fullScreen){immersive=false;revealEpoch++}
     androidx.activity.compose.BackHandler(visibleReview!=null){mapReview=null}
     val barController=remember(activity){androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)}
@@ -427,12 +433,16 @@ class MainActivity:ComponentActivity(){
                             "VehicleAnalytics"->V4VehicleAnalytics{page="Vehicle"}
                             "HomeEditor"->V4HomeEditor(homeOrder,homeScale,{next->homeOrder=next;prefs.edit().putString(homeKey+"_order",next.joinToString(",")).apply()},{next->homeScale=next;prefs.edit().putFloat(homeKey+"_scale",next).apply()},{page="Home"})
                             "VehicleDiagnostics"->V4Vehicle(onDiagnostics={},diagnostics=true)
-                            "Canvas"->V4CanvasEditor(canvasLayout,{next->canvasLayout=next;saveCanvas(prefs,portrait,next,shellStyle)},{page="Map"})
+                            "Canvas"->V4CanvasEditor(
+                                if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout else canvasLayout,
+                                {next->if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout=next else canvasLayout=next
+                                    saveCanvas(prefs,portrait,next,shellStyle,canvasTarget)},
+                                {page=canvasBack},onCancel={page=canvasBack},surface=canvasTarget,portrait=portrait)
                             "Cockpit"->if(modernShell)Box(Modifier.fillMaxSize().testTag("v4-drive")){
                                 sharedMap(Modifier.fillMaxSize())
-                                val overlayPadding=if(fullScreen)32.dp else 96.dp
+                                val overlayPadding=if(fullScreen)32.dp else 80.dp
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
-                                    V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive,driveMode=true,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue))
+                                    V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,externalActive=externalActive,driveMode=true,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue))
                                 }
                             }else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
@@ -474,7 +484,7 @@ class MainActivity:ComponentActivity(){
                             }
                             "Map"->if(modernShell)Box(Modifier.fillMaxSize()){
                                 sharedMap(Modifier.fillMaxSize())
-                                val overlayPadding=if(fullScreen)32.dp else 96.dp
+                                val overlayPadding=if(fullScreen)32.dp else 80.dp
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
                                     val review=visibleReview
                                     if(review!=null)DestinationReviewPanel(review,valid!=null,
@@ -689,7 +699,10 @@ class MainActivity:ComponentActivity(){
                                         }}
 
                                         if(modernShell)item{Button(onClick={page="HomeEditor"},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Customize Home layout")}}
-                                        if(modernShell)item{Button(onClick={page="Canvas"},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Luma Canvas · customise map widgets")}}
+                                        if(modernShell)item{
+                                            Button(onClick={editCanvas(CanvasSurface.MAP)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Customize Navigation layout")}
+                                            FilledTonalButton(onClick={editCanvas(CanvasSurface.DRIVE)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Customize Drive layout")}
+                                        }
                                         if(!modernShell)item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
                                         // Keep each selectable family in its own lazy item. Large nested
                                         // columns made off-screen options expensive and awkward to scroll.
@@ -835,7 +848,7 @@ class MainActivity:ComponentActivity(){
                 // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
                 val duration=if(overlayMap&&motionBudget.level>0)200 else 0
-                val dockReserve=if(fullScreen||overlayMap||searchKeyboard||modernShell&&page in setOf("Home","Map","Cockpit"))0.dp else if(modernShell)68.dp else if(side)68.dp else dockHeight
+                val dockReserve=if(fullScreen||overlayMap||searchKeyboard||modernShell&&page in setOf("Home","Map","Cockpit","Canvas","HomeEditor"))0.dp else if(modernShell)68.dp else if(side)68.dp else dockHeight
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 // Reserve visible bars once for both the dock and page. Descendants inherit
                 // consumed insets. Keep the immersive map stable during transient swipes.
@@ -848,7 +861,7 @@ class MainActivity:ComponentActivity(){
                     val startCutout=cutout.calculateStartPadding(direction)
                     val endCutout=cutout.calculateEndPadding(direction)
                     val showPersistentGuidance=!modernShell&&(nativeActive||externalActive)&&page !in setOf("Home","Cockpit","Map","Search")
-                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map","Cockpit","Music")
+                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map","Cockpit","Music","Canvas","HomeEditor")
                     content(Modifier.fillMaxSize().padding(
                         top=if(showPersistentGuidance)92.dp else if(showV4Header)48.dp else 0.dp,
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve+if(dockReserve>0.dp)startCutout else 0.dp else 0.dp,
@@ -884,10 +897,10 @@ class MainActivity:ComponentActivity(){
                             Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage,edgeStart=left)}
                         }
                     }else{
-                        AnimatedVisibility(visible=!fullScreen&&!searchKeyboard&&(!modernShell||page!="Home"),modifier=Modifier.align(Alignment.BottomCenter),
+                        AnimatedVisibility(visible=!fullScreen&&!searchKeyboard&&(!modernShell||page !in setOf("Home","Canvas","HomeEditor")),modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=if(page=="Map"||page=="Cockpit")28.dp else 0.dp))
+                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=if(page=="Map"||page=="Cockpit")8.dp else 0.dp))
                             else Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }

@@ -201,12 +201,13 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                 val grid:@Composable (Modifier)->Unit={m->
                     BoxWithConstraints(m){
                         val rowGap=8.dp
-                        val tileHeight=(((maxHeight-rowGap*(rows-1))/rows)*tileScale.coerceIn(.8f,1.25f)).coerceAtLeast(64.dp)
+                        val heights=homeRowHeights(maxHeight.value,rows,rowGap.value,tileScale)
+                        val tilesPerRow=if(expressiveHero)3 else columns
                         LazyVerticalGrid(GridCells.Fixed(columns),Modifier.fillMaxSize().testTag("home-grid"),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(rowGap)){
                             itemsIndexed(destinations,key={_,v->v.first},span={i,_->GridItemSpan(if(expressiveHero&&(i==0||i==5))2 else 1)}){i,(page,label)->
                                 val detail=when(page){"Map"->"Find a destination";"Phone"->if(phoneLinked)"Connected" else "Link phone";"Music"->media.title.ifBlank{"Phone & local audio"};"Cockpit"->"Live instruments";"Vehicle"->if(obdConnected)"OBD-II connected" else "Connect OBD-II";else->"Your favourites"}
                                 val accent=v4Accent(homeDestinations.indexOfFirst{it.first==page}.coerceAtLeast(0))
-                                ThemedHomeTile(style,page,label,detail,accent,i,tileHeight,{onSelect(page)},onEdit)
+                                ThemedHomeTile(style,page,label,detail,accent,i,heights[(i/tilesPerRow).coerceIn(heights.indices)].dp,{onSelect(page)},onEdit)
                             }
                         }
                     }
