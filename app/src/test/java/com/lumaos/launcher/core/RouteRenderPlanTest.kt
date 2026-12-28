@@ -66,6 +66,28 @@ class RouteRenderPlanTest{
         assertTrue(static.startsWith("{\"type\":\"FeatureCollection\",\"features\":["))
         assertTrue(static.endsWith("]}"))
     }
+    @Test fun googleOverlayUsesBoundedStaticChunksAndPreservesEveryVertex(){
+        val r=dense(20000)
+        val plan=RouteRenderPlan(r,maxEdges=2048,targetChunkCount=48)
+        assertTrue(plan.chunks.size<=60)
+        assertTrue(plan.chunks.all{it.last-it.first<=2048})
+        for(m in listOf(1.0,1234.0,10000.5,r.lengthM-1)){
+            val cut=plan.cut(m)
+            assertTrue(cut.partial.size<=2049)
+            val actual=buildList{
+                addAll(cut.partial)
+                plan.chunks.drop(cut.firstCompleteChunk).forEach{chunk->
+                    val tail=r.points.subList(chunk.first,chunk.last+1)
+                    addAll(if(lastOrNull()==tail.first())tail.drop(1)else tail)
+                }
+            }
+            val expected=remainingRoutePoints(r,m)
+            assertEquals(expected.size,actual.size)
+            assertEquals(0.0,distance(expected.first(),actual.first()),.01)
+            assertEquals(expected.drop(1),actual.drop(1))
+            assertEquals(r.points.last(),actual.last())
+        }
+    }
     @Test fun longStaticBuildCooperativelyCancels(){
         val r=dense()
         var checks=0
