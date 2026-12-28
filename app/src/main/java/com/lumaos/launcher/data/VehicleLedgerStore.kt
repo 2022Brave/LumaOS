@@ -8,16 +8,19 @@ import org.json.JSONObject
 /** Local, explicit user entries; never writes vehicle ECU data. */
 class VehicleLedgerStore(context:Context){
     private val prefs=context.applicationContext.getSharedPreferences("vehicle_ledger",Context.MODE_PRIVATE)
-    fun entries():List<RefuelEntry> = runCatching{
+    private fun readEntries():List<RefuelEntry> {
         val json=JSONArray(prefs.getString("refuels","[]"))
-        List(json.length()){i->json.getJSONObject(i).let{RefuelEntry(it.getString("id"),it.getLong("at"),it.getDouble("km"),it.getDouble("litres"),it.getDouble("cost"),it.getBoolean("full"))}}.filter{it.valid()}
-    }.getOrDefault(emptyList())
-    fun append(entry:RefuelEntry):Boolean{
+        return List(json.length()){i->json.getJSONObject(i).let{RefuelEntry(it.getString("id"),it.getLong("at"),it.getDouble("km"),it.getDouble("litres"),it.getDouble("cost"),it.getBoolean("full"))}}.filter{it.valid()}
+    }
+    fun entries():List<RefuelEntry> = runCatching{readEntries()}.getOrDefault(emptyList())
+    @Synchronized fun append(entry:RefuelEntry):Boolean{
         if(!entry.valid())return false
-        val list=entries()
-        if(list.size>=5000||list.any{it.id==entry.id}||list.maxByOrNull{it.timeMs}?.let{entry.timeMs<it.timeMs||entry.odometerKm<it.odometerKm}==true)return false
+        val list=runCatching{readEntries()}.getOrElse{return false}
+        if(list.size>=5000||list.any{it.id==entry.id})return false
+        val ordered=(list+entry).sortedWith(compareBy<RefuelEntry>{it.timeMs}.thenBy{it.odometerKm})
+        if(ordered.zipWithNext().any{(a,b)->b.odometerKm<a.odometerKm})return false
         val array=JSONArray()
-        (list+entry).forEach{array.put(JSONObject().put("id",it.id).put("at",it.timeMs).put("km",it.odometerKm).put("litres",it.litres).put("cost",it.cost).put("full",it.full))}
+        ordered.forEach{array.put(JSONObject().put("id",it.id).put("at",it.timeMs).put("km",it.odometerKm).put("litres",it.litres).put("cost",it.cost).put("full",it.full))}
         return prefs.edit().putString("refuels",array.toString()).commit()
     }
     fun tank()=prefs.getString("tank","").orEmpty()

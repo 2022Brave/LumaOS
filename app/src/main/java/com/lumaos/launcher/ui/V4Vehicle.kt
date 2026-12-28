@@ -44,7 +44,7 @@ import kotlinx.coroutines.CancellationException
     val now by produceState(initialValue=SystemClock.elapsedRealtime()){while(true){value=SystemClock.elapsedRealtime();delay(1000)}}
     val c=MaterialTheme.colorScheme
     val style=LocalShellStyle.current
-    fun value(pid:Int):String{val parameter=obdParameters.first{it.pid==pid};val v=state.value(pid,now)?:return "—";val shown=if(parameter.unit in listOf("V","g/s","L/h","%"))String.format(java.util.Locale.getDefault(),"%.1f",v) else v.toInt().toString();return "$shown ${parameter.unit}"}
+    fun value(pid:Int):String{val parameter=obdParameters.first{it.pid==pid};val v=state.value(pid,now)?:return "—";val shown=if(parameter.unit=="ratio")String.format(java.util.Locale.getDefault(),"%.3f",v) else if(parameter.unit in listOf("V","g/s","L/h","%"))String.format(java.util.Locale.getDefault(),"%.1f",v) else v.toInt().toString();return "$shown ${parameter.unit}"}
     V4Backdrop(modifier.fillMaxSize().testTag(if(diagnostics)"v4-obd-diagnostics" else "v4-vehicle")){
         LazyColumn(Modifier.fillMaxSize().padding(horizontal=8.dp).testTag("vehicle-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(diagnostics)"Vehicle diagnostics" else "Engine",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)FilledTonalButton(onClick=onDiagnostics,modifier=Modifier.heightIn(min=48.dp)){Text("Diagnostics")}}}
