@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## 4.4.5 (candidate)
+- Bounded authenticated LumaFIN recovery with a fresh fuel snapshot on reconnect; no new sharing without the active session's explicit consent.
+- Reconnect the selected OBD scanner with backoff and clear stale readings when ECU data disappears.
+- Confirm same-amount nearby manual refuel matches without adding a duplicate; preserve measured litres, odometer and historical cost, flag linked refunds for review.
+- Break trip integration across gaps and direct/relayed source changes; preserve map, media, themes and signing.
+
 ## 4.4.4 (candidate)
 - Validate automatic reroute and recovered journey against a fresh measured position before replacing navigation. Wait briefly for confirmed late route acquisition; retain original geometry and historical estimate if the result is obsolete.
 - Improve bonded Phone Link reconnect behavior: distinguish switched-off Bluetooth from removed pairing/permissions, reset backoff after stable sessions, and stop on explicit disconnect.

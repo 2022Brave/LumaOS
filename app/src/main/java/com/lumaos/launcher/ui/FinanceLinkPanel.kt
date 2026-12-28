@@ -53,7 +53,7 @@ import java.util.Locale
         Text("LumaFIN · fuel & trip sync",style=MaterialTheme.typography.titleLarge)
         Text(state.detail,color=MaterialTheme.colorScheme.primary)
         if(!state.running){
-            Text("While parked, choose your paired phone. Enter the displayed code in LumaFIN. Only confirmed INR fuel payments and read-only OBD readings are shared.")
+            Text("While parked, choose your paired phone. Enter the displayed code in LumaFIN. If the connection drops, the active session retries for up to 10 minutes. Only confirmed INR fuel payments and read-only OBD readings are shared.")
             if(!CarPeers.permitted(context)&&Build.VERSION.SDK_INT>=31)Button(onClick={permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}){Text("Allow Nearby devices")}
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 peers.forEach{p->FilterChip(selected=peer==p.address,onClick={peer=p.address},label={Text(p.name)})}
@@ -74,7 +74,7 @@ import java.util.Locale
             Text(java.text.DateFormat.getDateTimeInstance().format(Date(data.receivedAt)),style=MaterialTheme.typography.bodySmall)
             Text(String.format(Locale.getDefault(),"₹%.2f · %d synced fuel payments",batch.payments.sumOf{it.netMinor}/100.0,batch.payments.size),style=MaterialTheme.typography.headlineSmall)
             if(batch.truncated)Text("Latest ${batch.payments.size} of ${batch.totalCount}; total covers this snapshot only.")
-            Text("Separate from refuel history. Litres and odometer must be entered to calculate recorded mileage.",style=MaterialTheme.typography.bodySmall)
+            Text("Link an existing refuel or enter actual litres and odometer. Payment amounts alone cannot calculate mileage.",style=MaterialTheme.typography.bodySmall)
             TextButton(onClick={expand=!expand}){Text(if(expand)"Hide fuel payments" else "View fuel payments")}
             if(expand)batch.payments.sortedByDescending{it.atMs}.take(limit).forEach{p->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
@@ -82,7 +82,7 @@ import java.util.Locale
                         Text(String.format(Locale.getDefault(),"₹%.2f",p.netMinor/100.0))
                         Text(DateFormat.getDateInstance().format(Date(p.atMs)),style=MaterialTheme.typography.bodySmall)
                     }
-                    if(p.netMinor>0)TextButton(onClick={onUsePayment(p)},modifier=Modifier.heightIn(min=48.dp)){Text("Use for refuel")}
+                    TextButton(onClick={onUsePayment(p)},modifier=Modifier.heightIn(min=48.dp)){Text(if(p.netMinor>0)"Use for refuel" else "Review refund")}
                 }
             }
             if(expand&&batch.payments.size>limit)TextButton(onClick={limit=(limit+20).coerceAtMost(batch.payments.size)}){Text("Show more payments")}

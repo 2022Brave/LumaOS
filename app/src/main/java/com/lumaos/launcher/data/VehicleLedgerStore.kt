@@ -2,6 +2,8 @@ package com.lumaos.launcher.data
 
 import android.content.Context
 import com.lumaos.launcher.core.RefuelEntry
+import com.lumaos.launcher.core.associateFuelPayment
+import com.luma.shared.carlink.FuelPayment
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -19,6 +21,14 @@ class VehicleLedgerStore(context:Context){
         if(list.size>=5000||list.any{it.id==entry.id})return false
         val ordered=(list+entry).sortedWith(compareBy<RefuelEntry>{it.timeMs}.thenBy{it.odometerKm})
         if(ordered.zipWithNext().any{(a,b)->b.odometerKm<a.odometerKm})return false
+        return writeEntries(ordered)
+    }
+    @Synchronized fun linkExisting(manualId:String,payment:FuelPayment):Boolean{
+        val list=runCatching{readEntries()}.getOrElse{return false}
+        val updated=associateFuelPayment(list,manualId,payment)?:return false
+        return writeEntries(updated)
+    }
+    private fun writeEntries(ordered:List<RefuelEntry>):Boolean{
         val array=JSONArray()
         ordered.forEach{array.put(JSONObject().put("id",it.id).put("at",it.timeMs).put("km",it.odometerKm).put("litres",it.litres).put("cost",it.cost).put("full",it.full))}
         return prefs.edit().putString("refuels",array.toString()).commit()
