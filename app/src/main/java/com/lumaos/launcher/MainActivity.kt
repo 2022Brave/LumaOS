@@ -27,6 +27,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
 import android.view.MotionEvent
+import android.view.KeyEvent
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.*
@@ -81,6 +82,26 @@ class MainActivity:ComponentActivity(){
         }
         return super.dispatchTouchEvent(event)
     }
+    private val remoteMediaKeys=MediaKeyPressGate()
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean{
+        val action=when(event.keyCode){
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE->"toggle"
+            KeyEvent.KEYCODE_MEDIA_PLAY->"play"
+            KeyEvent.KEYCODE_MEDIA_PAUSE->"pause"
+            KeyEvent.KEYCODE_MEDIA_NEXT->"next"
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS->"previous"
+            else->null
+        }
+        if(action!=null){
+            val consumed=when(event.action){
+                KeyEvent.ACTION_DOWN->remoteMediaKeys.down(event.deviceId,event.keyCode,event.repeatCount,event.downTime){MediaBridge.remoteHardwareCommand(action)}
+                KeyEvent.ACTION_UP->remoteMediaKeys.up(event.deviceId,event.keyCode)
+                else->false
+            }
+            if(consumed)return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
     private val vm:LumaViewModel by lazy { NavigationOwner.model(application) }
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){vm.gps.stop();vm.gps.start()}
     override fun onCreate(savedInstanceState:Bundle?){
@@ -97,7 +118,7 @@ class MainActivity:ComponentActivity(){
         setContent{LumaApp(this,vm,devicePerformance,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
     }
     override fun onStart(){super.onStart();vm.setForeground(true)}
-    override fun onStop(){vm.setForeground(false);super.onStop()}
+    override fun onStop(){remoteMediaKeys.clear();vm.setForeground(false);super.onStop()}
     private fun chooseHome(){
         // Debug builds must not replace the production launcher by accident.
         if(BuildConfig.DEBUG)return
@@ -122,7 +143,8 @@ class MainActivity:ComponentActivity(){
     val launcherCatalog=remember{LauncherCatalog(context)}
     val automotive=remember{AutomotiveMonitor(context)}
     val automotiveStatus by automotive.state.collectAsStateWithLifecycle()
-    var performanceMode by remember{mutableStateOf(PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:PerformanceMode.ADAPTIVE)}
+    val edition=remember{BuildEdition.parse(BuildConfig.LUMA_EDITION)}
+    var performanceMode by remember{mutableStateOf(editionPerformanceMode(edition,PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:editionDefaultMode(edition)))} 
     var device by remember{mutableStateOf(performance.snapshot())}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     var autoDownload by remember{mutableStateOf(prefs.getBoolean("auto_update_download",true))}
@@ -147,7 +169,7 @@ class MainActivity:ComponentActivity(){
         }
         true
     }
-    var experimentalOptics by remember{mutableStateOf(prefs.getBoolean("experimental_map_optics",false))}
+    var experimentalOptics by remember{mutableStateOf(prefs.getBoolean("water_drop_optics",edition==BuildEdition.ULTRA))}
     val ota=remember{OtaController.get(context)}
     LaunchedEffect(lifecycle,autoDownload){
         var attempted=false
@@ -281,7 +303,12 @@ class MainActivity:ComponentActivity(){
     val canStyle=true
     val dashboardInfo by rememberDashboardInfoState(dashboard,fixes,nativeActive,externalActive)
     // Do not oscillate the whole UI between animation tiers as a stationary GPS fix expires.
-    val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,!nativeHasRoute&&!externalActive)
+    val motionBudget=editionMotionBudget(edition,performanceMode,cockpit.motion,device,!nativeHasRoute&&!externalActive)
+    val stoppedForOptics by remember(presentation.valid){derivedStateOf{
+        val f=presentation.valid.value
+        f!=null&&f.accuracyM<=15f&&f.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
+    }}
+    val mapOptics=experimentalOptics&&stoppedForOptics&&shellStyle==ShellStyle.GLASS&&editionMapOpticsAllowed(edition,android.os.Build.VERSION.SDK_INT,device,motionBudget)
     // Never change layer topology simply because a GPS speed reading oscillates at rest.
     val uiMotion=when{
         page=="Music" -> motionBudget
@@ -377,7 +404,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides false,LocalOpticalLevel provides motionBudget.level,LocalWaterDropMapOptics provides mapOptics,LocalMapOpticalPixels provides mapOpticalPixelBudget(device.memoryMb),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow){
     // The old per-second dashboard recomposition also happened to drive auto-night.
     // Keep that feature independent of GPS, media and the clock shown on Cockpit.
     var hour by remember(themeMode){mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))}
@@ -733,12 +760,14 @@ class MainActivity:ComponentActivity(){
                                         item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
                                     }
                                     SettingsSection.PERFORMANCE->{
-                                        item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
+                                        item{Text("LumaOS ${edition.label}",style=MaterialTheme.typography.titleMedium)}
+                                        if(edition==BuildEdition.LITE)item{Text("Lite: optional motion disabled; shared navigation, media and OBD remain available.",style=MaterialTheme.typography.bodySmall)}
+                                        else item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
                                         item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Experimental texture renderer");Text("Optional TextureView renderer, applied on next map creation. Default uses the lightweight SurfaceView. Optical effects are paused for stability testing.",style=MaterialTheme.typography.bodySmall)}
-                                            Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("experimental_map_optics",it).apply()},enabled=device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)
+                                            Column(Modifier.weight(1f)){Text("Water Drop map optics");Text("Free-map control rail uses a settled snapshot only with a precise near-stationary fix, outside active guidance, and with sufficient hardware headroom. Google maps and driving retain the normal renderer.",style=MaterialTheme.typography.bodySmall)}
+                                            Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("water_drop_optics",it).apply()},enabled=edition!=BuildEdition.LITE&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=33)
                                         }}
-                                        item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
+                                        item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled&&edition!=BuildEdition.LITE,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()},enabled=edition!=BuildEdition.LITE)}}
                                     }
                                     SettingsSection.PERMISSIONS->{
                                         item{

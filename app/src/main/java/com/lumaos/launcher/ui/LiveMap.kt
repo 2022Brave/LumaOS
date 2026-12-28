@@ -143,7 +143,9 @@ val LocalMapNightDim=compositionLocalOf{0}
     var idleRevision by remember{mutableIntStateOf(0)}
     var mapGlass by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
     var capturePending by remember{mutableStateOf(false)}
-    val glassAllowed=experimental&&route==null&&mapGlassCaptureAllowed(Build.VERSION.SDK_INT,motion.level,viewportWidth,viewportHeight,hardware,cameraMoving)
+    var lastCaptureAt by remember{mutableLongStateOf(-5000L)}
+    val glassAllowed=LocalWaterDropMapOptics.current&&route==null&&
+        mapGlassCaptureAllowed(Build.VERSION.SDK_INT,LocalOpticalLevel.current,viewportWidth,viewportHeight,hardware,cameraMoving,LocalMapOpticalPixels.current)
     val latestGlassAllowed by rememberUpdatedState(glassAllowed)
     val immersive=LocalImmersiveMap.current
     val renderDistance=routeRenderDistance(route,progress)
@@ -357,9 +359,10 @@ val LocalMapNightDim=compositionLocalOf{0}
         mapGlass=null
         if(!ready||!glassAllowed||immersive)return@LaunchedEffect
         // Debounce readback until the camera has stopped. At most one outstanding snapshot.
-        delay(1000)
+        delay(maxOf(1000L,5000L-(android.os.SystemClock.elapsedRealtime()-lastCaptureAt)))
         val m=map?:return@LaunchedEffect
-        if(capturePending)return@LaunchedEffect
+        if(capturePending||closed||!latestGlassAllowed)return@LaunchedEffect
+        lastCaptureAt=android.os.SystemClock.elapsedRealtime()
         val revision=idleRevision
         val generation=styleGeneration
         capturePending=true

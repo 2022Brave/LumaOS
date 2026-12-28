@@ -17,7 +17,9 @@ import java.io.DataOutputStream
 import java.security.SecureRandom
 
 data class FinanceLinkState(val running:Boolean=false,val connected:Boolean=false,val code:String?=null,
-    val detail:String="Not connected",val lastSync:Long=0L)
+    val detail:String="Not connected",val lastSync:Long=0L,
+    val obdReplies:Long=0L,val lastObdReplyAt:Long=0L,val lastFreshPidCount:Int=0,
+    val lastObdSource:String="Unavailable",val fuelSnapshots:Long=0L)
 object FinanceLink{
     internal val mutable=MutableStateFlow(FinanceLinkState())
     val state=mutable.asStateFlow()
@@ -90,6 +92,7 @@ class FinanceLinkService:Service(){
                         handshaking=false
                         retry.ready();connectionStarted=SystemClock.elapsedRealtime()
                         publish(FinanceLink.state.value.copy(running=true,connected=true,code=null,detail="LumaFIN connected"))
+                        EventLog.record("CARLINK","authenticated")
                         while(!stopping){
                             link.deadline(15000){
                                 val request=CarLinkProtocol.read(input) as? CarLinkProtocol.Request?:error("Unexpected message")
@@ -99,15 +102,26 @@ class FinanceLinkService:Service(){
                                     val wall=System.currentTimeMillis()
                                     saved=runCatching{store.save(batch,wall)}.getOrDefault(false)
                                     publish(FinanceLink.state.value.copy(detail=if(saved)"Fuel payments synced · OBD live when available" else "Fuel snapshot could not be stored",
-                                        lastSync=if(saved)wall else FinanceLink.state.value.lastSync))
+                                        lastSync=if(saved)wall else FinanceLink.state.value.lastSync,
+                                        fuelSnapshots=FinanceLink.state.value.fuelSnapshots+(if(saved)1 else 0)))
+                                    EventLog.record("CARLINK",if(saved)"fuel_snapshot_saved count=${batch.payments.size}" else "fuel_snapshot_store_failed")
                                 }
-                                CarLinkProtocol.write(output,CarLinkProtocol.Reply(saved,obdSnapshot()))
+                                val obd=obdSnapshot()
+                                CarLinkProtocol.write(output,CarLinkProtocol.Reply(saved,obd))
+                                val prior=FinanceLink.state.value
+                                val source=when{!obd.connected->"Unavailable";obd.relayed->"Phone relay";else->"Direct scanner"}
+                                // Sent, not a claim that the receiving app persisted these values.
+                                publish(prior.copy(obdReplies=prior.obdReplies+1,lastObdReplyAt=System.currentTimeMillis(),
+                                    lastFreshPidCount=obd.readings.size,lastObdSource=source))
+                                if(prior.lastObdSource!=source||(prior.lastFreshPidCount==0)!=(obd.readings.isEmpty()))
+                                    EventLog.record("CARLINK","obd_reply source=$source fresh=${obd.readings.size}")
                             }
                         }
                     }catch(_:Exception){
                         if(stopping)break
                         // Never keep accepting guesses after a failed protocol/PIN handshake.
-                        if(handshaking){result="Authentication failed · restart pairing on both apps";break}
+                        if(handshaking){EventLog.record("CARLINK","authentication_failed");result="Authentication failed · restart pairing on both apps";break}
+                        if(connectionStarted>0)EventLog.record("CARLINK","link_lost")
                         val now=SystemClock.elapsedRealtime()
                         if(connectionStarted>0&&now-connectionStarted>=20000L)failures=0
                         retry.lost(now)
