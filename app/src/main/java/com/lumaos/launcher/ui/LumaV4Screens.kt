@@ -2,6 +2,10 @@ package com.lumaos.launcher.ui
 
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -46,6 +50,24 @@ import kotlinx.coroutines.flow.collect
 val LocalLumaV4 = staticCompositionLocalOf { false }
 val LocalV4Opacity = staticCompositionLocalOf { .78f }
 val LocalV4Glow = staticCompositionLocalOf { .55f }
+val LocalV4DecorativeMotion = staticCompositionLocalOf { false }
+
+/** A bounded native ambient field, sampled from real artwork; no looping shader or grain bitmap. */
+@Composable private fun V4MusicAtmosphere(accent:Color,style:ShellStyle,modifier:Modifier=Modifier){
+    val dark=LocalLumaDark.current
+    val animated=LocalV4DecorativeMotion.current&&LocalMotionBudget.current.level>=2
+    val tone=if(animated)animateColorAsState(accent,tween(260,easing=CubicBezierEasing(.22f,1f,.36f,1f)),label="Artwork ambient color")
+        else rememberUpdatedState(accent)
+    val glow=LocalV4Glow.current.coerceIn(0f,1f)
+    val strength=(if(style==ShellStyle.GLASS) .48f else .29f)*(if(dark)1f else .42f)*glow
+    if(strength>0f)Box(modifier.drawWithCache{
+        val w=size.width.coerceAtLeast(1f);val h=size.height.coerceAtLeast(1f)
+        val tint=tone.value
+        val upper=Brush.radialGradient(listOf(tint.copy(alpha=strength),Color.Transparent),Offset(w*.18f,h*.16f),maxOf(w*.76f,h*.70f))
+        val lower=Brush.radialGradient(listOf(tint.copy(alpha=strength*.46f),Color.Transparent),Offset(w*.87f,h*.82f),maxOf(w*.57f,h*.52f))
+        onDrawBehind{drawRect(upper);if(style==ShellStyle.GLASS)drawRect(lower)}
+    })
+}
 
 @Composable fun V4Backdrop(modifier:Modifier=Modifier, content:@Composable BoxScope.()->Unit){
     val c=MaterialTheme.colorScheme; val glow=LocalV4Glow.current
@@ -59,7 +81,7 @@ val LocalV4Glow = staticCompositionLocalOf { .55f }
     val c=MaterialTheme.colorScheme
     val style=LocalShellStyle.current
     val alpha=LocalV4Opacity.current.coerceIn(.72f,.95f)
-    val shape=when(style){ShellStyle.RETRO->CutCornerShape(4.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(28.dp);ShellStyle.GLASS->RoundedCornerShape(28.dp)}
+    val shape=when(style){ShellStyle.RETRO->CutCornerShape(4.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(topStart=28.dp,topEnd=16.dp,bottomStart=16.dp,bottomEnd=28.dp);ShellStyle.GLASS->RoundedCornerShape(28.dp)}
     val fill=when(style){
         ShellStyle.RETRO->Brush.verticalGradient(listOf(c.surface.copy(alpha=.98f),c.background.copy(alpha=.98f)))
         ShellStyle.EXPRESSIVE->Brush.verticalGradient(listOf(c.surfaceContainerHigh.copy(alpha=.98f),c.surface.copy(alpha=.98f)))
@@ -272,6 +294,13 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     val selected=when(page){"Search","Saved"->"Map";"Canvas","HomeEditor","Settings","Control"->"Home";"VehicleAnalytics","VehicleDiagnostics"->"Vehicle";else->page}
     val c=MaterialTheme.colorScheme
     val style=LocalShellStyle.current
+    // Animate only the visual focus, never tab bounds, selected semantics or touch response.
+    val animateFocus=LocalV4DecorativeMotion.current&&LocalMotionBudget.current.level>0&&style!=ShellStyle.RETRO
+    val focusShape=when(style){
+        ShellStyle.RETRO->CutCornerShape(4.dp)
+        ShellStyle.EXPRESSIVE->RoundedCornerShape(topStart=20.dp,topEnd=12.dp,bottomStart=12.dp,bottomEnd=20.dp)
+        ShellStyle.GLASS->RoundedCornerShape(24.dp)
+    }
     BoxWithConstraints(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
         // Narrow displays keep one row with fewer entries; every page remains on Home.
         val pages=if(maxWidth<376.dp)listOf("Home","Map","Music","Vehicle","Apps")else all
@@ -279,7 +308,22 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
             Row(Modifier.fillMaxWidth().padding(4.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)){
                 pages.forEach{p->
                     val active=selected==p
-                    Column(Modifier.weight(1f).height(52.dp).clip(if(style==ShellStyle.RETRO)CutCornerShape(4.dp)else RoundedCornerShape(20.dp)).background(if(active)c.primary.copy(alpha=if(style==ShellStyle.EXPRESSIVE).28f else .15f) else Color.Transparent).selectable(active,role=Role.Tab,onClick={onSelect(p)}).semantics{contentDescription=p},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                    val target=if(active)1f else 0f
+                    val focus=if(animateFocus)animateFloatAsState(target,tween(180,easing=CubicBezierEasing(.22f,1f,.36f,1f)),label="Dock focus").value else target
+                    val tintAlpha=when(style){ShellStyle.RETRO->.13f;ShellStyle.EXPRESSIVE->.28f;ShellStyle.GLASS->.19f}
+                    Column(Modifier.weight(1f).height(52.dp).clip(focusShape)
+                        .drawWithCache{
+                            val center=size.width*.5f;val half=minOf(size.width*.19f,12.dp.toPx())
+                            val radius=2.dp.toPx();val markerY=size.height-3.dp.toPx()
+                            val sheen=Brush.verticalGradient(listOf(c.primary.copy(alpha=tintAlpha*focus),c.primary.copy(alpha=tintAlpha*focus*.48f)))
+                            onDrawBehind{
+                                if(focus>0f){
+                                    if(style==ShellStyle.GLASS)drawRect(sheen)else drawRect(c.primary.copy(alpha=tintAlpha*focus))
+                                    drawLine(c.primary.copy(alpha=focus),Offset(center-half,markerY),Offset(center+half,markerY),radius,cap=StrokeCap.Round)
+                                }
+                            }
+                        }
+                        .selectable(active,role=Role.Tab,onClick={onSelect(p)}).semantics{contentDescription=p},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                         if(p=="Vehicle"||p=="Phone")V4Glyph(p,Modifier.size(22.dp),if(active)c.primary else c.onSurfaceVariant)else DockGlyph(p,active,false)
                         Text(when(p){"Cockpit"->"Drive";"Map"->"Maps";else->p},style=MaterialTheme.typography.labelSmall,color=if(active)c.primary else c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
@@ -395,7 +439,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     val artAccent=remember(artwork){artworkAccent(artwork)}?:c.primary
     val style=LocalShellStyle.current
     V4Backdrop(modifier.fillMaxSize().testTag("full-music-panel")){
-        if(artwork!=null&&style!=ShellStyle.RETRO)Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(artAccent.copy(alpha=if(style==ShellStyle.GLASS).55f else .30f),c.background))))
+        if(artwork!=null&&style!=ShellStyle.RETRO)V4MusicAtmosphere(artAccent,style,Modifier.matchParentSize())
         BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp).testTag("music-layout-${style.name}")){
             val availableHeight=maxHeight
             val wide=maxWidth>=440.dp&&maxWidth>maxHeight*1.12f

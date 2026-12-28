@@ -18,4 +18,18 @@ class BuildEditionTest{
         assertFalse(editionMapOpticsAllowed(BuildEdition.ULTRA,35,fast.copy(reportedThermal=null),MotionBudget(3,144f)))
         assertTrue(editionMapOpticsAllowed(BuildEdition.ULTRA,35,fast,MotionBudget(3,144f)))
     }
+    @Test fun decorativeMotionRequiresVerifiedStopAndHeadroom(){
+        val full=MotionBudget(3,144f)
+        assertTrue(editionPolishAllowed(BuildEdition.ULTRA,fast,full,true,false))
+        assertTrue(editionPolishAllowed(BuildEdition.UNIVERSAL,fast,full,true,false))
+        assertFalse(editionPolishAllowed(BuildEdition.LITE,fast,full,true,false))
+        assertFalse(editionPolishAllowed(BuildEdition.ULTRA,fast,full,false,false))
+        assertFalse(editionPolishAllowed(BuildEdition.ULTRA,fast,full,true,true))
+        assertFalse(editionPolishAllowed(BuildEdition.ULTRA,fast.copy(memoryMb=4096),full,true,false))
+        assertFalse(editionPolishAllowed(BuildEdition.ULTRA,fast.copy(memoryPressure=true),full,true,false))
+        assertFalse(editionPolishAllowed(BuildEdition.ULTRA,fast.copy(powerSave=true),full,true,false))
+        assertFalse(editionPolishAllowed(BuildEdition.ULTRA,fast.copy(reportedThermal=null),full,true,false))
+        assertFalse(editionPolishAllowed(BuildEdition.ULTRA,fast.copy(thermal=2,reportedThermal=2),full,true,false))
+        assertFalse(editionPolishAllowed(BuildEdition.ULTRA,fast,MotionBudget(1,60f),true,false))
+    }
 }
