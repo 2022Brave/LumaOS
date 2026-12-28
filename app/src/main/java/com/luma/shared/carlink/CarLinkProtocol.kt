@@ -103,9 +103,13 @@ data class TripTotals(val durationMs:Long=0,val speedCoverageMs:Long=0,val fuelC
 class CarTripAccumulator(private val startedAt:Long){
     private data class Sample(val at:Long,val speed:Float?,val rate:Float?)
     private var previous:Sample?=null
+    private var previousSource:Boolean?=null
     private var totals=TripTotals()
     fun observe(s:ObdSnapshot,at:Long,roundTripMs:Long){
         if(at<startedAt||previous?.let{at<=it.at}==true)return
+        if(!s.connected||!s.valid()){breakContinuity();return}
+        if(previousSource!=null&&previousSource!=s.relayed)breakContinuity()
+        previousSource=s.relayed
         val extra=roundTripMs.takeIf{it in 0..3000}?:30001
         val current=Sample(at,s.value(0x0D,extra,5000),s.value(0x5E,extra,5000))
         val p=previous;previous=current
@@ -121,6 +125,6 @@ class CarTripAccumulator(private val startedAt:Long){
             commonKm=totals.commonKm+if(km!=null&&litres!=null)km else 0.0,
             commonLitres=totals.commonLitres+if(km!=null&&litres!=null)litres else 0.0)
     }
-    fun breakContinuity(){previous=null}
+    fun breakContinuity(){previous=null;previousSource=null}
     fun snapshot(now:Long)=totals.copy(durationMs=(now-startedAt).coerceAtLeast(0))
 }

@@ -15,6 +15,16 @@ data class CarPeer(val address:String,val name:String)
 object CarPeers{
     fun permitted(c:Context)=Build.VERSION.SDK_INT<31||c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED
     @SuppressLint("MissingPermission")
+    fun availability(c:Context,peer:String):CarPeerAvailability{
+        if(!permitted(c))return CarPeerAvailability.PERMISSION_REVOKED
+        return try{
+            val a=c.getSystemService(BluetoothManager::class.java)?.adapter?:return CarPeerAvailability.NO_ADAPTER
+            if(!a.isEnabled)CarPeerAvailability.RADIO_OFF
+            else if(a.bondedDevices.any{it.address.equals(peer,true)})CarPeerAvailability.READY else CarPeerAvailability.UNPAIRED
+        }catch(_:SecurityException){CarPeerAvailability.PERMISSION_REVOKED}
+        catch(_:Exception){CarPeerAvailability.NO_ADAPTER}
+    }
+    @SuppressLint("MissingPermission")
     fun list(c:Context):List<CarPeer> = runCatching{
         if(!permitted(c))return emptyList()
         c.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty()
@@ -37,20 +47,21 @@ class CarLinkTransport:Closeable{
     }
     private fun paired(a:BluetoothAdapter,peer:String)=a.bondedDevices.firstOrNull{it.address.equals(peer,true)}?:error("Pair the selected device first")
     @Synchronized private fun attach(s:BluetoothSocket){if(closed){s.close();error("Sync stopped")};socket=s}
-    fun listen(c:Context,peer:String):BluetoothSocket{
+    fun listen(c:Context,peer:String,waitMs:Long=120000L):BluetoothSocket{
         val a=adapter(c);paired(a,peer)
         val listener=a.listenUsingRfcommWithServiceRecord("Luma car finance",uuid)
         synchronized(this){if(closed){listener.close();error("Sync stopped")};server=listener}
         try{
-            val incoming=deadline(120000){listener.accept(120000)}
+            val timeout=waitMs.coerceIn(1,120000).toInt()
+            val incoming=deadline(timeout.toLong()){listener.accept(timeout)}
             attach(incoming)
             require(incoming.remoteDevice.address.equals(peer,true)&&incoming.remoteDevice.bondState==BluetoothDevice.BOND_BONDED){"Unexpected Bluetooth peer"}
             return incoming
         }finally{runCatching{listener.close()};server=null}
     }
-    fun connect(c:Context,peer:String):BluetoothSocket{
+    fun connect(c:Context,peer:String,waitMs:Long=15000L):BluetoothSocket{
         val s=paired(adapter(c),peer).createRfcommSocketToServiceRecord(uuid);attach(s)
-        deadline(15000){s.connect()};return s
+        deadline(waitMs.coerceIn(1,15000)){s.connect()};return s
     }
     fun <T> deadline(ms:Long,block:()->T):T{
         check(!closed){"Sync stopped"}
