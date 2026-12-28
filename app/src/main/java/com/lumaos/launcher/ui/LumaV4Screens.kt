@@ -255,11 +255,15 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
         val side=minOf(if(large)76.dp else 60.dp,(maxWidth-gap*2)/3.14f).coerceAtLeast(48.dp)
         val primary=(side*1.14f).coerceAtMost(if(large)88.dp else 68.dp)
         val glyph=if(side>=70.dp)36.dp else if(side>=56.dp)32.dp else 28.dp
-        val shape=when(LocalShellStyle.current){ShellStyle.RETRO->CutCornerShape(4.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(if(large)24.dp else 18.dp);ShellStyle.GLASS->CircleShape}
+        val style=LocalShellStyle.current
+        val shape=when(style){ShellStyle.RETRO->CutCornerShape(4.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(16.dp);ShellStyle.GLASS->CircleShape}
+        val leftShape=if(style==ShellStyle.EXPRESSIVE)RoundedCornerShape(topStart=28.dp,topEnd=12.dp,bottomStart=28.dp,bottomEnd=12.dp)else shape
+        val rightShape=if(style==ShellStyle.EXPRESSIVE)RoundedCornerShape(topStart=12.dp,topEnd=28.dp,bottomStart=12.dp,bottomEnd=28.dp)else shape
+        val primaryShape=if(style==ShellStyle.EXPRESSIVE)RoundedCornerShape(topStart=28.dp,topEnd=20.dp,bottomStart=20.dp,bottomEnd=28.dp)else shape
         Row(Modifier.fillMaxWidth().testTag("v4-playback-controls"),horizontalArrangement=Arrangement.spacedBy(gap,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically){
-            FilledTonalButton(onClick={report(MediaBridge.previous(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(side).testTag("v4-previous").semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false,glyph)}
-            Button(onClick={report(MediaBridge.toggle(media.sessionRevision))},enabled=toggle,shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(primary).testTag("v4-play-pause").semantics{contentDescription=if(media.playing)"Pause" else "Play"},colors=ButtonDefaults.buttonColors(containerColor=c.primary,contentColor=c.onPrimary)){PlaybackGlyph(0,media.playing,(glyph+4.dp))}
-            FilledTonalButton(onClick={report(MediaBridge.next(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=shape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(side).testTag("v4-next").semantics{contentDescription="Next track"}){PlaybackGlyph(1,false,glyph)}
+            FilledTonalButton(onClick={report(MediaBridge.previous(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=leftShape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(side).testTag("v4-previous").semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false,glyph)}
+            Button(onClick={report(MediaBridge.toggle(media.sessionRevision))},enabled=toggle,shape=primaryShape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(primary).testTag("v4-play-pause").semantics{contentDescription=if(media.playing)"Pause" else "Play"},colors=ButtonDefaults.buttonColors(containerColor=c.primary,contentColor=c.onPrimary)){PlaybackGlyph(0,media.playing,(glyph+4.dp))}
+            FilledTonalButton(onClick={report(MediaBridge.next(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=rightShape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(side).testTag("v4-next").semantics{contentDescription="Next track"}){PlaybackGlyph(1,false,glyph)}
         }
     }
 }

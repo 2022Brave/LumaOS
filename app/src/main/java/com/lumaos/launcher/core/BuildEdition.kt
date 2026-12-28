@@ -1,8 +1,8 @@
 package com.lumaos.launcher.core
 
 /** Edition identities are compile-time constants; hardware capability is always measured at runtime. */
-enum class BuildEdition(val label:String){
-    UNIVERSAL("Universal"), LITE("Lite"), ULTRA("Ultra");
+enum class BuildEdition(val label:String,val wireId:String){
+    UNIVERSAL("Universal","universal"), LITE("Lite","lite"), ULTRA("Ultra","ultra");
     companion object{fun parse(raw:String)=entries.firstOrNull{it.name.equals(raw,true)}?:UNIVERSAL}
 }
 fun editionDefaultMode(edition:BuildEdition)=when(edition){

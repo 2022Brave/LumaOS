@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 4.4.9 (candidate)
+- Expressive Home icon wells, asymmetric surface geometry and sculpted media controls; preserve large hit targets and static Lite rendering.
+- Edition-explicit release APK packaging and manifest identity, strict edition-aware OTA asset/checksum selection and archive verification. Universal production publishing remains unchanged; alternative production channels are not yet published.
+- CI verifies both unsigned edition release packages alongside field-test debug APKs and JVM tests.
+
 ## 4.4.8 (candidate)
 - Conservative precise-GPS lateral confidence and measured outgoing-course guard at mapped turns; hold uncertain progress instead of claiming flyover or service-road identity.
 - Water Drop optics on real artwork and settled free-map control rail, with bounded hardware/temperature/position gates; distinct glass Home orb layout, retro telemetry typography and expressive hero tiles.

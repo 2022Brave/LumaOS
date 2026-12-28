@@ -111,7 +111,13 @@ fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESS
             surfaceContainerHighest=lightContainerHighest
         )
     }}
-    val shapes=remember(style){if(style==ShellStyle.RETRO)Shapes(extraSmall=CutCornerShape(3.dp),small=CutCornerShape(5.dp),medium=CutCornerShape(8.dp),large=CutCornerShape(12.dp),extraLarge=CutCornerShape(16.dp)) else Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))}
+    val shapes=remember(style){when(style){
+        ShellStyle.RETRO->Shapes(extraSmall=CutCornerShape(3.dp),small=CutCornerShape(5.dp),medium=CutCornerShape(8.dp),large=CutCornerShape(12.dp),extraLarge=CutCornerShape(16.dp))
+        ShellStyle.EXPRESSIVE->Shapes(extraSmall=RoundedCornerShape(8.dp),small=RoundedCornerShape(16.dp),medium=RoundedCornerShape(24.dp),
+            large=RoundedCornerShape(topStart=32.dp,topEnd=16.dp,bottomStart=16.dp,bottomEnd=32.dp),
+            extraLarge=RoundedCornerShape(topStart=40.dp,topEnd=24.dp,bottomStart=24.dp,bottomEnd=40.dp))
+        ShellStyle.GLASS->Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))
+    }}
     val typography=remember(style){
         val t=Typography()
         t.copy(
