@@ -41,6 +41,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     private val initialWindow=initialForwardM.takeIf{it.isFinite()}?.coerceIn(70.0,220.0)?:70.0
     private var along=0.0
     private var lastTime:Long?=null
+    private var lastObservedStopped=false
     private var lastMatchedTime:Long?=null
     private var recoveryCandidate:Match?=null
     private var recoveryCandidateTime:Long?=null
@@ -108,6 +109,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         if(done)return progress
         if(fix==null||!fix.usable(now)){
             resetDepartureEvidence();arrivalSince=null;arrivalCount=0
+            lastObservedStopped=false
             recoveryCandidate=null;recoveryCandidateTime=null
             progress=unmatched(gpsLost=true,offRoute=false,ambiguous=false)
             return progress
@@ -116,6 +118,9 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         if(prev!=null&&t<=prev)return progress
         val dt=if(prev==null)1.0 else ((t-prev)/1000.0).coerceIn(0.1,10.0)
         if(prev!=null&&t-prev>10000){resetDepartureEvidence();arrivalSince=null;arrivalCount=0}
+        val stopped=fix.speedKmh?.let{it.isFinite()&&it in 0f..0.5f}==true
+        val continuouslyStopped=stopped&&lastObservedStopped&&prev!=null&&t-prev<=10000L
+        lastObservedStopped=stopped
         lastTime=t
         val speed=fix.speedKmh?.takeIf{it.isFinite()&&it>=0f}?.div(3.6)?:0.0
         val sinceMatch=lastMatchedTime?.let{((t-it)/1000.0).coerceIn(dt,60.0)}?:dt
@@ -180,6 +185,14 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         resetDepartureEvidence()
         val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
         val driftTolerance=(fix.accuracyM*2.0).coerceIn(8.0,22.0)
+        // A pair of measured near-zero-speed samples cannot establish a sudden move
+        // along the route. Do not promote a large GPS jump into a turn/arrival; a
+        // subsequent moving measurement or genuine measurement gap can reacquire.
+        if(lastMatchedTime!=null&&continuouslyStopped&&match.along-along>driftTolerance){
+            arrivalSince=null;arrivalCount=0
+            progress=unmatched(gpsLost=false,offRoute=false,ambiguous=true)
+            return progress
+        }
         val holdStationary=lastMatchedTime!=null&&stationary&&match.along-along in 0.0..driftTolerance
         lastMatchedTime=t
         if(!holdStationary)along=max(along,match.along).coerceAtMost(route.lengthM)

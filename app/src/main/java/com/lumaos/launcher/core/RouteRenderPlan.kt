@@ -8,18 +8,19 @@ import kotlin.math.max
  * Only the intersected chunk is cut as confirmed progress advances.
  * No simplification or synthetic route geometry feeds back into guidance.
  */
-class RouteRenderPlan(val route:DrivingRoute, checkCancelled:()->Unit={}){
+class RouteRenderPlan(val route:DrivingRoute, private val maxEdges:Int=128, private val targetChunkCount:Int=2000, checkCancelled:()->Unit={}){
+    init{require(maxEdges in 1..4096&&targetChunkCount in 1..2000)}
     data class Chunk(val first:Int,val last:Int,val startM:Double,val endM:Double)
     data class Cut(val firstCompleteChunk:Int,val partial:List<Coordinates>)
 
     val chunks:List<Chunk> = buildList{
         // Bound both feature count and dynamic vertex count, even for sparse or
         // unusually long routes. Each adjacent feature shares its endpoint.
-        val targetM=max(500.0,route.lengthM/2000.0)
+        val targetM=max(500.0,route.lengthM/targetChunkCount.toDouble())
         var first=0
         for(i in 1 until route.points.size){
             if(i%256==0)checkCancelled()
-            if(i-first>=128||route.cumulative[i]-route.cumulative[first]>=targetM||i==route.points.lastIndex){
+            if(i-first>=maxEdges||route.cumulative[i]-route.cumulative[first]>=targetM||i==route.points.lastIndex){
                 add(Chunk(first,i,route.cumulative[first],route.cumulative[i]))
                 first=i
             }
@@ -39,7 +40,7 @@ class RouteRenderPlan(val route:DrivingRoute, checkCancelled:()->Unit={}){
         val index=lo
         val chunk=chunks[index]
         if(fromM<=chunk.startM)return Cut(index,emptyList())
-        // At most 128 edges: interpolate only the one intersected segment,
+        // At most maxEdges edges: interpolate only the one intersected segment,
         // handling duplicate vertices and the antimeridian.
         lo=chunk.first;hi=chunk.last
         while(lo+1<hi){

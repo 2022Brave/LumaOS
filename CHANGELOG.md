@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 4.4.7 (candidate)
+- Google Maps uses immutable route chunks with bounded partial-line updates instead of rebuilding the complete remaining route on every progress tick. Preserve original route coordinates, muted history, upcoming halo and free-provider fallback.
+- Hold route progress and suppress turn/arrival on large GPS jumps during continuously measured stops; recover from real movement, loss or a genuine measurement gap.
+- Add regression coverage for route geometry continuity, chunk boundaries, and stationary acquisition. No extra Google API calls or changes to the signing configuration.
+
 ## 4.4.6 (candidate)
 - Independent Navigation and Drive widget geometry for each design and orientation; migrate existing shared custom layouts without losing settings. Physical width/height fit and compact fallback protect interactive controls.
 - Full-screen editors with draft Save/Cancel, accurate parent-relative drag, directional adjustments and collision feedback. Home priority-row resizing fills available height without unnecessary scrolling; all six shortcuts retain minimum sizes.

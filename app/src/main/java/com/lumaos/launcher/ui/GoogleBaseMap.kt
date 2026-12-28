@@ -29,6 +29,8 @@ import com.google.android.gms.maps.model.*
 import com.lumaos.launcher.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
 
 private fun Coordinates.googlePoint()=LatLng(lat,lon)
@@ -41,6 +43,50 @@ private const val NIGHT_STYLE="""[
  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1D3A31"}]},
  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0D313F"}]}
 ]"""
+
+/** Each static block is submitted once. Only the cut block is resent and
+ * completed blocks are hidden; provider geometry is never simplified. */
+private class GoogleRoutePair(val halo:Polyline,val line:Polyline){
+    fun visible(value:Boolean){halo.isVisible=value;line.isVisible=value}
+    fun tint(color:Int){halo.color=(color and 0x00ffffff) or 0x55000000;line.color=color}
+    fun points(value:List<LatLng>){halo.points=value;line.points=value}
+    fun remove(){halo.remove();line.remove()}
+}
+private fun GoogleMap.routePair(points:List<LatLng>,color:Int,thickness:Float,visible:Boolean):GoogleRoutePair{
+    val halo=addPolyline(PolylineOptions().addAll(points).width(thickness*2).color((color and 0x00ffffff) or 0x55000000)
+        .zIndex(2f).jointType(JointType.ROUND).startCap(RoundCap()).endCap(RoundCap()).visible(visible))
+    return try{
+        val line=addPolyline(PolylineOptions().addAll(points).width(thickness).color(color)
+            .zIndex(3f).jointType(JointType.ROUND).startCap(RoundCap()).endCap(RoundCap()).visible(visible))
+        GoogleRoutePair(halo,line)
+    }catch(e:Exception){halo.remove();throw e}
+}
+private class GoogleRouteOverlay(
+    val plan:RouteRenderPlan,private val muted:Polyline,private val blocks:List<GoogleRoutePair>,
+    private val thickness:Float,private var tint:Int
+){
+    private var firstComplete=blocks.size
+    private var partial:GoogleRoutePair?=null
+    private var lastCut:Double?=null
+    fun update(map:GoogleMap,fromM:Double,color:Int){
+        if(tint!=color){blocks.forEach{it.tint(color)};partial?.tint(color);tint=color}
+        if(lastCut==fromM)return
+        val cut=plan.cut(fromM)
+        val next=cut.firstCompleteChunk
+        if(next<firstComplete)for(i in next until firstComplete)blocks[i].visible(true)
+        if(next>firstComplete)for(i in firstComplete until next)blocks[i].visible(false)
+        firstComplete=next
+        if(cut.partial.size<2){partial?.remove();partial=null}
+        else{
+            val points=cut.partial.map{it.googlePoint()}
+            val current=partial
+            if(current==null)partial=map.routePair(points,color,thickness,true)
+            else current.points(points)
+        }
+        lastCut=fromM
+    }
+    fun remove(){partial?.remove();blocks.forEach{it.remove()};muted.remove()}
+}
 
 /** Google basemap only; the proven LumaOS route tracker remains authoritative.
  * The view owns lifecycle callbacks; no Google content is cached or sent to MapLibre.
@@ -173,30 +219,43 @@ private const val NIGHT_STYLE="""[
             if(lastIconKnown!=known||lastIconColor!=color){marker?.setIcon(BitmapDescriptorFactory.fromBitmap(if(known)arrow else neutral));lastIconKnown=known;lastIconColor=color}
         }
     }
-    var traveled by remember(view){mutableStateOf<Polyline?>(null)}
-    var upcoming by remember(view){mutableStateOf<Polyline?>(null)}
-    var halo by remember(view){mutableStateOf<Polyline?>(null)}
-    // Static muted complete route. Only the remaining portion is highlighted.
-    LaunchedEffect(map,route){
-        traveled?.remove();upcoming?.remove();halo?.remove();traveled=null;upcoming=null;halo=null
+    var installedRoute by remember(view){mutableStateOf<GoogleRouteOverlay?>(null)}
+    val cut=routeRenderDistance(route,progress)
+    // Google uses fewer, larger blocks than the free renderer to limit native
+    // overlay handles. Construction is independent of GPS ticks and cooperatively
+    // yields between batches; a replaced route can never publish its old geometry.
+    LaunchedEffect(map,route,density.density){
+        if(closed)return@LaunchedEffect
+        installedRoute?.remove();installedRoute=null
         val g=map?:return@LaunchedEffect
         val r=route?:return@LaunchedEffect
-        val points=withContext(Dispatchers.Default){r.points.map{it.googlePoint()}}
-        if(closed)return@LaunchedEffect
-        traveled=g.addPolyline(PolylineOptions().addAll(points).width(5f*density.density).color(0xff67717a.toInt()).zIndex(1f).jointType(JointType.ROUND))
-    }
-    val cut=routeRenderDistance(route,progress)
-    LaunchedEffect(map,route,cut,color,traveled){
-        val g=map?:return@LaunchedEffect
-        if(route==null||traveled==null)return@LaunchedEffect
-        val points=withContext(Dispatchers.Default){remainingRoutePoints(route,cut).map{it.googlePoint()}}
-        if(closed)return@LaunchedEffect
-        if(points.size<2){upcoming?.remove();halo?.remove();upcoming=null;halo=null;return@LaunchedEffect}
+        val (plan,points)=withContext(Dispatchers.Default){
+            val p=RouteRenderPlan(r,maxEdges=2048,targetChunkCount=48){ensureActive()}
+            p to r.points.mapIndexed{i,point->if(i%512==0)ensureActive();point.googlePoint()}
+        }
+        if(closed||latestRoute!==r)return@LaunchedEffect
+        val muted=g.addPolyline(PolylineOptions().addAll(points).width(5f*density.density).color(0xff67717a.toInt()).zIndex(1f).jointType(JointType.ROUND))
+        val blocks=mutableListOf<GoogleRoutePair>()
         val thickness=7f*density.density
-        if(halo==null)halo=g.addPolyline(PolylineOptions().addAll(points).width(thickness*2).color((color and 0x00ffffff) or 0x55000000).zIndex(2f).jointType(JointType.ROUND))
-        else {halo?.points=points;halo?.color=(color and 0x00ffffff) or 0x55000000}
-        if(upcoming==null)upcoming=g.addPolyline(PolylineOptions().addAll(points).width(thickness).color(color).zIndex(3f).jointType(JointType.ROUND).startCap(RoundCap()).endCap(RoundCap()))
-        else{upcoming?.points=points;upcoming?.color=color}
+        var published=false
+        try{
+            for((i,chunk) in plan.chunks.withIndex()){
+                ensureActive()
+                if(closed||latestRoute!==r)return@LaunchedEffect
+                blocks.add(g.routePair(points.subList(chunk.first,chunk.last+1),color,thickness,false))
+                if(i%4==3)yield()
+            }
+            if(closed||latestRoute!==r)return@LaunchedEffect
+            installedRoute=GoogleRouteOverlay(plan,muted,blocks,thickness,color)
+            published=true
+        }finally{
+            if(!published&&!closed){blocks.forEach{it.remove()};muted.remove()}
+        }
+    }
+    LaunchedEffect(map,installedRoute,cut,color){
+        val g=map?:return@LaunchedEffect
+        val overlay=installedRoute?:return@LaunchedEffect
+        if(!closed&&overlay.plan.route===latestRoute)overlay.update(g,cut,color)
     }
     BoxWithConstraints(modifier.testTag("live-map").semantics{this[LiveMapIdentity]=System.identityHashCode(view)}){
         val zoomButtons=maxHeight>=400.dp
