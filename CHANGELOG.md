@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 4.4.11 (candidate)
+- Vehicle hub: adaptive six-month recorded-fuel spending bars and measured recent full-to-full intervals, with clear missing-data and linked-payment labels.
+- Correct saved refuel measurements while preserving record identity and date; linked LumaFIN amount stays unchanged. Reject invalid numbers and chronological odometer rollback.
+- Shared full-fill interval calculation keeps weighted economy and cost/km consistent with trend details. Added ledger regression tests; no simulated readings.
+
 ## 4.4.10 (candidate)
 - Native theme-specific dock focus shapes and a short optional selection transition, without moving controls or delaying selected semantics.
 - More layered artwork-derived ambient lighting on Music; smooth color change only on capable devices at a verified near-stop outside guidance. No animated wallpaper, copied assets, continuous shader or new web dependency.

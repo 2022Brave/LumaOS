@@ -1,6 +1,14 @@
 package com.lumaos.launcher.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +32,8 @@ import com.lumaos.launcher.data.VehicleLedgerStore
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.Locale
@@ -44,6 +54,9 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
     val month=date.withDayOfMonth(1)
     val zone=ZoneId.systemDefault()
     val stats=remember(entries,month,zone){fuelStatistics(entries,month.atStartOfDay(zone).toInstant().toEpochMilli(),month.plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli())}
+    val months=remember(entries,month,zone){recordedFuelMonths(entries,YearMonth.from(month),zone)}
+    val completed=remember(entries){completedFuelIntervals(entries).takeLast(4).asReversed()}
+    var correcting by remember{mutableStateOf<RefuelEntry?>(null)}
     var tank by remember{mutableStateOf(store.tank())}
     var savedTank by remember{mutableStateOf(tank)}
     val reminders=listOf("Service","Insurance","PUC")
@@ -58,14 +71,14 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
     val range=estimatedFuelRange(obd.value(0x2F,elapsed),savedTank.toDoubleOrNull(),stats.kmPerL)
     val economy=instantFuelEconomy(obd.value(0x0D,elapsed),obd.value(0x5E,elapsed))
     V4Backdrop(Modifier.fillMaxSize().testTag("vehicle-hub")){
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp).testTag("vehicle-hub-list"),verticalArrangement=Arrangement.spacedBy(16.dp)){
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Vehicle hub",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f));TextButton(onClick=onBack,modifier=Modifier.heightIn(min=48.dp)){Text("Engine")}}}
             item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
                 Column(Modifier.weight(1f)){Text(number(stats.kmPerL),style=MaterialTheme.typography.displaySmall,color=MaterialTheme.colorScheme.primary);Text("km/L · recorded")}
                 Column(Modifier.weight(1f)){Text(range?.let{"$it km"}?:"—",style=MaterialTheme.typography.displaySmall);Text("Estimated range")}
             }}
             item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-                Column(Modifier.weight(1f)){Text(amount(stats.monthlySpend),style=MaterialTheme.typography.headlineSmall);Text("This month")}
+                Column(Modifier.weight(1f)){Text(amount(stats.monthlySpend),style=MaterialTheme.typography.headlineSmall);Text("Recorded this month")}
                 Column(Modifier.weight(1f)){Text(stats.costPerKm?.let{amount(it)}?:"—",style=MaterialTheme.typography.headlineSmall);Text("Cost / km")}
             }}
             item{Text("Live economy: "+(economy?.let{"${number(it)} km/L"}?:"Unavailable")+" · requires fresh speed and fuel-rate PIDs.");Text("Recorded economy needs two full fills; range also needs tank capacity and live fuel level.",style=MaterialTheme.typography.bodySmall)}
@@ -107,6 +120,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
                     },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Save refuel")}
                 }
             }
+            item{FuelRecordTrends(months,completed)}
             item{
                 val ms=parkingElapsed(parking,wall)
                 Text("Parking timer",style=MaterialTheme.typography.titleLarge)
@@ -132,9 +146,106 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
             }
             item{Text("Refuel history",style=MaterialTheme.typography.titleLarge);if(entries.isEmpty())Text("No refuelling records yet.")}
             items(entries.sortedByDescending{it.timeMs},key={it.id}){entry->
-                Column{Text("${number(entry.litres)} L · ${amount(entry.cost)}",style=MaterialTheme.typography.titleMedium);Text("${number(entry.odometerKm)} km · "+(if(entry.full)"Full" else "Partial")+" · "+java.text.DateFormat.getDateInstance().format(java.util.Date(entry.timeMs)),style=MaterialTheme.typography.bodySmall);HorizontalDivider()}
+                Column{
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f)){
+                            Text("${number(entry.litres)} L · ${amount(entry.cost)}",style=MaterialTheme.typography.titleMedium)
+                            Text("${number(entry.odometerKm)} km · "+(if(entry.full)"Full" else "Partial")+" · "+java.text.DateFormat.getDateInstance().format(java.util.Date(entry.timeMs)),style=MaterialTheme.typography.bodySmall)
+                            if(entry.id.startsWith("lumafin:"))Text("Linked LumaFIN payment",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
+                        }
+                        TextButton(onClick={correcting=entry},modifier=Modifier.heightIn(min=48.dp).testTag("refuel-correct")){Text("Correct")}
+                    }
+                    HorizontalDivider()
+                }
             }
             item{Spacer(Modifier.height(8.dp))}
         }
     }
+    correcting?.let{entry->RefuelCorrectionDialog(entry,onClose={correcting=null},onSave={km,litres,cost,full->
+        if(store.correct(entry.id,km,litres,cost,full)){
+            entries=store.entries();correcting=null;status="Refuel corrected. Recorded economy and spending updated.";true
+        }else false
+    })}
+}
+
+@Composable private fun FuelRecordTrends(months:List<RecordedFuelMonth>,intervals:List<CompletedFuelInterval>){
+    Column(Modifier.fillMaxWidth().testTag("fuel-trends"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text("Recorded fuel trends",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        Text("From your saved refuels only; synced payments are included once linked. Missing records are not zero actual spend.",style=MaterialTheme.typography.bodySmall)
+        BoxWithConstraints(Modifier.fillMaxWidth()){
+            val wide=maxWidth>=560.dp
+            if(wide){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                    MonthlyFuelBars(months,Modifier.weight(1f))
+                    FullFillHistory(intervals,Modifier.weight(1f))
+                }
+            }else{
+                Column(verticalArrangement=Arrangement.spacedBy(16.dp)){
+                    MonthlyFuelBars(months,Modifier.fillMaxWidth())
+                    FullFillHistory(intervals,Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun MonthlyFuelBars(months:List<RecordedFuelMonth>,modifier:Modifier=Modifier){
+    val c=MaterialTheme.colorScheme
+    val style=LocalShellStyle.current
+    val peak=months.maxOfOrNull{it.spend}?.coerceAtLeast(1.0)?:1.0
+    val formatter=remember{DateTimeFormatter.ofPattern("MMM yy",Locale.getDefault())}
+    val shape=if(style==ShellStyle.RETRO)CutCornerShape(2.dp)else RoundedCornerShape(if(style==ShellStyle.GLASS)8.dp else 5.dp)
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text("Six-month fuel spend",style=MaterialTheme.typography.titleMedium)
+        if(months.none{it.refuelCount>0})Text("No refuels recorded in this period.",style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
+        else months.forEach{month->
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text(month.month.format(formatter),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,maxLines=1)
+                    Text(if(month.refuelCount>0)amount(month.spend) else "No records",style=MaterialTheme.typography.labelMedium,color=if(month.refuelCount>0)c.onSurface else c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+                if(month.refuelCount>0)Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(c.surfaceContainerHighest)){
+                    if(month.spend>0.0)Box(Modifier.fillMaxWidth((month.spend/peak).toFloat().coerceIn(0f,1f)).fillMaxHeight().clip(shape).background(c.primary))
+                }else Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
+@Composable private fun FullFillHistory(intervals:List<CompletedFuelInterval>,modifier:Modifier=Modifier){
+    val c=MaterialTheme.colorScheme
+    val dateFormat=remember{java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT)}
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text("Recent full-fill economy",style=MaterialTheme.typography.titleMedium)
+        Text("Includes partial fills between two full tanks.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        if(intervals.isEmpty())Text("Complete two full fills to see measured intervals.",style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
+        else intervals.forEach{interval->
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Text("${dateFormat.format(java.util.Date(interval.startMs))} – ${dateFormat.format(java.util.Date(interval.endMs))}",style=MaterialTheme.typography.labelMedium,color=c.onSurfaceVariant)
+                Text("${number(interval.kmPerL)} km/L",style=MaterialTheme.typography.headlineSmall,color=c.primary,fontWeight=FontWeight.Bold)
+                Text("${number(interval.distanceKm)} km · ${number(interval.litres)} L · ${amount(interval.costPerKm)}/km",style=MaterialTheme.typography.bodySmall)
+                HorizontalDivider(color=c.outlineVariant)
+            }
+        }
+    }
+}
+
+@Composable private fun RefuelCorrectionDialog(entry:RefuelEntry,onClose:()->Unit,onSave:(Double,Double,Double,Boolean)->Boolean){
+    val linked=entry.id.startsWith("lumafin:")
+    var km by remember(entry){mutableStateOf(entry.odometerKm.toString())}
+    var litres by remember(entry){mutableStateOf(entry.litres.toString())}
+    var cost by remember(entry){mutableStateOf(entry.cost.toString())}
+    var full by remember(entry){mutableStateOf(entry.full)}
+    var error by remember(entry){mutableStateOf(false)}
+    AlertDialog(onDismissRequest=onClose,
+        title={Text("Correct refuel")},
+        text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(if(linked)"Correct measured data. Linked payment amount, date and identity are preserved." else "Correct the recorded odometer, litres or amount. The original date is preserved.",style=MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(km,{km=it;error=false},label={Text("Odometer (km)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().testTag("refuel-correction-km"))
+            OutlinedTextField(litres,{litres=it;error=false},label={Text("Litres")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(cost,{cost=it;error=false},label={Text("Total paid (₹)")},singleLine=true,readOnly=linked,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(full,{full=it;error=false});Text("Filled to full tank")}
+            if(error)Text("Check actual values and chronological odometer order. No record was changed.",color=MaterialTheme.colorScheme.error)
+        }},
+        confirmButton={TextButton(onClick={error=!onSave(km.toDoubleOrNull()?:Double.NaN,litres.toDoubleOrNull()?:Double.NaN,if(linked)entry.cost else cost.toDoubleOrNull()?:Double.NaN,full)},modifier=Modifier.heightIn(min=48.dp)){Text("Save correction")}},
+        dismissButton={TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}})
 }
