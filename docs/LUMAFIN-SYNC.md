@@ -1,0 +1,3 @@
+# LumaFIN trip exporter
+
+See the protocol at https://github.com/2022Brave/LumaFIN/blob/main/docs/LUMAOS-VEHICLE-SYNC.md. In Settings > Connectivity, start and stop an OBD journey while parked; LumaOS integrates timestamped locally acquired speed and fuel-rate PID readings, rejects stale/gapped speed coverage and reports unknown fuel if unavailable. Select the paired LumaFIN phone and open the temporary secure RFCOMM export; use Vehicle > Fetch trips on the phone within 90 seconds. No raw route, VIN, or financial information leaves LumaOS. Manual-start/stop and foreground process only; automatic trip detection and background service are future work. This PR needs CI and phone/head-unit testing before merge.
