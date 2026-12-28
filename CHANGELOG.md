@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 4.4.10 (candidate)
+- Native theme-specific dock focus shapes and a short optional selection transition, without moving controls or delaying selected semantics.
+- More layered artwork-derived ambient lighting on Music; smooth color change only on capable devices at a verified near-stop outside guidance. No animated wallpaper, copied assets, continuous shader or new web dependency.
+- Lite and thermally limited devices use static visuals. Added tests for the decorative motion gate.
+
 ## 4.4.9 (candidate)
 - Expressive Home icon wells, asymmetric surface geometry and sculpted media controls; preserve large hit targets and static Lite rendering.
 - Edition-explicit release APK packaging and manifest identity, strict edition-aware OTA asset/checksum selection and archive verification. Universal production publishing remains unchanged; alternative production channels are not yet published.

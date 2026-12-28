@@ -17,3 +17,10 @@ fun editionMotionBudget(edition:BuildEdition,mode:PerformanceMode,motion:MotionM
 fun editionMapOpticsAllowed(edition:BuildEdition,api:Int,device:DeviceBudget,budget:MotionBudget):Boolean=
     edition!=BuildEdition.LITE&&api>=33&&device.memoryMb>4096&&!device.lowRam&&!device.memoryPressure&&
     !device.powerSave&&device.reportedThermal!=null&&device.thermal<2&&budget.level>=2
+
+/** Decorative focus/ambient animation is optional and must never compete with driving guidance. */
+fun editionPolishAllowed(edition:BuildEdition,device:DeviceBudget,budget:MotionBudget,
+                         stationaryVerified:Boolean,guidanceActive:Boolean):Boolean=
+    edition!=BuildEdition.LITE&&stationaryVerified&&!guidanceActive&&device.memoryMb>4096&&
+    !device.lowRam&&!device.memoryPressure&&!device.powerSave&&device.reportedThermal!=null&&
+    device.thermal<2&&budget.level>=2
