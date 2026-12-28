@@ -32,7 +32,8 @@ data class MediaSnapshot(
     val connected:Boolean=false,val packageName:String?=null,val appName:String="",val title:String="",val artist:String="",
     val artwork:Bitmap?=null,val playing:Boolean=false,val actions:Long=0,val clock:MediaClock?=null,val sessionButtons:Boolean=false,val sessionRevision:Long=0L,
     val sessions:List<MediaSessionChoice> = emptyList(), val fromPhone:Boolean=false,
-    val queue:List<MediaQueueTrack> = emptyList(),val activeQueueId:Long?=null
+    val queue:List<MediaQueueTrack> = emptyList(),val activeQueueId:Long?=null,
+    val queueRevision:Long=0L,val trackRevision:Long=0L,val queueTotal:Int=0,val queueOffset:Int=0
 ){
     fun advertised(action:Long)=actions and action !=0L
     // Some legacy sessions advertise no actions but explicitly handle media buttons.
@@ -72,6 +73,9 @@ object MediaBridge{
     private var selected:MediaSession.Token?=null
     private var preferredPackage:String?=null
     private var revision=0L
+    private var queueEpoch=0L
+    private var trackEpoch=0L
+    private var trackKey:List<Any?>?=null
     private val watchers=mutableMapOf<MediaSession.Token,Pair<MediaController,MediaController.Callback>>()
     private var callback:MediaController.Callback?=null
     private var lastArt:Bitmap?=null
@@ -189,10 +193,18 @@ object MediaBridge{
         val playing=ps?.state==PlaybackState.STATE_PLAYING
         val clock=ps?.let{MediaClock(it.position,md?.getLong(MediaMetadata.METADATA_KEY_DURATION)?:0L,it.lastPositionUpdateTime.takeIf{t->t>0}?:SystemClock.elapsedRealtime(),playing,it.playbackSpeed)}
         // Only the queue voluntarily exposed by the active Android MediaSession is used.
-        val queue=runCatching{c.queue.orEmpty().take(100).map{item->
+        val rawQueue=runCatching{c.queue.orEmpty()}.getOrDefault(emptyList())
+        val queue=rawQueue.take(100).filter{it.queueId!=MediaSession.QueueItem.UNKNOWN_ID.toLong()}.map{item->
             MediaQueueTrack(item.queueId,item.description.title?.toString()?.take(160).orEmpty().ifBlank{"Track"},item.description.subtitle?.toString()?.take(160).orEmpty())
-        }}.getOrDefault(emptyList())
-        emit(MediaSnapshot(true,c.packageName,label,md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty(),md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false),revision,availableSessions,queue=queue,activeQueueId=ps?.activeQueueItemId?.takeIf{it!=MediaSession.QueueItem.UNKNOWN_ID.toLong()}))
+        }.distinctBy{it.id}
+        val activeId=ps?.activeQueueItemId?.takeIf{it!=MediaSession.QueueItem.UNKNOWN_ID.toLong()}
+        val title=md?.getString(MediaMetadata.METADATA_KEY_TITLE)?:md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty()
+        val artist=md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?:md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+        val key=listOf(revision,md?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID),title,artist,clock?.duration,activeId)
+        if(key!=trackKey){trackKey=key;trackEpoch++}
+        if(queue!=_state.value.queue||rawQueue.size!=_state.value.queueTotal||_state.value.sessionRevision!=revision)queueEpoch++
+        emit(MediaSnapshot(true,c.packageName,label,title,artist,scaledArt,playing,ps?.actions?:0L,clock,ps!=null&&runCatching{c.flags and MediaSession.FLAG_HANDLES_MEDIA_BUTTONS.toLong()!=0L}.getOrDefault(false),revision,availableSessions,
+            queue=queue,activeQueueId=activeId,queueRevision=queueEpoch,trackRevision=trackEpoch,queueTotal=rawQueue.size.coerceAtMost(100000)))
     }
     private fun clearController(){
         if(selected!=null)revision++
@@ -226,22 +238,41 @@ object MediaBridge{
         "next"->command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_NEXT)){c.transportControls.skipToNext();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_NEXT))mediaKey(c,KeyEvent.KEYCODE_MEDIA_NEXT) else false}
         else->false
     }
-    fun seek(position:Long,expectedRevision:Long?=null):Boolean{
+    fun seek(position:Long,expectedRevision:Long?=null,expectedTrackRevision:Long?=null):Boolean{
         val shown=displayed.value
-        if(shown.fromPhone||expectedRevision!=null&&expectedRevision!=shown.sessionRevision)return false
-        return command(_state.value.sessionRevision){c,s->
-        val duration=s.clock?.duration?:0L
-        if(duration<=0||!s.supports(PlaybackState.ACTION_SEEK_TO))false else{c.transportControls.seekTo(position.coerceIn(0,duration));true}
+        if(expectedRevision!=null&&expectedRevision!=shown.sessionRevision||
+            expectedTrackRevision!=null&&expectedTrackRevision!=shown.trackRevision)return false
+        if(shown.fromPhone){
+            val remote=phoneMedia?:return false
+            if(expectedTrackRevision==null||remote.trackRevision<=0||!remote.advertised(PlaybackState.ACTION_SEEK_TO)||
+                position !in 0..(remote.clock?.duration?:-1L))return false
+            return PhoneLink.advancedCommand("seek",remote.sessionRevision,remote.trackRevision,position)
+        }
+        return localSeek(_state.value.sessionRevision,expectedTrackRevision,position)
     }
-    }
-    fun selectQueueTrack(id:Long,expectedRevision:Long):Boolean{
+    fun localSeek(expectedRevision:Long,expectedTrackRevision:Long?,position:Long):Boolean=
+        command(expectedRevision){c,s->
+            val duration=s.clock?.duration?:0L
+            if(expectedTrackRevision!=null&&expectedTrackRevision!=s.trackRevision||
+                duration<=0||position !in 0..duration||!s.advertised(PlaybackState.ACTION_SEEK_TO))false
+            else{c.transportControls.seekTo(position);true}
+        }
+    fun selectQueueTrack(id:Long,expectedRevision:Long,expectedQueueRevision:Long?=null):Boolean{
         val shown=displayed.value
-        if(shown.fromPhone||shown.sessionRevision!=expectedRevision)return false
-        return command(_state.value.sessionRevision){c,s->
-            if(!s.advertised(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)||s.queue.none{it.id==id})false
+        if(shown.sessionRevision!=expectedRevision||expectedQueueRevision!=null&&expectedQueueRevision!=shown.queueRevision)return false
+        if(shown.fromPhone){
+            val remote=phoneMedia?:return false
+            if(expectedQueueRevision==null||remote.queueRevision<=0||!remote.advertised(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)||remote.queue.none{it.id==id})return false
+            return PhoneLink.advancedCommand("queue",remote.sessionRevision,remote.queueRevision,id)
+        }
+        return localSelectQueue(_state.value.sessionRevision,expectedQueueRevision,id)
+    }
+    fun localSelectQueue(expectedRevision:Long,expectedQueueRevision:Long?,id:Long):Boolean=
+        command(expectedRevision){c,s->
+            if(expectedQueueRevision!=null&&expectedQueueRevision!=s.queueRevision||
+                !s.advertised(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)||s.queue.none{it.id==id})false
             else{c.transportControls.skipToQueueItem(id);true}
         }
-    }
     private fun command(expectedRevision:Long?,action:(MediaController,MediaSnapshot)->Boolean):Boolean{
         // A handover between a button press and refresh must not control a different session.
         if(expectedRevision!=null&&expectedRevision!=revision)return false
