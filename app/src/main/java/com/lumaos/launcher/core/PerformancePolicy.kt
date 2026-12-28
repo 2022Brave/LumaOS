@@ -28,9 +28,9 @@ object PerformancePolicy{
         val refresh=rates.filter{it<=limit+0.1f}.maxOrNull()?:rates.minOrNull()?:60f
         val requested=when(motion){MotionMode.MINIMAL->0;MotionMode.FLUID->1;MotionMode.EXPRESSIVE->2;MotionMode.CINEMATIC->3;MotionMode.ADAPTIVE->if(constrained)1 else 3}
         val cap=when{
-            !device.systemAnimations||device.thermal>=4->0
+            !device.systemAnimations||device.thermal>=4||mode==PerformanceMode.ECO->0
             device.thermal>=2->1
-            constrained||mode==PerformanceMode.ECO->1
+            constrained->1
             !stationary->1
             mode==PerformanceMode.BALANCED->2
             else->3

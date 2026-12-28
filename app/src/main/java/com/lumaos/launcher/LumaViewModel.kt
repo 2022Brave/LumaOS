@@ -271,12 +271,19 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     journeyRecoveryGate.finished(currentNow,false)
                     return@launch
                 }
+                val replacement=acquireReplacement(route,measured,now,token)
+                if(token!=generation)return@launch
+                if(replacement==null||!serviceActive||externalNavigation.value.active){
+                    _native.value=NativeState(error="Journey saved. Updated position does not match returned route; retrying.")
+                    journeyRecoveryGate.finished(SystemClock.elapsedRealtime(),false)
+                    return@launch
+                }
                 activeOptions=options
                 planner.reset();voice.stop();rerouteGate.reset()
-                tracker=trackerForReroute(route,measured,now,current,currentNow)
-                val progress=tracker?.update(current,currentNow)
-                _native.value=NativeState(route=route,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,current,currentNow,System.currentTimeMillis()))
-                journeyRecoveryGate.finished(currentNow,true)
+                tracker=replacement.tracker
+                val progress=replacement.progress
+                _native.value=NativeState(route=route,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,replacement.fix,replacement.confirmedAt,System.currentTimeMillis()))
+                journeyRecoveryGate.finished(replacement.confirmedAt,true)
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
                     val failedAt=SystemClock.elapsedRealtime()
@@ -349,6 +356,22 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         enableBackground()
         EventLog.record("ROUTE","started pit=${preview.pit} lenM=${selected.lengthM.toInt()}")
     }
+    /** Allow two distinct GPS fixes to confirm a late replacement after prolonged
+     * movement. Meanwhile the original tracker remains authoritative, and the normal
+     * rejoin/cancel generation guard can cancel this request. */
+    private suspend fun acquireReplacement(route:DrivingRoute,origin:Fix,requestedAt:Long,token:Long):ReplacementRoute?{
+        val start=SystemClock.elapsedRealtime()
+        val tracker=trackerForReroute(route,origin,requestedAt,gps.fixes.value,start)
+        do {
+            if(token!=generation||externalNavigation.value.active||(!foreground&&!serviceActive))return null
+            val now=SystemClock.elapsedRealtime()
+            val latest=gps.fixes.value
+            if(freshRerouteFix(origin,latest,now)==null)return null
+            confirmReplacement(tracker,origin,latest,now)?.let{return it}
+            if(now-start>=4000L)return null
+            delay(500L)
+        }while(true)
+    }
     private fun requestReroute(origin:Fix,d:Destination,preemptPreview:Boolean){
         val token=++generation
         if(preemptPreview){
@@ -381,15 +404,28 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     // Never replace current geometry with an obsolete answer after
                     // a confirmed rejoin, GPS loss, or an external session takeover.
                     _native.value=latest.copy(busy=false,progress=oldProgress,error=null)
-                    rerouteGate.finished(now,success=true)
+                    if(fresh==null)rerouteGate.obsolete(now) else rerouteGate.finished(now,success=true)
                     EventLog.record("ROUTE","reroute_skipped rejoined=$rejoined ext=${externalNavigation.value.active}")
                     return@launch
                 }
-                val next=trackerForReroute(route,origin,requestedAt,fresh,now)
-                tracker=next
-                val progress=next.update(fresh,now)
-                _native.value=NativeState(route=route,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,fresh,now,System.currentTimeMillis()))
-                rerouteGate.finished(now,success=true)
+                val replacement=acquireReplacement(route,origin,requestedAt,token)
+                if(token!=generation)return@launch
+                if(replacement==null){
+                    // A slow response may start behind the vehicle or target a parallel road.
+                    // Retain existing geometry and its last confirmed estimate; no stale turn is spoken.
+                    val retryNow=SystemClock.elapsedRealtime()
+                    val latestFix=freshRerouteFix(origin,gps.fixes.value,retryNow)
+                    val moved=latestFix?.let{distance(origin.point,it.point)>80}==true
+                    if(moved||latestFix==null)rerouteGate.obsolete(retryNow) else rerouteGate.finished(retryNow,success=false)
+                    _native.value=_native.value.copy(busy=false,
+                        error="Returned route no longer matches current position. Retrying.")
+                    EventLog.record("ROUTE","reroute_rejected_unmatched moved=$moved")
+                    return@launch
+                }
+                tracker=replacement.tracker
+                val progress=replacement.progress
+                _native.value=NativeState(route=route,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,replacement.fix,replacement.confirmedAt,System.currentTimeMillis()))
+                rerouteGate.finished(replacement.confirmedAt,success=true)
                 EventLog.record("ROUTE","reroute_applied lenM=${route.lengthM.toInt()}")
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
@@ -398,7 +434,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     val fresh=freshRerouteFix(origin,gps.fixes.value,now)
                     val progress=tracker?.update(fresh,now)?:latest.progress
                     val rejoined=progress?.let{rerouteGate.confirmedRejoin(it,fresh,now)}==true
-                    rerouteGate.finished(now,success=rejoined)
+                    if(fresh==null)rerouteGate.obsolete(now) else rerouteGate.finished(now,success=rejoined)
                     EventLog.record("ROUTE","reroute_failed rejoined=$rejoined")
                     _native.value=latest.copy(busy=false,progress=progress,error=if(progress?.let(::confirmedRouteMatch)==true)null else "Reroute unavailable. Waiting to retry.")
                 }

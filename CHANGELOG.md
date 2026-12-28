@@ -1,5 +1,15 @@
 # Historial de cambios
 
+## 4.4.4 (candidate)
+- Validate automatic reroute and recovered journey against a fresh measured position before replacing navigation. Wait briefly for confirmed late route acquisition; retain original geometry and historical estimate if the result is obsolete.
+- Improve bonded Phone Link reconnect behavior: distinguish switched-off Bluetooth from removed pairing/permissions, reset backoff after stable sessions, and stop on explicit disconnect.
+- Relay a bounded Android MediaSession queue, with current track, exposed total, and guarded remote seek / queue selection. Negotiate support so older LumaOS peers continue to receive basic controls. Reject stale track/queue revisions and report phone-side command rejection.
+- Eco mode now disables decorative transitions; Ultra retains the highest safe supported display rate on capable devices.
+- Keep LumaFIN Car Link, read-only OBD, Google/free map fallback, signed OTA configuration and theme layouts intact.
+
+## 4.4.3 (candidate)
+- Two-way LumaFIN fuel expense and read-only OBD exchange; authenticated selected peer, encrypted fuel snapshot, explicitly linked refuelling entry and expanded standard OBD decoders.
+
 ## 4.4.2 (candidate)
 - Preserve the last confirmed journey estimate across screen changes and GPS loss; label it as historical rather than live guidance.
 - Inspect or save a destination on either map provider without GPS, while continuing to require a reliable fix for live navigation.

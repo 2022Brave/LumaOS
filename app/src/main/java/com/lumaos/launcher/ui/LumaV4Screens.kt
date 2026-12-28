@@ -40,6 +40,7 @@ import com.lumaos.launcher.*
 import com.lumaos.launcher.core.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 
 /** LumaOS 4: eight-point spacing, four semantic type levels, optical depth without costly blur. */
 val LocalLumaV4 = staticCompositionLocalOf { false }
@@ -383,6 +384,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     val context=androidx.compose.ui.platform.LocalContext.current
     val metrolist=remember(context){runCatching{context.packageManager.getLaunchIntentForPackage("com.metrolist.music")}.getOrNull()}
     var queueOpen by remember{mutableStateOf(false)}
+    LaunchedEffect(Unit){com.lumaos.launcher.PhoneLink.controlEvents.collect{android.widget.Toast.makeText(context,it,android.widget.Toast.LENGTH_SHORT).show()}}
     val c=MaterialTheme.colorScheme
     val artwork=media.artwork
     val artAccent=remember(artwork){artworkAccent(artwork)}?:c.primary
@@ -408,10 +410,10 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                     // All styles use the real media clock. Only the real seek-capable session can change it.
                     ThemedMediaProgress(fraction,style,artAccent)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(mediaTime(position!!),style=MaterialTheme.typography.labelMedium);Text(mediaTime(clock.duration),style=MaterialTheme.typography.labelMedium)}
-                    if(!media.fromPhone&&media.supports(PlaybackState.ACTION_SEEK_TO)&&!short){
-                        var draft by remember(media.sessionRevision,clock.duration){mutableStateOf<Float?>(null)}
+                    if(media.supports(PlaybackState.ACTION_SEEK_TO)&&!short){
+                        var draft by remember(media.sessionRevision,media.trackRevision,clock.duration){mutableStateOf<Float?>(null)}
                         Slider(value=draft?:fraction,onValueChange={draft=it},onValueChangeFinished={
-                            draft?.let{if(!MediaBridge.seek((it*clock.duration).toLong(),media.sessionRevision))android.widget.Toast.makeText(context,"Seek unavailable",android.widget.Toast.LENGTH_SHORT).show()};draft=null
+                            draft?.let{if(!MediaBridge.seek((it*clock.duration).toLong(),media.sessionRevision,media.trackRevision))android.widget.Toast.makeText(context,"Seek unavailable",android.widget.Toast.LENGTH_SHORT).show()};draft=null
                         },modifier=Modifier.heightIn(min=48.dp).semantics{contentDescription="Seek playback"})
                     }
                 }
@@ -423,7 +425,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
             val utilities:@Composable ()->Unit={FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 if(!media.connected&&!media.fromPhone)TextButton(onClick=onAccess,modifier=Modifier.heightIn(min=48.dp)){Text("Allow media access")}
                 if(media.sessions.size>1)FlowSources(media)
-                if(media.queue.isNotEmpty()&&!media.fromPhone)FilledTonalButton(onClick={queueOpen=true},modifier=Modifier.heightIn(min=48.dp)){Text("Queue")}
+                if(media.queue.isNotEmpty())FilledTonalButton(onClick={queueOpen=true},modifier=Modifier.heightIn(min=48.dp)){Text("Queue")}
                 if(metrolist!=null&&media.packageName!="com.metrolist.music")FilledTonalButton(onClick={runCatching{context.startActivity(metrolist)}},modifier=Modifier.heightIn(min=48.dp)){Text("Metrolist")}
                 if(media.packageName!=null)TextButton(onClick=onLaunch,modifier=Modifier.heightIn(min=48.dp)){Text("Music apps")}
             }}
@@ -466,13 +468,15 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     }
     if(queueOpen)ModalBottomSheet(onDismissRequest={queueOpen=false}){
         Text("Playback queue",Modifier.padding(horizontal=16.dp,vertical=8.dp),style=MaterialTheme.typography.headlineSmall)
-        if(media.fromPhone||media.queue.isEmpty())Text("Queue unavailable from this source",Modifier.padding(16.dp))
+
+        if(media.queueTotal>media.queue.size)Text("Showing ${media.queueOffset+1}–${media.queueOffset+media.queue.size} of ${media.queueTotal} reported tracks",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.bodySmall)
+        if(media.queue.isEmpty())Text("Queue unavailable from this source",Modifier.padding(16.dp))
         else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max=400.dp)){
             items(media.queue.size){index->
                 val item=media.queue[index]
                 val selected=item.id==media.activeQueueId
-                ListItem(headlineContent={Text(item.title,maxLines=2)},supportingContent={if(item.subtitle.isNotBlank())Text(item.subtitle,maxLines=1)},leadingContent={Text(if(selected)"♪" else (index+1).toString(),color=if(selected)c.primary else c.onSurfaceVariant)},modifier=Modifier.heightIn(min=56.dp).clickable(enabled=media.advertised(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)){
-                    if(MediaBridge.selectQueueTrack(item.id,media.sessionRevision))queueOpen=false
+                ListItem(headlineContent={Text(item.title,maxLines=2)},supportingContent={if(item.subtitle.isNotBlank())Text(item.subtitle,maxLines=1)},leadingContent={Text(if(selected)"♪" else (media.queueOffset+index+1).toString(),color=if(selected)c.primary else c.onSurfaceVariant)},modifier=Modifier.heightIn(min=56.dp).clickable(enabled=media.advertised(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM)){
+                    if(MediaBridge.selectQueueTrack(item.id,media.sessionRevision,media.queueRevision))queueOpen=false
                     else android.widget.Toast.makeText(context,"Queue item unavailable",android.widget.Toast.LENGTH_SHORT).show()
                 })
             }

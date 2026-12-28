@@ -54,6 +54,8 @@ class RerouteGate {
         val delay=if(success)15000L else 30000L*(1L shl (failures-1))
         nextEligibleMs=now+delay
     }
+    /** GPS disappeared or the car moved beyond the fetched route. This is not a network failure. */
+    fun obsolete(now:Long){inFlight=false;rejoinAtMs=null;nextEligibleMs=now+8000L}
     fun reset(){nextEligibleMs=0L;failures=0;inFlight=false;rejoinAtMs=null}
 }
 
@@ -83,3 +85,16 @@ fun confirmedRouteMatch(progress:Progress):Boolean=
  * after GPS disappears or the location provider regresses to an older sample. */
 fun freshRerouteFix(origin:Fix,latest:Fix?,now:Long):Fix?=
     latest?.takeIf{it.usable(now)&&it.receivedAtMs>=origin.receivedAtMs}
+
+/** Only publish an automatic replacement if the CURRENT fix matches it.
+ * A successful HTTP response alone is not evidence that its geometry is still usable. */
+data class ReplacementRoute(val tracker:RouteTracker,val progress:Progress,val fix:Fix,val confirmedAt:Long)
+fun confirmReplacement(tracker:RouteTracker,origin:Fix,latest:Fix?,now:Long):ReplacementRoute?{
+    val fresh=freshRerouteFix(origin,latest,now)?:return null
+    val progress=tracker.update(fresh,now)
+    return if(confirmedRouteMatch(progress))ReplacementRoute(tracker,progress,fresh,now) else null
+}
+fun matchedReplacement(route:DrivingRoute,origin:Fix,requestedAt:Long,latest:Fix?,now:Long):ReplacementRoute?{
+    val tracker=trackerForReroute(route,origin,requestedAt,latest,now)
+    return confirmReplacement(tracker,origin,latest,now)
+}
