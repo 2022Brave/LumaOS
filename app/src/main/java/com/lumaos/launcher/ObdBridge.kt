@@ -47,7 +47,7 @@ object ObdBridge {
                 suspend fun command(cmd:String,limit:Long=4000L)=link.command(cmd,limit)
                 command("ATZ",6000);command("ATE0");command("ATL0");command("ATS0");command("ATH0");command("ATSP0")
                 val supported=mutableSetOf<Int>()
-                for(base in listOf(0,32,64)){
+                for(base in listOf(0,32,64,96)){
                     val chunk=obdSupported(command("01%02X".format(java.util.Locale.ROOT,base),8000),base)
                     if(chunk==null){if(base==0)error("No OBD-II response; check ignition and adapter");break}
                     supported.addAll(chunk);if(base+32 !in chunk)break
@@ -59,7 +59,7 @@ object ObdBridge {
                 // One request at a time, bounded rate. RPM/speed are polled more frequently.
                 val priority=polling.filter{it.pid in fastObdPids};val others=polling.filterNot{it in priority};var index=0
                 while(isActive){
-                    val cycle=priority+if(others.isNotEmpty())listOf(others[index++%others.size])else emptyList()
+                    val cycle=priority+if(others.isNotEmpty())List(minOf(2,others.size)){others[(index++ and Int.MAX_VALUE)%others.size]}else emptyList()
                     for(parameter in cycle){
                         val value=obdValue(command("01%02X".format(java.util.Locale.ROOT,parameter.pid)),parameter)
                         if(value!=null)read[parameter.pid]=ObdReading(value,SystemClock.elapsedRealtime())else read.remove(parameter.pid)
