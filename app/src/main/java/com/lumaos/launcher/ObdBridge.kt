@@ -23,7 +23,11 @@ object ObdBridge {
     val state=shown.asStateFlow()
     private var phoneState:ObdState?=null
     private fun refreshShown(){val direct=_state.value;shown.value=if(direct.connected||direct.connecting)direct else phoneState?:direct}
-    private fun local(value:ObdState){_state.value=value;refreshShown()}
+    private fun local(value:ObdState){
+        val previous=_state.value
+        if(value.connected!=previous.connected)EventLog.record("OBD",if(value.connected)"scanner_connected supported=${value.supported.size}" else "scanner_lost")
+        _state.value=value;refreshShown()
+    }
     @Synchronized fun phoneSnapshot(value:ObdState?){phoneState=value;refreshShown()}
 
     @Volatile private var transport:ElmTransport?=null

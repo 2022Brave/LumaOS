@@ -1,5 +1,12 @@
 # Historial de cambios
 
+## 4.4.8 (candidate)
+- Conservative precise-GPS lateral confidence and measured outgoing-course guard at mapped turns; hold uncertain progress instead of claiming flyover or service-road identity.
+- Water Drop optics on real artwork and settled free-map control rail, with bounded hardware/temperature/position gates; distinct glass Home orb layout, retro telemetry typography and expressive hero tiles.
+- Serial Bluetooth media commands with capability-negotiated explicit play/pause and rejection feedback; debounce foreground-delivered steering/media keys, retain OEM/system routing.
+- LumaFIN reply/fuel sync diagnostics and redacted connection events; no simulated readings or claim of real-device acceptance.
+- Separate Lite and Ultra development APKs in CI from the same codebase; Universal signed production OTA unchanged until field validation. Lite forces Eco motion; Ultra defaults to adaptive hardware-aware performance.
+
 ## 4.4.7 (candidate)
 - Google Maps uses immutable route chunks with bounded partial-line updates instead of rebuilding the complete remaining route on every progress tick. Preserve original route coordinates, muted history, upcoming halo and free-provider fallback.
 - Hold route progress and suppress turn/arrival on large GPS jumps during continuously measured stops; recover from real movement, loss or a genuine measurement gap.

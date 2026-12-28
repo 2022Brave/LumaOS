@@ -67,7 +67,7 @@ val LocalV4Glow = staticCompositionLocalOf { .55f }
     }
     // A tinted, low-cost translucent layer, not expensive real-time refraction.
     val rim=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.45f),c.primary.copy(alpha=.18f),Color.Transparent,c.primary.copy(alpha=.32f)))
-    Box(modifier.clip(shape).background(fill).then(if(style==ShellStyle.GLASS)Modifier.border(1.dp,rim,shape) else Modifier)){content()}
+    Box(modifier.clip(shape).background(fill).then(if(style==ShellStyle.GLASS)Modifier.waterDropFinish(c.primary,LocalV4Glow.current).border(1.dp,rim,shape) else Modifier)){content()}
 }
 @Composable fun V4Header(title:String,onHome:(()->Unit)?=null,onSettings:(()->Unit)?=null,phone:Boolean=false){
     val c=MaterialTheme.colorScheme

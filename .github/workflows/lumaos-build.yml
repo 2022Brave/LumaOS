@@ -45,6 +45,29 @@ jobs:
           name: LumaOS-instrumentation-apk
           path: app/build/outputs/apk/androidTest/debug/*.apk
           if-no-files-found: error
+  edition-apks:
+    if: github.repository == '2022Brave/LumaOS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [lite, ultra]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile edition and run its JVM tests
+        run: bash gradlew --no-daemon -PlumaEdition=${{ matrix.edition }} :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LumaOS-${{ matrix.edition }}-field-test-apk
+          path: app/build/outputs/apk/debug/*-${{ matrix.edition }}.apk
+          if-no-files-found: error
   android-runtime:
     needs: verify
     if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate'))

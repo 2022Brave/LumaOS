@@ -5,6 +5,10 @@ plugins {
     id 'com.google.devtools.ksp'
 }
 def ksPath = System.getenv('LUMAOS_KEYSTORE')
+// Edition test APKs share the debug identity only. Signed release stays Universal
+// until a matching, authenticated OTA channel is validated for each edition.
+def lumaEdition = providers.gradleProperty('lumaEdition').orElse('universal').get()
+if (!(lumaEdition in ['universal', 'lite', 'ultra'])) throw new GradleException('Unknown LumaOS test edition')
 // API keys are intentionally never committed or logged. Android keys remain extractable
 // from the signed APK, so restrict the key to the release package and signing SHA-1.
 def mapSecrets = new Properties()
@@ -22,11 +26,12 @@ android {
         applicationId 'com.lumaos.launcher'
         minSdk 28
         targetSdk 35
-        versionCode 56
-        versionName '4.4.7'
+        versionCode 57
+        versionName '4.4.8'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         manifestPlaceholders = [mapsApiKey: mapsKey]
         buildConfigField 'boolean', 'MAPS_CONFIGURED', mapsKey ? 'true' : 'false'
+        buildConfigField 'String', 'LUMA_EDITION', '"universal"'
     }
     signingConfigs {
         if (ksPath) {
@@ -48,6 +53,7 @@ android {
         debug {
             applicationIdSuffix '.debug'
             versionNameSuffix '-dev'
+            buildConfigField 'String', 'LUMA_EDITION', '"' + lumaEdition + '"'
         }
     }
     buildFeatures { compose true; buildConfig true }
@@ -58,7 +64,8 @@ android {
     kotlinOptions { jvmTarget = '17' }
     applicationVariants.configureEach { variant ->
         variant.outputs.configureEach {
-            outputFileName = "LumaOS-${variant.versionName}.apk"
+            def editionSuffix = variant.buildType.name == "debug" && lumaEdition != "universal" ? "-${lumaEdition}" : ""
+            outputFileName = "LumaOS-${variant.versionName}${editionSuffix}.apk"
         }
     }
 }

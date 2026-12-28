@@ -6,6 +6,7 @@ object PhoneLinkPolicy {
     const val MAX_FRAME = 8192
     const val STALE_MS = 12000L
     val commands = setOf("toggle", "previous", "next")
+    fun supportsMediaCommand(action:String,explicitKeys:Boolean)=action in commands||(explicitKeys&&action in setOf("play","pause"))
     fun validFrameSize(size:Int) = size in 1..MAX_FRAME
     fun fresh(receivedAt:Long, now:Long) = receivedAt > 0 && now-receivedAt in 0..STALE_MS
     fun acceptsPeer(expected:String, actual:String, bonded:Boolean) =

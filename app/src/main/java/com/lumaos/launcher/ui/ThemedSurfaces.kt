@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -26,6 +27,19 @@ import androidx.compose.ui.unit.sp
 import com.lumaos.launcher.MediaSnapshot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+
+/** Cached optical finish. The focus indicator and content remain sharp; no
+ * animated blur or framebuffer allocation, including on the head unit. */
+internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache{
+    val amount=strength.coerceIn(0f,1f)
+    val width=size.width.coerceAtLeast(1f);val height=size.height.coerceAtLeast(1f)
+    val light=Brush.radialGradient(listOf(Color.White.copy(alpha=.19f*amount),Color.Transparent),
+        center=Offset(width*.17f,0f),radius=maxOf(width*.78f,height*.72f))
+    val edge=Brush.radialGradient(listOf(accent.copy(alpha=.20f*amount),Color.Transparent),
+        center=Offset(width,height),radius=maxOf(width*.62f,height*.9f))
+    val sheen=Brush.verticalGradient(listOf(Color.White.copy(alpha=.12f*amount),Color.Transparent),endY=(height*.25f).coerceAtLeast(1f))
+    onDrawBehind{drawRect(light);drawRect(edge);drawRect(sheen)}
+}
 
 /** Distinct screen geometry by theme; all controls retain the same actions and accessibility. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -43,7 +57,7 @@ import kotlinx.coroutines.delay
     }
     val rim=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.55f),accent.copy(alpha=.4f),accent.copy(alpha=.08f),accent.copy(alpha=.45f)))
     Box(Modifier.fillMaxWidth().height(height).clip(shape).background(fill)
-        .then(when(style){ShellStyle.RETRO->Modifier.border(1.dp,c.primary.copy(alpha=.65f),shape);ShellStyle.GLASS->Modifier.border(1.dp,rim,shape);else->Modifier})
+        .then(when(style){ShellStyle.RETRO->Modifier.border(1.dp,c.primary.copy(alpha=.65f),shape);ShellStyle.GLASS->Modifier.waterDropFinish(accent,LocalV4Glow.current).border(1.dp,rim,shape);else->Modifier})
         .combinedClickable(role=Role.Button,onClick=onClick,onLongClick=onEdit,onLongClickLabel="Customize Home")
         .testTag("home-$page").semantics{contentDescription=page}){
         if(retro){
@@ -56,13 +70,29 @@ import kotlinx.coroutines.delay
             }
             if(height>=88.dp)Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(6.dp).background(accent,CircleShape))
         }else if(glass){
-            Row(Modifier.fillMaxSize().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Box(Modifier.size(if(height>=104.dp)56.dp else 40.dp).clip(CircleShape).background(Brush.radialGradient(listOf(accent.copy(alpha=.75f),accent.copy(alpha=.16f)))).border(1.dp,rim,CircleShape),contentAlignment=Alignment.Center){
-                    V4Glyph(page,Modifier.size(if(height>=104.dp)32.dp else 24.dp),if(LocalLumaDark.current)Color.White else c.onSurface)
+            BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)){
+                val vertical=height>=112.dp&&maxWidth>=128.dp
+                val orb=if(vertical)48.dp else if(height>=104.dp)56.dp else 40.dp
+                val icon:@Composable ()->Unit={
+                    Box(Modifier.size(orb).clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(accent.copy(alpha=.88f),accent.copy(alpha=.26f))))
+                        .waterDropFinish(accent,LocalV4Glow.current).border(1.dp,rim,CircleShape),contentAlignment=Alignment.Center){
+                        V4Glyph(page,Modifier.size(if(orb>=48.dp)30.dp else 24.dp),if(LocalLumaDark.current)Color.White else c.onSurface)
+                    }
                 }
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text(label,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(vertical){
+                    Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,
+                        verticalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterVertically)){
+                        icon()
+                        Text(label,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        if(height>=140.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }else Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    icon()
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Text(label,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
                 }
             }
         }else{
@@ -90,7 +120,7 @@ import kotlinx.coroutines.delay
     val c=MaterialTheme.colorScheme
     val shape=when(style){ShellStyle.RETRO->CutCornerShape(6.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(topStart=36.dp,topEnd=12.dp,bottomStart=12.dp,bottomEnd=36.dp);ShellStyle.GLASS->RoundedCornerShape(32.dp)}
     val rim=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.6f),Color.Transparent,c.primary.copy(alpha=.5f)))
-    Box(modifier.clip(shape).background(Brush.linearGradient(listOf(c.primaryContainer,c.surface))).then(if(style==ShellStyle.GLASS)Modifier.border(1.dp,rim,shape)else Modifier),contentAlignment=Alignment.Center){
+    Box(modifier.clip(shape).background(Brush.linearGradient(listOf(c.primaryContainer,c.surface))).then(if(style==ShellStyle.GLASS)Modifier.waterDropFinish(c.primary,LocalV4Glow.current).border(1.dp,rim,shape)else Modifier),contentAlignment=Alignment.Center){
         if(media.artwork!=null){
             Image(media.artwork.asImageBitmap(),"Album artwork",Modifier.fillMaxSize().then(if(style==ShellStyle.GLASS)Modifier.artworkRefraction(glassMusic=true)else Modifier),contentScale=ContentScale.Crop)
         }else V4Glyph("Music",Modifier.size(56.dp),c.primary)

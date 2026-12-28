@@ -19,6 +19,21 @@ import com.lumaos.launcher.core.mediaArtworkMaxEdge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class PlaybackDispatch{PLAY,PAUSE,TOGGLE_KEY,EXPLICIT_PLAY_KEY,EXPLICIT_PAUSE_KEY,UNAVAILABLE}
+/** A session advertising only PLAY_PAUSE may ignore transport play()/pause().
+ * Select exactly one supported command and never send duplicate fallbacks. */
+fun playbackDispatch(snapshot:MediaSnapshot,wantPlaying:Boolean,explicit:Boolean=false):PlaybackDispatch{
+    val action=if(wantPlaying)PlaybackState.ACTION_PLAY else PlaybackState.ACTION_PAUSE
+    return when{
+        snapshot.advertised(action)->if(wantPlaying)PlaybackDispatch.PLAY else PlaybackDispatch.PAUSE
+        snapshot.advertised(PlaybackState.ACTION_PLAY_PAUSE)->PlaybackDispatch.TOGGLE_KEY
+        snapshot.supports(action)->if(explicit){
+            if(wantPlaying)PlaybackDispatch.EXPLICIT_PLAY_KEY else PlaybackDispatch.EXPLICIT_PAUSE_KEY
+        }else PlaybackDispatch.TOGGLE_KEY
+        else->PlaybackDispatch.UNAVAILABLE
+    }
+}
+
 data class MediaQueueTrack(val id:Long,val title:String,val subtitle:String)
 data class MediaSessionChoice(val packageName:String,val appName:String,val playing:Boolean)
 class MediaRefreshHealth(private val staleAfter:Int=3){
@@ -102,7 +117,7 @@ object MediaBridge{
             val manager=c.getSystemService(ActivityManager::class.java)
             val info=ActivityManager.MemoryInfo().also{manager?.getMemoryInfo(it)}
             val display=c.resources.displayMetrics
-            mediaArtworkMaxEdge(Build.VERSION.SDK_INT,info.totalMem/(1024L*1024L),manager?.isLowRamDevice?:true,maxOf(display.widthPixels,display.heightPixels))
+            if(BuildConfig.LUMA_EDITION=="lite")512 else mediaArtworkMaxEdge(Build.VERSION.SDK_INT,info.totalMem/(1024L*1024L),manager?.isLowRamDevice?:true,maxOf(display.widthPixels,display.heightPixels))
         }.getOrDefault(512)
         val m=c.getSystemService(MediaSessionManager::class.java)?:return
         manager=m;component=listener
@@ -226,14 +241,27 @@ object MediaBridge{
     fun toggle(expectedRevision:Long?=null)=displayedCommand(expectedRevision,"toggle")
     fun previous(expectedRevision:Long?=null)=displayedCommand(expectedRevision,"previous")
     fun next(expectedRevision:Long?=null)=displayedCommand(expectedRevision,"next")
-    fun localCommand(action:String,expectedRevision:Long):Boolean=when(action){
-        "toggle"->command(expectedRevision){c,s->
-        val action=if(s.playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
-        if(s.advertised(action)||s.advertised(PlaybackState.ACTION_PLAY_PAUSE)){
-            if(s.playing)c.transportControls.pause() else c.transportControls.play()
-            true
-        }else if(s.supports(action))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) else false
+    /** Handle only key events delivered to the foreground launcher while the
+     * selected session is remote. Local/OS/vendor AVRCP routing stays untouched. */
+    fun remoteHardwareCommand(action:String):Boolean{
+        val shown=displayed.value
+        if(!shown.fromPhone||shown.packageName==null)return false
+        val ok=displayedCommand(shown.sessionRevision,action)
+        EventLog.record("MEDIA","hardware_${action} ${if(ok)"queued" else "unavailable"}")
+        return ok
     }
+    fun localCommand(action:String,expectedRevision:Long):Boolean=when(action){
+        "toggle","play","pause"->command(expectedRevision){c,s->
+            val wanted=when(action){"play"->true;"pause"->false;else->!s.playing}
+            if(action!="toggle"&&wanted==s.playing)true else when(playbackDispatch(s,wanted,action!="toggle")){
+                PlaybackDispatch.PLAY->{c.transportControls.play();true}
+                PlaybackDispatch.PAUSE->{c.transportControls.pause();true}
+                PlaybackDispatch.TOGGLE_KEY->mediaKey(c,KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                PlaybackDispatch.EXPLICIT_PLAY_KEY->mediaKey(c,KeyEvent.KEYCODE_MEDIA_PLAY)
+                PlaybackDispatch.EXPLICIT_PAUSE_KEY->mediaKey(c,KeyEvent.KEYCODE_MEDIA_PAUSE)
+                PlaybackDispatch.UNAVAILABLE->false
+            }
+        }
         "previous"->command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_PREVIOUS)){c.transportControls.skipToPrevious();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS))mediaKey(c,KeyEvent.KEYCODE_MEDIA_PREVIOUS) else false}
         "next"->command(expectedRevision){c,s->if(s.advertised(PlaybackState.ACTION_SKIP_TO_NEXT)){c.transportControls.skipToNext();true}else if(s.supports(PlaybackState.ACTION_SKIP_TO_NEXT))mediaKey(c,KeyEvent.KEYCODE_MEDIA_NEXT) else false}
         else->false

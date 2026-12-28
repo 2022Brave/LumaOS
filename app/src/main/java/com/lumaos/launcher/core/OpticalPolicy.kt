@@ -5,8 +5,12 @@ fun artworkRefractionAllowed(api:Int,level:Int,width:Int,height:Int,hardware:Boo
     api>=33&&level>=2&&hardware&&width in 64..2048&&height in 64..2048&&width.toLong()*height<=1_500_000L
 
 /** Readback is only for a settled map on a capable device, never a driving frame loop. */
-fun mapGlassCaptureAllowed(api:Int,level:Int,width:Int,height:Int,hardware:Boolean,moving:Boolean):Boolean=
-    !moving&&artworkRefractionAllowed(api,level,width,height,hardware)
+fun mapGlassCaptureAllowed(api:Int,level:Int,width:Int,height:Int,hardware:Boolean,moving:Boolean,maxPixels:Long=1_500_000L):Boolean=
+    !moving&&api>=33&&level>=2&&hardware&&width in 64..3600&&height in 64..3600&&
+    width.toLong()*height<=maxPixels.coerceIn(1_500_000L,4_800_000L)
+
+/** Flagships may read back one higher-resolution idle frame, not a per-frame blur. */
+fun mapOpticalPixelBudget(memoryMb:Long)=if(memoryMb>=7168L)4_800_000L else 1_500_000L
 
 /** Album source texture cap. Low-end head units retain the existing 512-pixel budget. */
 fun mediaArtworkMaxEdge(api:Int,memoryMb:Long,lowRam:Boolean,displayEdgePx:Int):Int=when{

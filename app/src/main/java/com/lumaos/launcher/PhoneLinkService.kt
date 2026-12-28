@@ -12,6 +12,7 @@ import android.os.*
 import androidx.core.content.ContextCompat
 import com.lumaos.launcher.core.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -69,9 +70,11 @@ class PhoneLinkService:Service(){
     @Volatile private var peerMediaDetails=false
     @Volatile private var peerVehicleData=false
     @Volatile private var peerAdvancedMedia=false
+    @Volatile private var peerMediaKeys=false
     private var connectedAt=0L
     private val requestIds=java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastAdvancedId=0L
+    @Volatile private var lastMediaId=0L
     private var lastArt:android.graphics.Bitmap?=null
     private var encodedArt:String?=null
     private var receivedArtCode:String?=null
@@ -164,21 +167,36 @@ class PhoneLinkService:Service(){
         val input=DataInputStream(active.inputStream)
         val helloTimeout=scope.launch{delay(10000);runCatching{active.close()}}
         val hello=try{
-            write(stream,JSONObject().put("type","hello").put("phone",phone).put("mediaDetails",true).put("vehicleData",true).put("advancedMedia",true))
+            write(stream,JSONObject().put("type","hello").put("phone",phone).put("mediaDetails",true).put("vehicleData",true).put("advancedMedia",true).put("mediaKeysV2",true))
             read(input)
         }finally{helloTimeout.cancel()}
         require(hello.getString("type")=="hello"&&hello.getBoolean("phone")!=phone)
         peerMediaDetails=hello.optBoolean("mediaDetails",false)
         peerVehicleData=hello.optBoolean("vehicleData",false)
         peerAdvancedMedia=hello.optBoolean("advancedMedia",false)
-        lastAdvancedId=0L;connectedAt=SystemClock.elapsedRealtime()
+        peerMediaKeys=hello.optBoolean("mediaKeysV2",false)
+        lastAdvancedId=0L;lastMediaId=0L;connectedAt=SystemClock.elapsedRealtime()
         lastArt=null;encodedArt=null;receivedArtCode=null;receivedArt=null
         received=SystemClock.elapsedRealtime()
         if(PhoneLink.owner!==this@PhoneLinkService)error("Link stopped")
         PhoneLink.update(PhoneLinkState(true,true,phone,"Connected · Bluetooth audio uses the factory player"))
+        // Serial order for closely spaced steering-wheel/onscreen inputs.
+        // A full queue reports rejection rather than silently dropping a press.
+        val mediaCommands=Channel<JSONObject>(16)
         PhoneLink.sender={command,revision->
-            if(phone||command !in PhoneLinkPolicy.commands||output!==stream||!PhoneLink.state.value.connected)false
-            else{scope.launch{runCatching{write(stream,JSONObject().put("type","command").put("action",command).put("revision",revision))}.onFailure{runCatching{active.close()}}};true}
+            if(phone||!PhoneLinkPolicy.supportsMediaCommand(command,peerMediaKeys)||output!==stream||!PhoneLink.state.value.connected)false
+            else{
+                val id=requestIds.incrementAndGet()
+                val frame=JSONObject().put("type","command").put("action",command).put("revision",revision)
+                if(peerMediaKeys)frame.put("id",id)
+                val queued=mediaCommands.trySend(frame).isSuccess
+                if(queued&&peerMediaKeys)lastMediaId=id
+                queued
+            }
+        }
+        val mediaWriter=launch{
+            try{for(frame in mediaCommands)write(stream,frame)}
+            catch(e:CancellationException){throw e}catch(_:Exception){runCatching{active.close()}}
         }
         PhoneLink.destinationSender={query->
             if(!phone||output!==stream||!PhoneLink.state.value.connected)false else{
@@ -200,7 +218,7 @@ class PhoneLinkService:Service(){
         }
         val watchdog=launch{while(isActive){delay(2000);if(!PhoneLinkPolicy.fresh(received,SystemClock.elapsedRealtime())){runCatching{active.close()};break}}}
         try{while(isActive){val frame=read(input);received=SystemClock.elapsedRealtime();consume(frame)}}
-        finally{writer.cancel();watchdog.cancel();runCatching{active.close()}}
+        finally{mediaCommands.close();mediaWriter.cancel();writer.cancel();watchdog.cancel();runCatching{active.close()}}
     }
     private fun read(input:DataInputStream):JSONObject{
         val n=input.readInt();require(PhoneLinkPolicy.validFrameSize(n))
@@ -354,8 +372,21 @@ class PhoneLinkService:Service(){
             "command"->{
                 require(phone)
                 val revision=frame.getLong("revision");val action=frame.getString("action")
-                require(action in PhoneLinkPolicy.commands)
-                deliver{MediaBridge.localCommand(action,revision)}
+                require(PhoneLinkPolicy.supportsMediaCommand(action,peerMediaKeys))
+                val id=if(peerMediaKeys)frame.getLong("id").also{require(it>0)}else 0L
+                deliver{
+                    val accepted=MediaBridge.localCommand(action,revision)
+                    if(peerMediaKeys){
+                        val responseStream=link?:return@deliver
+                        scope.launch{runCatching{write(responseStream,JSONObject().put("type","command_result").put("id",id).put("accepted",accepted))}}
+                    }
+                }
+            }
+            "command_result"->{
+                require(!phone&&peerMediaKeys)
+                val id=frame.getLong("id");val accepted=frame.getBoolean("accepted")
+                require(id>0)
+                deliver{if(id==lastMediaId&&!accepted)PhoneLink.controlRejected()}
             }
             else->error("Unexpected message")
         }
@@ -387,7 +418,7 @@ class PhoneLinkService:Service(){
         }.getOrNull()
         return receivedArt
     }
-    private fun clearRemote(){PhoneLink.sender=null;PhoneLink.destinationSender=null;PhoneLink.advancedSender=null;lastAdvancedId=0L;PhoneLink.receiveDestination(null);GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null);ObdBridge.phoneSnapshot(null)}
+    private fun clearRemote(){PhoneLink.sender=null;PhoneLink.destinationSender=null;PhoneLink.advancedSender=null;lastAdvancedId=0L;lastMediaId=0L;PhoneLink.receiveDestination(null);GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null);ObdBridge.phoneSnapshot(null)}
     override fun onDestroy(){
         scope.cancel();runCatching{socket?.close()};runCatching{server?.close()}
         output=null;if(PhoneLink.owner===this){PhoneLink.owner=null;clearRemote();val previous=PhoneLink.state.value;PhoneLink.update(PhoneLinkState(detail=if(previous.running||previous.connected)"Disconnected" else previous.detail))};super.onDestroy()

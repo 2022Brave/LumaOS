@@ -52,6 +52,13 @@ import java.util.Locale
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("LumaFIN · fuel & trip sync",style=MaterialTheme.typography.titleLarge)
         Text(state.detail,color=MaterialTheme.colorScheme.primary)
+        if(state.obdReplies>0L){
+            Text(if(state.connected)"Live exchange diagnostics" else "Last exchange (historical)",style=MaterialTheme.typography.titleMedium)
+            Text("OBD replies sent: ${state.obdReplies} · fuel snapshots saved: ${state.fuelSnapshots}")
+            Text("${state.lastObdSource} · ${state.lastFreshPidCount} fresh parameters in last reply",style=MaterialTheme.typography.bodyMedium)
+            Text("Last reply: ${DateFormat.getTimeInstance().format(Date(state.lastObdReplyAt))}. Check LumaFIN to verify receipt.",style=MaterialTheme.typography.bodySmall)
+            if(state.lastFreshPidCount==0)Text("No fresh engine values in the last reply; verify the scanner and ignition.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if(!state.running){
             Text("While parked, choose your paired phone. Enter the displayed code in LumaFIN. If the connection drops, the active session retries for up to 10 minutes. Only confirmed INR fuel payments and read-only OBD readings are shared.")
             if(!CarPeers.permitted(context)&&Build.VERSION.SDK_INT>=31)Button(onClick={permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}){Text("Allow Nearby devices")}
