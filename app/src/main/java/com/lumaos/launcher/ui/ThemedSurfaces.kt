@@ -97,6 +97,8 @@ internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache
             }
         }else{
             BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)){
+                // Capture BoxWithConstraintsScope before entering the nested Row/Column DSL scopes.
+                val tileWidth=maxWidth
                 // Solid, sculpted icon wells distinguish Expressive from the retro stencil and glass orb.
                 val well=when(index%3){
                     0->RoundedCornerShape(topStart=24.dp,topEnd=10.dp,bottomStart=10.dp,bottomEnd=24.dp)
@@ -109,16 +111,16 @@ internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache
                         V4Glyph(page,Modifier.size(dimension*.62f),ink)
                     }
                 }
-                if(maxWidth>=216.dp||height<112.dp){
+                if(tileWidth>=216.dp||height<112.dp){
                     Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        icon(if(height>=112.dp&&maxWidth>=216.dp)64.dp else if(height>=96.dp&&maxWidth>=160.dp)48.dp else 32.dp)
+                        icon(if(height>=112.dp&&tileWidth>=216.dp)64.dp else if(height>=96.dp&&tileWidth>=160.dp)48.dp else 32.dp)
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                             Text(label,style=MaterialTheme.typography.titleLarge,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
                             if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                     }
                 }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
-                    icon((height*.40f).coerceIn(40.dp,60.dp).coerceAtMost(maxWidth))
+                    icon((height*.40f).coerceIn(40.dp,60.dp).coerceAtMost(tileWidth))
                     Spacer(Modifier.height(8.dp))
                     Text(label,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
