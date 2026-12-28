@@ -92,19 +92,30 @@ import com.lumaos.launcher.data.*
             Text("Confirm on the head unit. Search alone does not send a destination; the Google route is not copied.",style=MaterialTheme.typography.bodySmall)
         }
         PhoneSection("Keep LumaOS on screen"){
-            Text("Set LumaOS as Home and disable automatic projection in factory settings. Keep Bluetooth calls and audio enabled.")
+            val setup=remember(revision){inspectProjectionSetup(context)}
+            Text(when(setup.home){
+                HomeStatus.LUMAOS->"Default Home: LumaOS"
+                HomeStatus.OTHER->"Default Home: LumaOS not selected"
+                HomeStatus.UNKNOWN->"Default Home: not reported by this system"
+            },style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
+            Text("Projection receiver: "+(setup.label?:if(setup.factoryComponent!=null)"Assigned, but unavailable" else "Not detected · may be hidden by factory firmware"))
+            Text("While parked, select LumaOS as the default launcher. On the phone and in the head-unit projection app, disable automatic Android Auto launch if the firmware offers that setting. Leave Bluetooth audio and calling enabled.")
+            Text("LumaOS cannot block a system or factory projection receiver. It will not fight another app for screen focus, disable packages, or stop your Bluetooth audio.",style=MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                FilledTonalButton(onClick=chooseHome,modifier=Modifier.heightIn(min=56.dp)){Text("Default launcher")}
+                FilledTonalButton(onClick=chooseHome,enabled=!BuildConfig.DEBUG,modifier=Modifier.heightIn(min=56.dp)){Text("Default launcher")}
                 OutlinedButton(onClick={settings(Settings.ACTION_BLUETOOTH_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Bluetooth settings")}
                 OutlinedButton(onClick={
-                    runCatching{
-                        val explicit=FactoryApps(context).get(FactoryRole.PROJECTION)?.let{android.content.ComponentName.unflattenFromString(it)?.packageName}
-                        val pkg=explicit?:"com.google.android.projection.gearhead"
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$pkg")))
-                    }
+                    val pkg=setup.packageName
+                    if(pkg==null)settings(Settings.ACTION_SETTINGS)
+                    else runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$pkg")))}
                         .onFailure{error="Open system Apps, then Android Auto or your projection receiver settings."}
-                },modifier=Modifier.heightIn(min=56.dp)){Text("Projection app settings")}
+                },modifier=Modifier.heightIn(min=56.dp)){Text(if(setup.packageName!=null)"Projection app info" else "System settings")}
+                setup.factoryComponent?.let{component->
+                    OutlinedButton(onClick={if(!catalog.launch(component))error="Assigned projection app unavailable."},modifier=Modifier.heightIn(min=56.dp)){Text("Open projection manually")}
+                }
+                OutlinedButton(onClick={revision++},modifier=Modifier.heightIn(min=56.dp)){Text("Refresh setup")}
             }
+            if(BuildConfig.DEBUG)Text("The test APK cannot register as your production default launcher.",style=MaterialTheme.typography.bodySmall)
         }
         Text("Some aftermarket units hide Bluetooth from Android apps. If no paired devices appear, the companion data link needs firmware support; factory Bluetooth audio may still work.",style=MaterialTheme.typography.bodySmall)
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}

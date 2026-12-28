@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## 4.4.6 (candidate)
+- Independent Navigation and Drive widget geometry for each design and orientation; migrate existing shared custom layouts without losing settings. Physical width/height fit and compact fallback protect interactive controls.
+- Full-screen editors with draft Save/Cancel, accurate parent-relative drag, directional adjustments and collision feedback. Home priority-row resizing fills available height without unnecessary scrolling; all six shortcuts retain minimum sizes.
+- Reduce unused clearance below the floating dock on maps, preserve full-bleed map and attribution space.
+- Show Android default Home role and known projection receiver, user-directed settings and optional manual launch. No background screen stealing, privileged app disabling or claims to veto OEM projection.
+
 ## 4.4.5 (candidate)
 - Bounded authenticated LumaFIN recovery with a fresh fuel snapshot on reconnect; no new sharing without the active session's explicit consent.
 - Reconnect the selected OBD scanner with backoff and clear stale readings when ECU data disappears.

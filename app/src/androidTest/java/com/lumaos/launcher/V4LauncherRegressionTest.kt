@@ -95,7 +95,7 @@ class V4LauncherRegressionTest {
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Map"))
             compose.onNodeWithTag("home-Map").performTouchInput{longClick()}
             compose.onNodeWithText("Home layout").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Home").performClick()
+            compose.onNodeWithText("Cancel").performClick()
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Vehicle"))
             compose.onNodeWithTag("home-Vehicle").performClick()
             compose.onNodeWithText("Vehicle hub · fuel, parking & reminders").performClick()

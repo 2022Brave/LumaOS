@@ -19,6 +19,8 @@
         <intent><action android:name="com.anddoes.launcher.THEME"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
         <package android:name="com.google.android.apps.maps"/>
+        <package android:name="com.google.android.projection.gearhead"/>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
         <package android:name="com.metrolist.music"/>
         <package android:name="com.waze"/>
         <package android:name="com.mmi.maps"/>
