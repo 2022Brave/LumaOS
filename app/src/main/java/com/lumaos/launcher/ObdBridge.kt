@@ -72,17 +72,19 @@ object ObdBridge {
                         if(polling.isEmpty())error("No supported live parameters")
                         val read=mutableMapOf<Int,ObdReading>()
                         val detail=if(ble)"Read-only BLE OBD-II connected" else "Read-only OBD-II connected"
-                        retry.ready();connectedAt=SystemClock.elapsedRealtime()
-                        publish(ObdState(connected=true,detail=detail,supported=supported.toSet()))
+                        publish(ObdState(connecting=true,detail="Checking advertised ECU readings…",supported=supported.toSet()))
                         val priority=polling.filter{it.pid in fastObdPids};val others=polling.filterNot{it in priority};var index=0
                         var lastValid=SystemClock.elapsedRealtime()
                         while(isActive){
                             val cycle=priority+if(others.isNotEmpty())List(minOf(2,others.size)){others[(index++ and Int.MAX_VALUE)%others.size]}else emptyList()
                             for(parameter in cycle){
                                 val value=obdValue(command("01%02X".format(java.util.Locale.ROOT,parameter.pid)),parameter)
-                                if(value!=null){lastValid=SystemClock.elapsedRealtime();read[parameter.pid]=ObdReading(value,lastValid)}else read.remove(parameter.pid)
+                                if(value!=null){
+                                    lastValid=SystemClock.elapsedRealtime();read[parameter.pid]=ObdReading(value,lastValid)
+                                    if(connectedAt==0L){retry.ready();connectedAt=lastValid}
+                                }else read.remove(parameter.pid)
                                 if(SystemClock.elapsedRealtime()-lastValid>15000L)error("No fresh ECU readings")
-                                publish(ObdState(connected=true,detail=detail,supported=supported.toSet(),readings=read.toMap()))
+                                if(connectedAt>0L)publish(ObdState(connected=true,detail=detail,supported=supported.toSet(),readings=read.toMap()))
                                 delay(120)
                             }
                         }

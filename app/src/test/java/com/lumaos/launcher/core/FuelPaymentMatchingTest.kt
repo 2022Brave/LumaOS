@@ -7,7 +7,7 @@ class FuelPaymentMatchingTest{
     private val p=FuelPayment("abc",time,300000,300000)
     private val record=RefuelEntry("manual",time-600000L,3500.0,30.0,3000.0,true)
     @Test fun linkingDoesNotChangeMileageOrSpend(){
-        val first=RefuelEntry("first",time-10000000L,3200.0,30.0,3000.0,true)
+        val first=RefuelEntry("first",time-50000000L,3200.0,30.0,3000.0,true)
         val original=listOf(first,record)
         assertEquals(listOf(record),candidateRefuels(original,p))
         val linked=associateFuelPayment(original,record.id,p)!!
