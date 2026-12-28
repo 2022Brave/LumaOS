@@ -1,18 +1,28 @@
 package com.lumaos.launcher.core
 
-data class ReleaseAsset(val version:String,val code:Long,val apkUrl:String,val checksumUrl:String,val size:Long)
+data class ReleaseAsset(val version:String,val code:Long,val apkUrl:String,val checksumUrl:String,val size:Long,val edition:BuildEdition=BuildEdition.UNIVERSAL)
 object UpdatePolicy{
     const val MAX_APK_BYTES=350_000_000L
     const val PACKAGE="com.lumaos.launcher"
     const val SIGNER="20c52c0288dc97d7fcadcdee86e37c2b53bf81ea33affd647edabab92f2dbd85"
-    fun asset(version:String,code:Long,apk:String,checksum:String,size:Long):ReleaseAsset{
-        require(Regex("""\d+\.\d+\.\d+""").matches(version)&&version.length<=32&&code>0&&size in 1L..MAX_APK_BYTES)
-        val prefix="https://github.com/2022Brave/LumaOS/releases/download/v$version/LumaOS-$version.apk"
-        require(apk==prefix&&checksum=="$prefix.sha256")
-        return ReleaseAsset(version,code,apk,checksum,size)
+    const val EDITION_META="com.lumaos.launcher.EDITION"
+    fun apkName(version:String,edition:BuildEdition=BuildEdition.UNIVERSAL):String{
+        require(Regex("""\d+\.\d+\.\d+""").matches(version)&&version.length<=32)
+        val suffix=if(edition==BuildEdition.UNIVERSAL)"" else "-${edition.wireId}"
+        return "LumaOS-$version$suffix.apk"
     }
-    fun digest(raw:String,version:String):String{
-        val pattern=Regex("""([a-fA-F0-9]{64})[ \t]+\*?LumaOS-"""+Regex.escape(version)+"""\.apk""")
+    /** Untagged legacy releases are Universal only; malformed or unknown markers fail closed. */
+    fun editionMatches(expected:BuildEdition,marker:String?,present:Boolean):Boolean=
+        if(present)marker==expected.wireId else marker==null&&expected==BuildEdition.UNIVERSAL
+    fun asset(version:String,code:Long,apk:String,checksum:String,size:Long,edition:BuildEdition=BuildEdition.UNIVERSAL):ReleaseAsset{
+        val name=apkName(version,edition)
+        require(code>0&&size in 1L..MAX_APK_BYTES)
+        val prefix="https://github.com/2022Brave/LumaOS/releases/download/v$version/$name"
+        require(apk==prefix&&checksum=="$prefix.sha256")
+        return ReleaseAsset(version,code,apk,checksum,size,edition)
+    }
+    fun digest(raw:String,version:String,edition:BuildEdition=BuildEdition.UNIVERSAL):String{
+        val pattern=Regex("""([a-fA-F0-9]{64})[ \t]+\*?"""+Regex.escape(apkName(version,edition)))
         return requireNotNull(pattern.matchEntire(raw.trim())).groupValues[1].lowercase()
     }
     fun newer(asset:ReleaseAsset,installed:Long)=asset.code>installed

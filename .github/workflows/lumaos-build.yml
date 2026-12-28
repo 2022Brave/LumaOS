@@ -61,8 +61,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Compile edition and run its JVM tests
-        run: bash gradlew --no-daemon -PlumaEdition=${{ matrix.edition }} :app:testDebugUnitTest :app:assembleDebug
+      - name: Compile edition, unsigned release packaging and JVM tests
+        run: bash gradlew --no-daemon -PlumaEdition=${{ matrix.edition }} :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+      - name: Validate release identity and edition metadata (no signing or publication)
+        shell: bash
+        env:
+          EDITION: ${{ matrix.edition }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          AAPT="$(find "$SDK/build-tools" -type f -name aapt | sort -V | tail -n1)"
+          test -x "$AAPT"
+          bash scripts/check-edition-apk.sh "$AAPT" "$EDITION" app/build/outputs/apk/release/*-"$EDITION".apk
       - uses: actions/upload-artifact@v7
         with:
           name: LumaOS-${{ matrix.edition }}-field-test-apk

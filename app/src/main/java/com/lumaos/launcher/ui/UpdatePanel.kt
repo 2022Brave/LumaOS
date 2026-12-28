@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lumaos.launcher.BuildConfig
+import com.lumaos.launcher.core.BuildEdition
 import com.lumaos.launcher.data.*
 import kotlinx.coroutines.*
 
@@ -33,7 +34,7 @@ import kotlinx.coroutines.*
     Card(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.extraLarge){
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("LumaOS updates",style=MaterialTheme.typography.titleLarge)
-            Text("Installed: ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",style=MaterialTheme.typography.labelMedium)
+            Text("Installed: ${BuildConfig.VERSION_NAME} · ${BuildEdition.parse(BuildConfig.LUMA_EDITION).label} (code ${BuildConfig.VERSION_CODE})",style=MaterialTheme.typography.labelMedium)
             Row(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
                 Box(Modifier.size(76.dp),contentAlignment=Alignment.Center){
                     if(busy&&state.phase!="downloading"||state.phase=="downloading"&&state.fraction==null){
