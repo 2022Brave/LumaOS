@@ -3,6 +3,7 @@ package com.lumaos.launcher.data
 import android.content.Context
 import com.lumaos.launcher.core.RefuelEntry
 import com.lumaos.launcher.core.associateFuelPayment
+import com.lumaos.launcher.core.correctRefuel
 import com.luma.shared.carlink.FuelPayment
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,6 +27,11 @@ class VehicleLedgerStore(context:Context){
     @Synchronized fun linkExisting(manualId:String,payment:FuelPayment):Boolean{
         val list=runCatching{readEntries()}.getOrElse{return false}
         val updated=associateFuelPayment(list,manualId,payment)?:return false
+        return writeEntries(updated)
+    }
+    @Synchronized fun correct(id:String,km:Double,litres:Double,cost:Double,full:Boolean):Boolean{
+        val list=runCatching{readEntries()}.getOrElse{return false}
+        val updated=correctRefuel(list,id,km,litres,cost,full)?:return false
         return writeEntries(updated)
     }
     private fun writeEntries(ordered:List<RefuelEntry>):Boolean{
