@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.lumaos.launcher.ObdBridge
+import com.luma.shared.carlink.FuelPayment
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.VehicleLedgerStore
 import kotlinx.coroutines.delay
@@ -51,6 +52,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
     var km by remember{mutableStateOf("")};var litres by remember{mutableStateOf("")};var cost by remember{mutableStateOf("")}
     var full by remember{mutableStateOf(true)}
     var editing by remember{mutableStateOf(false)}
+    var selectedPayment by remember{mutableStateOf<FuelPayment?>(null)}
     val range=estimatedFuelRange(obd.value(0x2F,elapsed),savedTank.toDoubleOrNull(),stats.kmPerL)
     val economy=instantFuelEconomy(obd.value(0x0D,elapsed),obd.value(0x5E,elapsed))
     V4Backdrop(Modifier.fillMaxSize().testTag("vehicle-hub")){
@@ -65,17 +67,24 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
                 Column(Modifier.weight(1f)){Text(stats.costPerKm?.let{amount(it)}?:"—",style=MaterialTheme.typography.headlineSmall);Text("Cost / km")}
             }}
             item{Text("Live economy: "+(economy?.let{"${number(it)} km/L"}?:"Unavailable")+" · requires fresh speed and fuel-rate PIDs.");Text("Recorded economy needs two full fills; range also needs tank capacity and live fuel level.",style=MaterialTheme.typography.bodySmall)}
-            item{Button(onClick={editing=!editing},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(editing)"Close refuel form" else "Log refuelling")}}
+            item{FinanceLinkPanel{payment->
+                if(entries.any{it.id=="lumafin:"+payment.id})status="This fuel payment is already linked to a refuel."
+                else{selectedPayment=payment;cost=java.math.BigDecimal.valueOf(payment.netMinor,2).toPlainString();editing=true;status="Payment selected. Enter actual odometer and litres below."}
+            }}
+            if(status.isNotBlank())item{Text(status,color=MaterialTheme.colorScheme.primary)}
+            item{Button(onClick={editing=!editing;if(selectedPayment!=null){selectedPayment=null;cost=""}},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(editing)"Close refuel form" else "Log refuelling")}}
             if(editing)item{
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text("Enter while parked",style=MaterialTheme.typography.titleMedium)
+                    if(selectedPayment!=null)Text("Linked LumaFIN payment · actual litres and odometer required. Later refunds do not change this saved refuel automatically.")
                     listOf(Triple("Odometer (km)",km,{s:String->km=s}),Triple("Litres",litres,{s:String->litres=s}),Triple("Total paid (₹)",cost,{s:String->cost=s})).forEach{(label,value,change)->
-                        OutlinedTextField(value,change,label={Text(label)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(value,change,label={Text(label)},singleLine=true,readOnly=selectedPayment!=null&&label=="Total paid (₹)",keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
                     }
                     Row(verticalAlignment=Alignment.CenterVertically){Checkbox(full,{full=it});Text("Filled to full tank")}
                     Button(onClick={
-                        val entry=RefuelEntry(UUID.randomUUID().toString(),System.currentTimeMillis(),km.toDoubleOrNull()?:Double.NaN,litres.toDoubleOrNull()?:Double.NaN,cost.toDoubleOrNull()?:Double.NaN,full)
-                        if(store.append(entry)){entries=store.entries();km="";litres="";cost="";editing=false;status="Refuel saved"}else status="Enter valid numbers and an odometer at least as high as the previous entry."
+                        val payment=selectedPayment
+                        val entry=RefuelEntry(payment?.let{"lumafin:"+it.id}?:UUID.randomUUID().toString(),payment?.atMs?:System.currentTimeMillis(),km.toDoubleOrNull()?:Double.NaN,litres.toDoubleOrNull()?:Double.NaN,cost.toDoubleOrNull()?:Double.NaN,full)
+                        if(store.append(entry)){entries=store.entries();km="";litres="";cost="";editing=false;selectedPayment=null;status="Refuel saved"}else status="Check numbers, date and odometer order; the same payment can only be linked once."
                     },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Save refuel")}
                 }
             }
@@ -100,7 +109,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
                 if(validTank&&validDates){store.saveDetails(tank,due.toMap());savedTank=tank;status="Vehicle details saved"}else status="Check tank capacity and dates."
             },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Save details")}
                 if(status.isNotBlank())Text(status,style=MaterialTheme.typography.bodyMedium)
-                Text("Reminders are displayed here; no background notifications. Data stays on this device.",style=MaterialTheme.typography.bodySmall)
+                Text("Reminders and manual refuel records stay on this device. LumaFIN sharing is opt-in.",style=MaterialTheme.typography.bodySmall)
             }
             item{Text("Refuel history",style=MaterialTheme.typography.titleLarge);if(entries.isEmpty())Text("No refuelling records yet.")}
             items(entries.sortedByDescending{it.timeMs},key={it.id}){entry->
