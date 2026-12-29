@@ -61,6 +61,9 @@ import androidx.compose.animation.core.tween
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.*
 import com.lumaos.launcher.ui.*
+import com.lumaos.launcher.ui.design.LumaAction
+import com.lumaos.launcher.ui.design.LumaChoice
+import com.lumaos.launcher.ui.design.LumaToggle
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -82,26 +85,9 @@ class MainActivity:ComponentActivity(){
         }
         return super.dispatchTouchEvent(event)
     }
-    private val remoteMediaKeys=MediaKeyPressGate()
-    override fun dispatchKeyEvent(event:KeyEvent):Boolean{
-        val action=when(event.keyCode){
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE->"toggle"
-            KeyEvent.KEYCODE_MEDIA_PLAY->"play"
-            KeyEvent.KEYCODE_MEDIA_PAUSE->"pause"
-            KeyEvent.KEYCODE_MEDIA_NEXT->"next"
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS->"previous"
-            else->null
-        }
-        if(action!=null){
-            val consumed=when(event.action){
-                KeyEvent.ACTION_DOWN->remoteMediaKeys.down(event.deviceId,event.keyCode,event.repeatCount,event.downTime){MediaBridge.remoteHardwareCommand(action)}
-                KeyEvent.ACTION_UP->remoteMediaKeys.up(event.deviceId,event.keyCode)
-                else->false
-            }
-            if(consumed)return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
+    private val remoteMediaKeys=ForegroundMediaKeys()
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean=
+        remoteMediaKeys.dispatch(event)||super.dispatchKeyEvent(event)
     private val vm:LumaViewModel by lazy { NavigationOwner.model(application) }
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){vm.gps.stop();vm.gps.start()}
     override fun onCreate(savedInstanceState:Bundle?){
@@ -446,7 +432,7 @@ class MainActivity:ComponentActivity(){
                         else->if(modernShell)Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
                     }
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
-                    V4PageCanvas(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page"),modernShell&&page !in setOf("Map","Cockpit","Home","Music","Canvas","HomeEditor")){
+                    V4PageCanvas(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page"),modernShell&&page !in setOf("Map","Cockpit","Home","Music","Canvas","HomeEditor","Vehicle","VehicleDiagnostics","VehicleAnalytics")){
                         pageState.SaveableStateProvider(page){when(page){
                             "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={page="HomeEditor"},
                                 quickState=HomeQuickState(btStatus,wifiActive,when{locationEnabled==false->"Off";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
@@ -573,6 +559,13 @@ class MainActivity:ComponentActivity(){
                              }
                             "Search"->Column(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 if(modernShell&&!searchKeyboard)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Find a destination",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f));TextButton(onClick={page="Saved"}){Text("Saved places")}}
+                                if(BuildConfig.GOOGLE_NAVIGATION_PREVIEW&&!searchKeyboard){
+                                    val googleLabel=if(BuildConfig.GOOGLE_NAVIGATION_AUTHORIZED)"Search with Google Places" else "Google Navigation SDK preview"
+                                    LumaAction(googleLabel,{
+                                        keyboard?.hide()
+                                        activity.startActivity(android.content.Intent(activity,GoogleNavPreviewActivity::class.java).putExtra("right_hand_drive",cockpit.mapFirst))
+                                    },Modifier.fillMaxWidth().testTag("google-navigation-entry"),enabled=!nativeActive&&!externalActive,primary=true)
+                                }
                                 val compact=wide||searchKeyboard
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                     OutlinedTextField(
@@ -613,7 +606,7 @@ class MainActivity:ComponentActivity(){
                                             }
                                         }
                                         items(recents,key={d->"recent:${d.point.lat},${d.point.lon}"}){d->
-                                            Card(Modifier.fillMaxWidth()){
+                                            SignatureSurface(Modifier.fillMaxWidth()){
                                                 Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                                                     Column(Modifier.weight(1f).clickable{keyboard?.hide();target=d}){
                                                         Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -625,7 +618,7 @@ class MainActivity:ComponentActivity(){
                                         }
                                     }
                                     items(search.results.distinctBy{it.point},key={d->"${d.point.lat},${d.point.lon}"}){d->
-                                        Card(Modifier.fillMaxWidth()){
+                                        SignatureSurface(Modifier.fillMaxWidth()){
                                             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                                                 Column(Modifier.weight(1f).clickable(enabled=currentResults){keyboard?.hide();target=d}){
                                                     Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -700,7 +693,7 @@ class MainActivity:ComponentActivity(){
                                             Text("Design language",style=MaterialTheme.typography.titleLarge)
                                             ShellStylePicker(shellStyle){style->shellStyle=style;prefs.edit().putString("shell_style",style.name).putBoolean("v4_design_selected",true).apply()}
                                         }
-                                        item{Text("Display mode",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}}}
+                                        item{Text("Display mode",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ThemeMode.entries.forEach{mode->LumaChoice(mode.label,themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},enabled=canStyle)}}}
                                         item{Text("Ambient colours",style=MaterialTheme.typography.titleLarge)
                                             AmbientColorPicker(palette,canStyle){next->palette=next;prefs.edit().putInt("palette",next).apply()}
                                         }
@@ -713,8 +706,8 @@ class MainActivity:ComponentActivity(){
                                         item{Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
                                             Text("Driver side ergonomics",style=MaterialTheme.typography.titleMedium)
                                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                                FilterChip(selected=cockpit.mapFirst,onClick={saveCockpit(cockpit.copy(mapFirst=true))},label={Text("Right-hand drive (RHD)")})
-                                                FilterChip(selected=!cockpit.mapFirst,onClick={saveCockpit(cockpit.copy(mapFirst=false))},label={Text("Left-hand drive (LHD)")})
+                                                LumaChoice("Right-hand drive (RHD)",cockpit.mapFirst,{saveCockpit(cockpit.copy(mapFirst=true))})
+                                                LumaChoice("Left-hand drive (LHD)",!cockpit.mapFirst,{saveCockpit(cockpit.copy(mapFirst=false))})
                                             }
                                             Text("Places speed, guidance, and media controls on the side nearest the driver in Signature split.",style=MaterialTheme.typography.bodySmall)
                                         }}
@@ -722,16 +715,16 @@ class MainActivity:ComponentActivity(){
                                             Text("Night map dimming",style=MaterialTheme.typography.titleMedium)
                                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                                 MAP_NIGHT_DIM_PRESETS.forEach{pct->
-                                                    FilterChip(selected=mapNightDim==pct,onClick={saveMapNightDim(pct)},label={Text(if(pct==0)"Off" else "$pct%")})
+                                                    LumaChoice(if(pct==0)"Off" else "$pct%",mapNightDim==pct,{saveMapNightDim(pct)})
                                                 }
                                             }
                                             Text("Reduces glare from dark-mode map tiles on night highways while keeping markers and controls bright.",style=MaterialTheme.typography.bodySmall)
                                         }}
 
-                                        if(modernShell)item{Button(onClick={page="HomeEditor"},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Customize Home layout")}}
+                                        if(modernShell)item{LumaAction("Customize Home layout",{page="HomeEditor"},Modifier.fillMaxWidth(),primary=true)}
                                         if(modernShell)item{
-                                            Button(onClick={editCanvas(CanvasSurface.MAP)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Customize Navigation layout")}
-                                            FilledTonalButton(onClick={editCanvas(CanvasSurface.DRIVE)},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Customize Drive layout")}
+                                            LumaAction("Customize Navigation layout",{editCanvas(CanvasSurface.MAP)},Modifier.fillMaxWidth(),primary=true)
+                                            LumaAction("Customize Drive layout",{editCanvas(CanvasSurface.DRIVE)},Modifier.fillMaxWidth())
                                         }
                                         if(!modernShell)item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
                                         // Keep each selectable family in its own lazy item. Large nested
@@ -748,14 +741,14 @@ class MainActivity:ComponentActivity(){
                                         if(BuildConfig.GOOGLE_NAVIGATION_PREVIEW)item{
                                             Text("Google Navigation + Places SDK preview",style=MaterialTheme.typography.titleMedium)
                                             Text(if(BuildConfig.MAPS_CONFIGURED)"Google key injected; service authorization still needs verification." else "Google API key not injected in this build.",style=MaterialTheme.typography.bodySmall)
-                                            Button(onClick={activity.startActivity(android.content.Intent(activity,GoogleNavPreviewActivity::class.java))},enabled=!nativeActive&&!externalActive){Text("Open Google SDK preview")}
+                                            Button(onClick={activity.startActivity(android.content.Intent(activity,GoogleNavPreviewActivity::class.java).putExtra("right_hand_drive",cockpit.mapFirst))},enabled=!nativeActive&&!externalActive){Text("Open Google SDK preview")}
                                         }
                                         item{MapProviderSettings(baseMaps,native.route?.source)}
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
                                         item{OfflinePanel(!nativeActive)}
                                         item{RoutePreferenceControls(options,vm::setOptions)}
                                         item{ExternalProviderControls(preferred,vm::preferExternal,listenerConnected=connected,onEnableAccess=allowNotifications)}
-                                        item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
+                                        item{LumaToggle("Native voice guidance",voiceEnabled,vm::setVoiceEnabled,Modifier.fillMaxWidth())}
                                         item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
                                     }
                                     SettingsSection.MUSIC->{
@@ -775,7 +768,7 @@ class MainActivity:ComponentActivity(){
                                             Column(Modifier.weight(1f)){Text("Water Drop map optics");Text("Free-map control rail uses a settled snapshot only with a precise near-stationary fix, outside active guidance, and with sufficient hardware headroom. Google maps and driving retain the normal renderer.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("water_drop_optics",it).apply()},enabled=edition!=BuildEdition.LITE&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=33)
                                         }}
-                                        item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled&&edition!=BuildEdition.LITE,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()},enabled=edition!=BuildEdition.LITE)}}
+                                        item{LumaToggle("Animated startup",startupEnabled&&edition!=BuildEdition.LITE,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()},Modifier.fillMaxWidth(),enabled=edition!=BuildEdition.LITE)}
                                     }
                                     SettingsSection.PERMISSIONS->{
                                         item{

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.data.*
+import com.lumaos.launcher.ui.design.*
 import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalFoundationApi::class,ExperimentalLayoutApi::class)
@@ -67,9 +68,9 @@ import kotlinx.coroutines.CancellationException
             if(apps.isEmpty())Text("Loading installed apps…",style=MaterialTheme.typography.bodyMedium)
         }
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-        val recentLaunchables=if(query.isBlank()&&!showHidden){
+        val recentLaunchables=remember(query,showHidden,recent,apps,hidden){if(query.isBlank()&&!showHidden){
             recent.mapNotNull{id->apps.firstOrNull{it.component==id&&it.component !in hidden}}
-        }else emptyList()
+        }else emptyList()}
         if(recentLaunchables.isNotEmpty()){
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Text("Recent",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -86,30 +87,38 @@ import kotlinx.coroutines.CancellationException
                 }
             }
         }
-        val visible=apps.filter{(if(showHidden)it.component in hidden else it.component !in hidden)&&it.label.contains(query,true)}
+        val visible=remember(apps,showHidden,hidden,query){apps.filter{(if(showHidden)it.component in hidden else it.component !in hidden)&&it.label.contains(query,true)}}
+        val ordered=remember(visible,pinned){visible.sortedWith(compareByDescending<Launchable>{it.component in pinned}.thenBy{it.label.lowercase()})}
         LazyVerticalGrid(columns=GridCells.Adaptive(if(modern&&retro)220.dp else if(modern&&style==ShellStyle.GLASS)100.dp else 132.dp),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            val ordered=visible.sortedWith(compareByDescending<Launchable>{it.component in pinned}.thenBy{it.label.lowercase()})
             items(ordered,key={it.component}){a->
                 val isMusic=a.component==musicApp
                 val isPinned=a.component in pinned
-                val shape=if(modern&&style==ShellStyle.GLASS)RoundedCornerShape(24.dp)else instrumentShape(if(isPinned)0 else 1,retro)
-                Surface(shape=shape,color=if(modern&&retro)c.surfaceContainerLow else if(modern&&style==ShellStyle.GLASS)Color.Transparent else if(isPinned)c.primaryContainer else c.surface,
-                    border=if(!LocalLumaV4.current&&(isPinned||retro))BorderStroke(1.dp,MaterialTheme.colorScheme.primary.copy(alpha=if(isPinned).8f else .38f)) else null,
-                    modifier=Modifier.height(if(modern&&retro)72.dp else 112.dp).clip(shape).then(if(modern&&style==ShellStyle.GLASS)Modifier.background(Brush.verticalGradient(listOf(c.primaryContainer.copy(alpha=.66f),c.surface.copy(alpha=.45f))))else Modifier).combinedClickable(
+                val t=lumaTokens()
+                val shape=if(modern)t.shapes.panel else instrumentShape(if(isPinned)0 else 1,retro)
+                val tile=Modifier.height(if(modern&&retro)76.dp else if(modern&&style==ShellStyle.EXPRESSIVE)124.dp else 112.dp)
+                    .clip(shape).combinedClickable(
                         onClick={if(!showHidden){if(catalog.launch(a.component))recent=catalog.recent() else error="App unavailable. Refresh the list."}},
-                        onLongClick=if(customizing&&canEdit){{edit=a}}else null)){
+                        onLongClick=if(customizing&&canEdit){{edit=a}}else null)
+                val content:@Composable ()->Unit={
                     val prefix=(if(isPinned)"★ " else "")+(if(isMusic)"♪ " else "")
                     val image:@Composable (Modifier)->Unit={m->if(a.icon!=null)Image(a.icon.asImageBitmap(),null,m)else Box(m,contentAlignment=Alignment.Center){Text(a.label.take(1),style=MaterialTheme.typography.titleLarge)}}
                     if(modern&&retro)Row(Modifier.fillMaxSize().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         image(Modifier.size(40.dp))
                         Text(prefix+a.label,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleMedium)
-                    }else Column(Modifier.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                        if(modern&&style==ShellStyle.GLASS)Box(Modifier.size(64.dp).background(c.primaryContainer.copy(alpha=.35f),CircleShape),contentAlignment=Alignment.Center){image(Modifier.size(48.dp))}
+                    }else Column(Modifier.fillMaxSize().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                        if(modern)Box(Modifier.size(if(style==ShellStyle.GLASS)64.dp else 60.dp).background(
+                            c.primaryContainer.copy(alpha=if(isPinned).92f else .40f),if(style==ShellStyle.GLASS)CircleShape else t.shapes.control),
+                            contentAlignment=Alignment.Center){image(Modifier.size(48.dp))}
                         else image(Modifier.size(48.dp))
                         Spacer(Modifier.height(4.dp))
-                        Text(prefix+a.label,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)
+                        Text(prefix+a.label,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
+                if(modern&&retro)SignatureSurface(tile){content()}
+                else if(modern)LumaSurface(tile,shape,useOptics=false){content()}
+                else Surface(modifier=tile,shape=shape,color=if(isPinned)c.primaryContainer else c.surface,
+                    border=if(isPinned||retro)BorderStroke(1.dp,c.primary.copy(alpha=if(isPinned).8f else .38f))else null){content()}
+
             }
         }
         if(!loading&&visible.isEmpty()&&error==null)Text(if(query.isNotBlank())"No matching apps." else if(showHidden)"No hidden apps." else "No launchable apps found. Try Refresh.")

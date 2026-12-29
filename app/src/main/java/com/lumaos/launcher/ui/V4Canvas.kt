@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.LumaViewModel
 import com.lumaos.launcher.MediaSnapshot
 import com.lumaos.launcher.core.*
+import com.lumaos.launcher.ui.design.*
 import kotlin.math.roundToInt
 
 fun loadCanvas(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle=ShellStyle.EXPRESSIVE,surface:CanvasSurface=CanvasSurface.MAP):CanvasLayout{
@@ -217,12 +218,12 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
             val editor:@Composable (Modifier)->Unit={m->Column(m.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(surface.label+" layout",style=MaterialTheme.typography.headlineMedium)
                 Text("${if(portrait)"Portrait" else "Landscape"} · ${preset.name.lowercase().replaceFirstChar{it.uppercase()}} · edit while parked",style=MaterialTheme.typography.bodySmall)
-                CanvasWidget.entries.forEach{w->FilterChip(selected==w,{selected=w;blocked=false},{Text(w.label)})}
+                CanvasWidget.entries.forEach{w->LumaChoice(w.label,selected==w,{selected=w;blocked=false},Modifier.fillMaxWidth())}
                 val r=draft.widgets.getValue(selected)
                 Text("Width ${(r.width*100).roundToInt()}%")
-                Slider(r.width,{applyEdit(selected,r.copy(width=it))},valueRange=selected.minWidth..selected.maxWidth,modifier=Modifier.testTag("canvas-width"))
+                LumaSlider(r.width,{applyEdit(selected,r.copy(width=it))},selected.minWidth..selected.maxWidth,"Widget width",Modifier.fillMaxWidth().testTag("canvas-width"))
                 Text("Height ${(r.height*100).roundToInt()}%")
-                Slider(r.height,{applyEdit(selected,r.copy(height=it))},valueRange=.18f.. .55f,modifier=Modifier.testTag("canvas-height"))
+                LumaSlider(r.height,{applyEdit(selected,r.copy(height=it))},.18f.. .55f,"Widget height",Modifier.fillMaxWidth().testTag("canvas-height"))
                 Text("Position · drag on preview or nudge")
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     listOf("←" to (-.025f to 0f),"↑" to (0f to -.025f),"↓" to (0f to .025f),"→" to (.025f to 0f)).forEach{(label,delta)->
@@ -235,10 +236,10 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                     HorizontalDivider()
                     Text("Drive media",style=MaterialTheme.typography.titleLarge)
                     DriveMediaPlacement.entries.forEach{placement->
-                        FilterChip(mediaDraft.placement==placement,{mediaDraft=mediaDraft.copy(placement=placement)},{Text(placement.label)},modifier=Modifier.testTag("media-placement-${placement.name}"))
+                        LumaChoice(placement.label,mediaDraft.placement==placement,{mediaDraft=mediaDraft.copy(placement=placement)},Modifier.fillMaxWidth().testTag("media-placement-${placement.name}"))
                     }
                     Text("Player width · ${(mediaDraft.fraction*100).roundToInt()}% of available region")
-                    Slider(mediaDraft.fraction,{mediaDraft=mediaDraft.copy(fraction=it)},valueRange=.35f..1f,modifier=Modifier.testTag("drive-media-width"))
+                    LumaSlider(mediaDraft.fraction,{mediaDraft=mediaDraft.copy(fraction=it)},.35f..1f,"Drive media width",Modifier.fillMaxWidth().testTag("drive-media-width"))
                     Text("Left and right automatically move to the bottom if the display is too narrow. Transport controls keep their minimum usable size.",style=MaterialTheme.typography.bodySmall)
                 }
                 Text("Changes apply only to this screen, theme and orientation. On smaller displays LumaOS may safely enlarge widgets or use a compact layout.",style=MaterialTheme.typography.bodySmall)
