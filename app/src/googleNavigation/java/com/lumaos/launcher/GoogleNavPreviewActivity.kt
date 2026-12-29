@@ -120,7 +120,12 @@ class GoogleNavPreviewActivity:ComponentActivity(){
         val request=++generation
         fun route(n:Navigator){
             if(closed||request!=generation)return
-            val waypoint=Waypoint.builder().setPlaceId(id).build()
+            val waypoint=try {
+                Waypoint.builder().setPlaceIdString(id).build()
+            } catch(_:Waypoint.UnsupportedPlaceIdException) {
+                busy=false;status="Google Navigation does not support this place. Select another destination."
+                return
+            }
             n.setDestination(waypoint).setOnResultListener{routeStatus->
                 if(!closed&&request==generation){
                     busy=false
