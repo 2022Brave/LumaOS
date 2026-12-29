@@ -470,7 +470,7 @@ class MainActivity:ComponentActivity(){
                                 sharedMap(Modifier.fillMaxSize())
                                 val overlayPadding=if(fullScreen)32.dp else 80.dp
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
-                                    V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,externalActive=externalActive,driveMode=true,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue))
+                                    V4DriveOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,media,{page="Music"},externalActive=externalActive,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue),rightHandDrive=cockpit.mapFirst)
                                 }
                             }else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(

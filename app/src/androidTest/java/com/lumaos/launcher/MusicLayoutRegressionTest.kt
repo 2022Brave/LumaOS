@@ -79,6 +79,33 @@ class MusicLayoutRegressionTest{
             org.junit.Assert.assertTrue("$tag is at least 48dp",b.width>=48*density-1&&b.height>=48*density-1)
         }
     }
+    @Test fun driveKeepsMediaVisibleForAllDesignLanguages(){
+        var style by mutableStateOf(ShellStyle.RETRO)
+        compose.setContent{
+            LumaTheme(17,true,style){
+                Box(Modifier.size(360.dp,380.dp)){
+                    com.lumaos.launcher.ui.V4DriveOverlay(
+                        LumaViewModel.NativeState(),null,45f,{}, {}, {},
+                        com.lumaos.launcher.core.CanvasLayout.default(
+                            com.lumaos.launcher.core.CanvasPreset.valueOf(style.name),
+                            com.lumaos.launcher.core.CanvasSurface.DRIVE,true),
+                        true,fixture(),{})
+                }
+            }
+        }
+        val density=compose.activity.resources.displayMetrics.density
+        for(theme in ShellStyle.entries){
+            compose.runOnIdle{style=theme}
+            compose.onNodeWithTag("drive-media-player").assertIsDisplayed()
+            compose.onNodeWithTag("drive-speed").assertIsDisplayed()
+            for(tag in listOf("v4-previous","v4-play-pause","v4-next")){
+                val b=compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+                val min=if(tag=="v4-play-pause")80 else 64
+                org.junit.Assert.assertTrue("$theme $tag target",b.width>=min*density-1&&b.height>=min*density-1)
+            }
+        }
+    }
+
     @Test fun modernPlaybackButtonsAreLargeInWideLayout(){
         compose.setContent{
             LumaTheme(0,true){

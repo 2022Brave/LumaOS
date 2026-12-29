@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumaos.launcher.*
 import com.lumaos.launcher.core.*
+import com.lumaos.launcher.ui.design.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -69,28 +70,17 @@ val LocalV4DecorativeMotion = staticCompositionLocalOf { false }
     })
 }
 
-@Composable fun V4Backdrop(modifier:Modifier=Modifier, content:@Composable BoxScope.()->Unit){
-    val c=MaterialTheme.colorScheme; val glow=LocalV4Glow.current
-    val dark=LocalLumaDark.current
+@Composable fun V4Backdrop(modifier:Modifier=Modifier,content:@Composable BoxScope.()->Unit){
+    val tokens=lumaTokens()
+    val c=tokens.colors.scheme
+    val glow=LocalV4Glow.current.coerceIn(0f,1f)
     Box(modifier.background(c.background)){
-        if(dark && glow>0f && LocalShellStyle.current==ShellStyle.GLASS) Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(c.primary.copy(alpha=.26f*glow),Color.Transparent))))
+        if(tokens.dark&&tokens.materials.ambientStrength>0f&&glow>0f)
+            Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(c.primary.copy(alpha=tokens.materials.ambientStrength*glow),Color.Transparent))))
         content()
     }
 }
-@Composable fun V4Glass(modifier:Modifier=Modifier,content:@Composable BoxScope.()->Unit){
-    val c=MaterialTheme.colorScheme
-    val style=LocalShellStyle.current
-    val alpha=LocalV4Opacity.current.coerceIn(.72f,.95f)
-    val shape=when(style){ShellStyle.RETRO->CutCornerShape(4.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(topStart=28.dp,topEnd=16.dp,bottomStart=16.dp,bottomEnd=28.dp);ShellStyle.GLASS->RoundedCornerShape(28.dp)}
-    val fill=when(style){
-        ShellStyle.RETRO->Brush.verticalGradient(listOf(c.surface.copy(alpha=.98f),c.background.copy(alpha=.98f)))
-        ShellStyle.EXPRESSIVE->Brush.verticalGradient(listOf(c.surfaceContainerHigh.copy(alpha=.98f),c.surface.copy(alpha=.98f)))
-        ShellStyle.GLASS->Brush.linearGradient(listOf(lerp(c.surface,c.primary,.36f).copy(alpha=alpha),c.surface.copy(alpha=alpha*.82f),lerp(c.surface,c.primary,.12f).copy(alpha=alpha)))
-    }
-    // A tinted, low-cost translucent layer, not expensive real-time refraction.
-    val rim=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.45f),c.primary.copy(alpha=.18f),Color.Transparent,c.primary.copy(alpha=.32f)))
-    Box(modifier.clip(shape).background(fill).then(if(style==ShellStyle.GLASS)Modifier.waterDropFinish(c.primary,LocalV4Glow.current).border(1.dp,rim,shape) else Modifier)){content()}
-}
+@Composable fun V4Glass(modifier:Modifier=Modifier,content:@Composable BoxScope.()->Unit)=LumaSurface(modifier,content=content)
 @Composable fun V4Header(title:String,onHome:(()->Unit)?=null,onSettings:(()->Unit)?=null,phone:Boolean=false){
     val c=MaterialTheme.colorScheme
     val time by produceState(initialValue=clockText()){while(true){value=clockText();delay(15000)}}
@@ -248,44 +238,49 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     }
 }
 
+/** Home and Drive share real media transport. Metadata yields to the controls on narrow screens. */
 @Composable fun V4MiniPlayer(media:MediaSnapshot,modifier:Modifier=Modifier,onMusic:()->Unit,compact:Boolean=false){
     BoxWithConstraints(modifier){
-        val availableWidth=maxWidth
-        val wide=availableWidth>=520.dp&&!compact
-        val controlsWidth=if(wide)236.dp else if(availableWidth>=350.dp)190.dp else 166.dp
-        V4Glass(Modifier.fillMaxWidth().heightIn(min=if(wide)82.dp else 64.dp)){
-            Row(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                if(availableWidth>=300.dp||media.packageName==null)Box(Modifier.size(if(wide)58.dp else 40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer).clickable{onMusic()},contentAlignment=Alignment.Center){
+        val width=maxWidth
+        val wide=width>=520.dp&&!compact
+        val hasSession=media.packageName!=null
+        val controlsWidth=if(width>=320.dp)244.dp else minOf(224.dp,(width-8.dp).coerceAtLeast(1.dp))
+        val showInfo=!hasSession||width>=310.dp
+        val showArt=width>=420.dp||!hasSession&&width>=260.dp
+        V4Glass(Modifier.fillMaxWidth().heightIn(min=if(hasSession)88.dp else 64.dp)){
+            Row(Modifier.fillMaxWidth().padding(4.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterHorizontally)){
+                if(showArt)Box(Modifier.size(if(wide)56.dp else 40.dp).clip(lumaTokens().shapes.control).background(MaterialTheme.colorScheme.primaryContainer).clickable{onMusic()},contentAlignment=Alignment.Center){
                     media.artwork?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}?:V4Glyph("Music",Modifier.size(24.dp))
                 }
-                Column(Modifier.weight(1f).clickable{onMusic()}){
+                if(showInfo)Column(Modifier.weight(1f).clickable{onMusic()}){
                     Text(media.title.ifBlank{"No audio playing"},style=if(wide)MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                     Text(media.artist.ifBlank{if(media.fromPhone)"Phone audio" else media.appName.ifBlank{"Open music"}},color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
-                if(media.packageName!=null)V4Playback(media,modifier=Modifier.width(controlsWidth),large=wide)else FilledTonalButton(onClick=onMusic,modifier=Modifier.heightIn(min=56.dp)){Text("Music")}
+                if(hasSession)V4Playback(media,modifier=Modifier.width(controlsWidth),large=true)
+                else LumaButton(onClick=onMusic,label="Open music",modifier=Modifier.heightIn(min=56.dp),primary=true){Text("Music",Modifier.padding(12.dp),maxLines=1)}
             }
         }
     }
 }
 @Composable internal fun V4Playback(media:MediaSnapshot,modifier:Modifier=Modifier,large:Boolean=false){
-    val c=MaterialTheme.colorScheme
     val context=androidx.compose.ui.platform.LocalContext.current
+    val tokens=lumaTokens()
     fun report(ok:Boolean){if(!ok)android.widget.Toast.makeText(context,"Player changed or command unavailable",android.widget.Toast.LENGTH_SHORT).show()}
     val toggle=media.supports(if(media.playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY)||media.supports(PlaybackState.ACTION_PLAY_PAUSE)
     BoxWithConstraints(modifier){
-        val gap=if(large)6.dp else 4.dp
-        val side=minOf(if(large)76.dp else 60.dp,(maxWidth-gap*2)/3.14f).coerceAtLeast(48.dp)
-        val primary=(side*1.14f).coerceAtMost(if(large)88.dp else 68.dp)
+        val geometry=playbackGeometry(maxWidth.value,large)
+        val side=geometry.side.dp
+        val primary=geometry.primary.dp
+        val gap=geometry.gap.dp
         val glyph=if(side>=70.dp)36.dp else if(side>=56.dp)32.dp else 28.dp
-        val style=LocalShellStyle.current
-        val shape=when(style){ShellStyle.RETRO->CutCornerShape(4.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(16.dp);ShellStyle.GLASS->CircleShape}
-        val leftShape=if(style==ShellStyle.EXPRESSIVE)RoundedCornerShape(topStart=28.dp,topEnd=12.dp,bottomStart=28.dp,bottomEnd=12.dp)else shape
-        val rightShape=if(style==ShellStyle.EXPRESSIVE)RoundedCornerShape(topStart=12.dp,topEnd=28.dp,bottomStart=12.dp,bottomEnd=28.dp)else shape
-        val primaryShape=if(style==ShellStyle.EXPRESSIVE)RoundedCornerShape(topStart=28.dp,topEnd=20.dp,bottomStart=20.dp,bottomEnd=28.dp)else shape
+        val shape=tokens.shapes.control
+        val leftShape=if(tokens.style==ShellStyle.EXPRESSIVE)RoundedCornerShape(topStart=28.dp,topEnd=12.dp,bottomStart=28.dp,bottomEnd=12.dp)else shape
+        val rightShape=if(tokens.style==ShellStyle.EXPRESSIVE)RoundedCornerShape(topStart=12.dp,topEnd=28.dp,bottomStart=12.dp,bottomEnd=28.dp)else shape
         Row(Modifier.fillMaxWidth().testTag("v4-playback-controls"),horizontalArrangement=Arrangement.spacedBy(gap,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically){
-            FilledTonalButton(onClick={report(MediaBridge.previous(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=leftShape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(side).testTag("v4-previous").semantics{contentDescription="Previous track"}){PlaybackGlyph(-1,false,glyph)}
-            Button(onClick={report(MediaBridge.toggle(media.sessionRevision))},enabled=toggle,shape=primaryShape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(primary).testTag("v4-play-pause").semantics{contentDescription=if(media.playing)"Pause" else "Play"},colors=ButtonDefaults.buttonColors(containerColor=c.primary,contentColor=c.onPrimary)){PlaybackGlyph(0,media.playing,(glyph+4.dp))}
-            FilledTonalButton(onClick={report(MediaBridge.next(media.sessionRevision))},enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=rightShape,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(side).testTag("v4-next").semantics{contentDescription="Next track"}){PlaybackGlyph(1,false,glyph)}
+            LumaButton(onClick={report(MediaBridge.previous(media.sessionRevision))},label="Previous track",enabled=media.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),shape=leftShape,modifier=Modifier.size(side).testTag("v4-previous")){PlaybackGlyph(-1,false,glyph)}
+            LumaButton(onClick={report(MediaBridge.toggle(media.sessionRevision))},label=if(media.playing)"Pause" else "Play",enabled=toggle,primary=true,modifier=Modifier.size(primary).testTag("v4-play-pause")){PlaybackGlyph(0,media.playing,glyph+4.dp)}
+            LumaButton(onClick={report(MediaBridge.next(media.sessionRevision))},label="Next track",enabled=media.supports(PlaybackState.ACTION_SKIP_TO_NEXT),shape=rightShape,modifier=Modifier.size(side).testTag("v4-next")){PlaybackGlyph(1,false,glyph)}
         }
     }
 }
@@ -309,7 +304,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                 pages.forEach{p->
                     val active=selected==p
                     val target=if(active)1f else 0f
-                    val focus=if(animateFocus)animateFloatAsState(target,tween(180,easing=CubicBezierEasing(.22f,1f,.36f,1f)),label="Dock focus").value else target
+                    val focus=if(animateFocus)animateFloatAsState(target,motionSpec<Float>(),label="Dock focus").value else target
                     val tintAlpha=when(style){ShellStyle.RETRO->.13f;ShellStyle.EXPRESSIVE->.28f;ShellStyle.GLASS->.19f}
                     Column(Modifier.weight(1f).height(52.dp).clip(focusShape)
                         .drawWithCache{
