@@ -25,7 +25,7 @@ import com.lumaos.launcher.ui.waterDropFinish
 
 /** Static bounded material, with no map framebuffer capture or unsupported GPU effects. */
 @Composable
-fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel,content:@Composable BoxScope.()->Unit){
+fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel,useOptics:Boolean=true,content:@Composable BoxScope.()->Unit){
     val t=lumaTokens()
     val c=t.colors.scheme
     val m=t.materials
@@ -43,7 +43,7 @@ fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel
         MaterialKind.GLASS->Modifier.waterDropFinish(c.primary,LocalV4Glow.current)
             .border(t.borders.width,Brush.linearGradient(listOf(c.onSurface.copy(alpha=.62f),c.primary.copy(alpha=.25f),Color.Transparent,c.primary.copy(alpha=.45f))),shape)
     }
-    val optics=if(m.kind==MaterialKind.GLASS)Modifier.glassFieldOptics(LocalGlassField.current,true)else Modifier
+    val optics=if(m.kind==MaterialKind.GLASS&&useOptics)Modifier.glassFieldOptics(LocalGlassField.current,true)else Modifier
     Box(modifier.clip(shape).background(fill).then(optics).then(rim)){
         CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
     }

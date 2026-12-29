@@ -21,6 +21,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.lumaos.launcher.*
 import com.lumaos.launcher.data.*
+import com.lumaos.launcher.ui.design.*
+import androidx.compose.ui.platform.testTag
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun PhoneLinkPanel(catalog:LauncherCatalog,chooseHome:()->Unit){
@@ -44,36 +46,47 @@ import com.lumaos.launcher.data.*
         error=if(granted)null else "Nearby devices access denied. Allow it in LumaOS app permissions to use the companion data link."
     }
     fun settings(action:String){runCatching{context.startActivity(Intent(action))}.onFailure{error="This settings page is unavailable. Open your system settings."}}
-    Column(Modifier.fillMaxWidth().padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    val style=LocalShellStyle.current
+    Column(Modifier.fillMaxWidth().padding(8.dp).testTag("phone-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text(if(LocalLumaV4.current)"Phone Link" else "Phone",style=MaterialTheme.typography.headlineMedium)
-        Row(Modifier.fillMaxWidth().heightIn(min=64.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
-            Box(Modifier.size(64.dp).background(MaterialTheme.colorScheme.primaryContainer,if(LocalRetro.current)androidx.compose.foundation.shape.CutCornerShape(4.dp)else CircleShape),contentAlignment=Alignment.Center){V4Glyph("Phone",Modifier.size(36.dp),MaterialTheme.colorScheme.primary)}
-            Column(Modifier.weight(1f)){
-                Text(if(state.connected)"Connected" else if(state.running)"Connecting" else "Not connected",style=MaterialTheme.typography.headlineSmall,color=if(state.connected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        val identity:@Composable ()->Unit={
+            val c=MaterialTheme.colorScheme
+            val t=lumaTokens()
+            Row(Modifier.fillMaxWidth().heightIn(min=80.dp).padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Box(Modifier.size(if(style==ShellStyle.EXPRESSIVE)80.dp else 64.dp).background(if(style==ShellStyle.EXPRESSIVE)c.primary else c.primaryContainer,t.shapes.control),contentAlignment=Alignment.Center){
+                    V4Glyph("Phone",Modifier.size(36.dp),if(style==ShellStyle.EXPRESSIVE)c.onPrimary else c.primary)
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    val connection=if(state.connected)"Connected" else if(state.running)"Connecting" else "Not connected"
+                    Text(if(style==ShellStyle.RETRO)connection.uppercase()else connection,
+                        style=if(style==ShellStyle.EXPRESSIVE)MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+                        color=if(state.connected)c.primary else c.onSurface)
+                    Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
+                }
             }
         }
+        if(style==ShellStyle.RETRO)SignatureSurface(Modifier.fillMaxWidth()){identity()}else LumaSurface(Modifier.fillMaxWidth()){identity()}
         PhoneSection("Companion link"){
             Text("Pair both devices with LumaOS installed. Choose phone or head unit.",style=MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            FilterChip(!phone,{if(!state.running){phone=false;prefs.edit().putBoolean("phone",false).apply()}},label={Text("Head unit")},enabled=!state.running)
-            FilterChip(phone,{if(!state.running){phone=true;prefs.edit().putBoolean("phone",true).apply()}},label={Text("Phone")},enabled=!state.running)
+            LumaChoice("Head unit",!phone,{if(!state.running){phone=false;prefs.edit().putBoolean("phone",false).apply()}},enabled=!state.running)
+            LumaChoice("Phone",phone,{if(!state.running){phone=true;prefs.edit().putBoolean("phone",true).apply()}},enabled=!state.running)
         }
-        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Retry selected device after link loss",Modifier.weight(1f));Switch(reconnect,{reconnect=it;prefs.edit().putBoolean("reconnect",it).apply()},enabled=!state.running)}
+        LumaToggle("Retry selected device after link loss",reconnect,{reconnect=it;prefs.edit().putBoolean("reconnect",it).apply()},Modifier.fillMaxWidth(),enabled=!state.running)
         Text("Disconnect to stop automatic retries.",style=MaterialTheme.typography.bodySmall)
         if(!PhoneLink.hasPermission(context))FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Button(onClick={if(Build.VERSION.SDK_INT>=31)permission.launch(Manifest.permission.BLUETOOTH_CONNECT)},modifier=Modifier.heightIn(min=56.dp)){Text("Allow nearby devices")}
             OutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+context.packageName)))}.onFailure{error="Open LumaOS permissions in system settings."}},modifier=Modifier.heightIn(min=56.dp)){Text("App permissions")}
         }
         devices.forEach{(address,name)->
-            FilterChip(peer==address,{if(!state.running){peer=address;prefs.edit().putString("peer",address).apply()}},label={Text(name)},enabled=!state.running)
+            LumaChoice(name,peer==address,{if(!state.running){peer=address;prefs.edit().putString("peer",address).apply()}},Modifier.fillMaxWidth(),enabled=!state.running)
         }
         if(devices.isEmpty())Text("No Android-visible paired devices. Pair first, then refresh.")
         else if(peer.isNotBlank()&&devices.none{it.first==peer})Text("Previously selected device is no longer paired. Choose an available device.")
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            OutlinedButton(onClick={revision++},modifier=Modifier.heightIn(min=56.dp)){Text("Refresh devices")}
-            Button(onClick={if(state.running)PhoneLink.stop(context) else if(!PhoneLink.start(context,phone,peer,reconnect))error="Allow Nearby devices and choose a paired device first."},enabled=state.running||(PhoneLink.hasPermission(context)&&devices.any{it.first==peer}),modifier=Modifier.heightIn(min=56.dp)){Text(if(state.running)"Disconnect" else "Connect")}
-            OutlinedButton(onClick={settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Notification access")}
+            LumaAction("Refresh devices",{revision++})
+            LumaAction(if(state.running)"Disconnect" else "Connect",{if(state.running)PhoneLink.stop(context) else if(!PhoneLink.start(context,phone,peer,reconnect))error="Allow Nearby devices and choose a paired device first."},enabled=state.running||(PhoneLink.hasPermission(context)&&devices.any{it.first==peer}),primary=true)
+            LumaAction("Notification access",{settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)})
         }
         }
         PhoneSection("Bluetooth audio"){
@@ -132,8 +145,8 @@ import com.lumaos.launcher.data.*
     if(LocalLumaV4.current){
         when(LocalShellStyle.current){
             ShellStyle.RETRO->{body();HorizontalDivider(color=MaterialTheme.colorScheme.primary.copy(alpha=.30f))}
-            ShellStyle.EXPRESSIVE->{body();HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.35f))}
-            ShellStyle.GLASS->V4Glass(Modifier.fillMaxWidth()){Box(Modifier.padding(horizontal=8.dp)){body()}}
+            ShellStyle.EXPRESSIVE->SignatureSurface(Modifier.fillMaxWidth()){Box(Modifier.padding(horizontal=12.dp)){body()}}
+            ShellStyle.GLASS->SignatureSurface(Modifier.fillMaxWidth()){Box(Modifier.padding(horizontal=8.dp)){body()}}
         }
     }
     else SignatureSurface(Modifier.fillMaxWidth()){Box(Modifier.padding(14.dp)){body()}}

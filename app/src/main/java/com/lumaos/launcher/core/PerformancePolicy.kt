@@ -17,7 +17,7 @@ fun refreshHint(api:Int, device:DeviceBudget, budget:MotionBudget):Float? {
 
 object PerformancePolicy{
     fun select(mode:PerformanceMode,motion:MotionMode,device:DeviceBudget,stationary:Boolean):MotionBudget{
-        val constrained=device.lowRam||device.memoryMb in 1L..4096L||device.memoryPressure||device.reportedThermal==null||device.powerSave||device.thermal>=3
+        val constrained=device.lowRam||device.memoryMb<=4096L||device.memoryPressure||device.reportedThermal==null||device.powerSave||device.thermal>=3
         val limit=when{
             device.thermal>=2->60f
             constrained||mode==PerformanceMode.ECO||mode==PerformanceMode.BALANCED->60f

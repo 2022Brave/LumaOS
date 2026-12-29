@@ -15,6 +15,8 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.lumaos.launcher.BuildConfig
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.OfflineAssets
+import com.lumaos.launcher.ui.design.LumaAction
+import com.lumaos.launcher.ui.design.LumaChoice
 
 /** A failed Google attempt is sticky for this session, avoiding repeated GPU churn.
  * The user can explicitly retry without restarting navigation. */
@@ -68,10 +70,10 @@ class BaseMapController(context: Context, initial: BaseMapPreference, private va
         decision.reason?.let{Text(it,style=MaterialTheme.typography.bodyMedium)}
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             BaseMapPreference.entries.forEach{p->
-                FilterChip(selected=controller.preference==p,onClick={controller.select(p)},label={Text(p.label)},modifier=Modifier.heightIn(min=48.dp))
+                LumaChoice(p.label,controller.preference==p,{controller.select(p)})
             }
         }
-        if(controller.failure!=null||!controller.playServices&&controller.googleKeyReady)OutlinedButton(onClick=controller::retry,modifier=Modifier.heightIn(min=48.dp)){Text("Retry Google Maps")}
+        if(controller.failure!=null||!controller.playServices&&controller.googleKeyReady)LumaAction("Retry Google Maps",controller::retry,primary=true)
         HorizontalDivider()
         Text("Destination search",style=MaterialTheme.typography.titleMedium)
         Text("Photon · OpenStreetMap; saved places remain available offline.",style=MaterialTheme.typography.bodyMedium)
