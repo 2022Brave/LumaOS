@@ -28,7 +28,7 @@ uniform float2 extent;
 uniform float3 baseTone;
 uniform float3 accent;
 uniform float glow;
-uniform float refract;
+uniform float panelAmount; // 'refract' is a built-in AGSL function.
 float3 ambient(float2 p) {
     float2 uv = p / viewport;
     float2 a = uv - float2(0.16, 0.16);
@@ -42,7 +42,7 @@ half4 main(float2 p) {
     float2 root = panelOrigin + p;
     float grain = (fract(sin(dot(floor(root),float2(12.9898,78.233)))*43758.5453)-0.5)*0.006;
     // Root has no lens: one ambient-field sample instead of panel sampling.
-    if (refract < 0.5) {
+    if (panelAmount < 0.5) {
         return half4(half3(clamp(ambient(root)+grain,0.0,1.0)),1.0);
     }
     float2 q = p / extent * 2.0 - 1.0;
@@ -74,7 +74,7 @@ private fun opticsBrush(field:GlassField, origin:Offset, width:Float,height:Floa
     shader.setFloatUniform("baseTone",field.base.red,field.base.green,field.base.blue)
     shader.setFloatUniform("accent",field.accent.red,field.accent.green,field.accent.blue)
     shader.setFloatUniform("glow",field.glow)
-    shader.setFloatUniform("refract",if(panel)1f else 0f)
+    shader.setFloatUniform("panelAmount",if(panel)1f else 0f)
     ShaderBrush(shader)
 }.getOrNull()
 

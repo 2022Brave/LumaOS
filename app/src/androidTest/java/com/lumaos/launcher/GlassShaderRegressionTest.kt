@@ -19,7 +19,7 @@ class GlassShaderRegressionTest {
             shader.setFloatUniform("baseTone",0.01f,0.02f,0.05f)
             shader.setFloatUniform("accent",0.2f,0.7f,1f)
             shader.setFloatUniform("glow",0.8f)
-            shader.setFloatUniform("refract",panel)
+            shader.setFloatUniform("panelAmount",panel)
         }
     }
 }
