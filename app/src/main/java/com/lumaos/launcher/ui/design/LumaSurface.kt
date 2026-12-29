@@ -43,7 +43,8 @@ fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel
         MaterialKind.GLASS->Modifier.waterDropFinish(c.primary,LocalV4Glow.current)
             .border(t.borders.width,Brush.linearGradient(listOf(c.onSurface.copy(alpha=.62f),c.primary.copy(alpha=.25f),Color.Transparent,c.primary.copy(alpha=.45f))),shape)
     }
-    Box(modifier.clip(shape).background(fill).then(rim)){
+    val optics=if(m.kind==MaterialKind.GLASS)Modifier.glassFieldOptics(LocalGlassField.current,true)else Modifier
+    Box(modifier.clip(shape).background(fill).then(optics).then(rim)){
         CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
     }
 }

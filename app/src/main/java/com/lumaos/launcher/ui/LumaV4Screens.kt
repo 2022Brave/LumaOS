@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -74,11 +77,18 @@ val LocalV4DecorativeMotion = staticCompositionLocalOf { false }
     val tokens=lumaTokens()
     val c=tokens.colors.scheme
     val glow=LocalV4Glow.current.coerceIn(0f,1f)
-    Box(modifier.background(c.background)){
+    val optical=tokens.dark&&tokens.style==ShellStyle.GLASS&&glassQualityEnabled()&&glow>0f
+    var viewport by remember{mutableStateOf(IntSize.Zero)}
+    var origin by remember{mutableStateOf(Offset.Zero)}
+    val field=if(optical&&viewport.width>0&&viewport.height>0)GlassField(origin,viewport,c.background,c.primary,glow)else null
+    Box(modifier.background(c.background).then(if(optical)Modifier.onGloballyPositioned{viewport=it.size;origin=it.positionInRoot()}else Modifier)){
         if(tokens.dark&&tokens.materials.ambientStrength>0f&&glow>0f)
-            Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(c.primary.copy(alpha=tokens.materials.ambientStrength*glow),Color.Transparent))))
-        content()
+            Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(c.primary.copy(alpha=tokens.materials.ambientStrength*glow),Color.Transparent))).glassFieldOptics(field,false))
+        CompositionLocalProvider(LocalGlassField provides field){content()}
     }
+}
+@Composable fun V4PageCanvas(modifier:Modifier,decorated:Boolean,content:@Composable BoxScope.()->Unit){
+    if(decorated)V4Backdrop(modifier,content)else Box(modifier,content=content)
 }
 @Composable fun V4Glass(modifier:Modifier=Modifier,content:@Composable BoxScope.()->Unit)=LumaSurface(modifier,content=content)
 @Composable fun V4Header(title:String,onHome:(()->Unit)?=null,onSettings:(()->Unit)?=null,phone:Boolean=false){
@@ -107,6 +117,7 @@ private val homeDestinations=listOf("Map" to "Navigation","Phone" to "Phone","Mu
         fun line(a:Float,b:Float,c:Float,d:Float)=drawLine(color,Offset(a*w,b*h),Offset(c*w,d*h),s,cap=StrokeCap.Round)
         fun path(vararg p:Float){val q=androidx.compose.ui.graphics.Path();q.moveTo(p[0]*w,p[1]*h);for(i in 2 until p.size step 2)q.lineTo(p[i]*w,p[i+1]*h);drawPath(q,color,style=Stroke(s,cap=StrokeCap.Round))}
         when(page){
+            "Home"->{path(.08f,.47f,.5f,.1f,.92f,.47f);path(.19f,.42f,.19f,.88f,.40f,.88f,.40f,.64f,.60f,.64f,.60f,.88f,.81f,.88f,.81f,.42f)}
             "Map"->{if(retro)path(.5f,.08f,.86f,.88f,.5f,.68f,.14f,.88f,.5f,.08f)else{
                 val p=androidx.compose.ui.graphics.Path().apply{moveTo(w*.5f,h*.06f);lineTo(w*.9f,h*.88f);lineTo(w*.5f,h*.67f);lineTo(w*.1f,h*.88f);close()}
                 drawPath(p,Brush.linearGradient(listOf(color,lerp(color,Color.White,.40f)),Offset(0f,h),Offset(w,0f)))
@@ -245,8 +256,8 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
         val wide=width>=520.dp&&!compact
         val hasSession=media.packageName!=null
         val controlsWidth=if(width>=320.dp)244.dp else minOf(224.dp,(width-8.dp).coerceAtLeast(1.dp))
-        val showInfo=!hasSession||width>=310.dp
-        val showArt=width>=420.dp||!hasSession&&width>=260.dp
+        val showInfo=!hasSession||width>=310.dp&&!compact
+        val showArt=width>=420.dp&&!compact||!hasSession&&width>=260.dp
         V4Glass(Modifier.fillMaxWidth().heightIn(min=if(hasSession)88.dp else 64.dp)){
             Row(Modifier.fillMaxWidth().padding(4.dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterHorizontally)){
@@ -305,7 +316,8 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                     val active=selected==p
                     val target=if(active)1f else 0f
                     val focus=if(animateFocus)animateFloatAsState(target,motionSpec<Float>(),label="Dock focus").value else target
-                    val tintAlpha=when(style){ShellStyle.RETRO->.13f;ShellStyle.EXPRESSIVE->.28f;ShellStyle.GLASS->.19f}
+                    val tintAlpha=when(style){ShellStyle.RETRO->.13f;ShellStyle.EXPRESSIVE->.78f;ShellStyle.GLASS->.25f}
+                    val ink=if(active&&style==ShellStyle.EXPRESSIVE)c.onPrimary else if(active)c.primary else c.onSurfaceVariant
                     Column(Modifier.weight(1f).height(52.dp).clip(focusShape)
                         .drawWithCache{
                             val center=size.width*.5f;val half=minOf(size.width*.19f,12.dp.toPx())
@@ -313,14 +325,16 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                             val sheen=Brush.verticalGradient(listOf(c.primary.copy(alpha=tintAlpha*focus),c.primary.copy(alpha=tintAlpha*focus*.48f)))
                             onDrawBehind{
                                 if(focus>0f){
-                                    if(style==ShellStyle.GLASS)drawRect(sheen)else drawRect(c.primary.copy(alpha=tintAlpha*focus))
-                                    drawLine(c.primary.copy(alpha=focus),Offset(center-half,markerY),Offset(center+half,markerY),radius,cap=StrokeCap.Round)
+                                    if(style==ShellStyle.GLASS){drawRect(sheen);drawCircle(c.primary.copy(alpha=.16f*focus),size.height*.42f,Offset(center,size.height*.40f))}
+                                    else drawRect(c.primary.copy(alpha=tintAlpha*focus))
+                                    if(style==ShellStyle.RETRO)drawRect(c.primary.copy(alpha=focus),style=Stroke(1.dp.toPx()))
+                                    else if(style==ShellStyle.GLASS)drawLine(c.primary.copy(alpha=focus),Offset(center-half,markerY),Offset(center+half,markerY),radius,cap=StrokeCap.Round)
                                 }
                             }
                         }
                         .selectable(active,role=Role.Tab,onClick={onSelect(p)}).semantics{contentDescription=p},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                        if(p=="Vehicle"||p=="Phone")V4Glyph(p,Modifier.size(22.dp),if(active)c.primary else c.onSurfaceVariant)else DockGlyph(p,active,false)
-                        Text(when(p){"Cockpit"->"Drive";"Map"->"Maps";else->p},style=MaterialTheme.typography.labelSmall,color=if(active)c.primary else c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        V4Glyph(p,Modifier.size(if(active&&style==ShellStyle.EXPRESSIVE)26.dp else 22.dp),ink)
+                        Text(when(p){"Cockpit"->"Drive";"Map"->"Maps";else->p}.let{if(style==ShellStyle.RETRO)it.uppercase()else it},style=MaterialTheme.typography.labelSmall,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
             }

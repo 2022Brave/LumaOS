@@ -11,12 +11,19 @@ def lumaEdition = providers.gradleProperty('lumaEdition').orElse('universal').ge
 if (!(lumaEdition in ['universal', 'lite', 'ultra'])) throw new GradleException('Unknown LumaOS edition')
 // API keys are intentionally never committed or logged. Android keys remain extractable
 // from the signed APK, so restrict the key to the release package and signing SHA-1.
+// Preview replaces Maps SDK (never link both SDKs). Disabled and keyless by default.
+def googleNavPreview = providers.gradleProperty('lumaGoogleNavigation').orElse('false').get().toBoolean()
+def googleNavAuthorized = providers.gradleProperty('lumaGoogleNavigationAuthorized').orElse('false').get().toBoolean()
+if (googleNavAuthorized && !googleNavPreview) throw new GradleException('Navigation authorization requires the preview variant')
+if (googleNavAuthorized && !['NOTICE.txt','LICENSES.txt'].every { file("src/googleNavigation/assets/google-nav/${it}").isFile() })
+    throw new GradleException('Supply official Google Navigation SDK legal notices before enabling the authorized preview')
 def mapSecrets = new Properties()
 def mapSecretsFile = rootProject.file('secrets.properties')
 if (mapSecretsFile.isFile()) mapSecretsFile.withInputStream { mapSecrets.load(it) }
 def mapsKey = [System.getenv('LUMAOS_MAPS_API_KEY'), System.getenv('MAPS_API_KEY'),
                System.getenv('GOOGLE_MAPS_API_KEY'), mapSecrets.getProperty('MAPS_API_KEY')]
         .find { it != null && it.trim() && it.trim() != 'DEFAULT_API_KEY' }?.trim() ?: ''
+if (googleNavPreview && !googleNavAuthorized) mapsKey = ''
 if (mapsKey && !(mapsKey ==~ /[A-Za-z0-9_-]{20,100}/)) throw new GradleException('Invalid Maps API key format')
 
 android {
@@ -25,11 +32,13 @@ android {
     defaultConfig {
         applicationId 'com.lumaos.launcher'
         minSdk 28
-        targetSdk 35
-        versionCode 60
-        versionName '4.4.11'
+        targetSdk (googleNavPreview ? 36 : 35)
+        versionCode 61
+        versionName '4.4.12'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         manifestPlaceholders = [mapsApiKey: mapsKey, lumaEdition: lumaEdition]
+        buildConfigField 'boolean', 'GOOGLE_NAVIGATION_PREVIEW', googleNavPreview.toString()
+        buildConfigField 'boolean', 'GOOGLE_NAVIGATION_AUTHORIZED', googleNavAuthorized.toString()
         buildConfigField 'boolean', 'MAPS_CONFIGURED', mapsKey ? 'true' : 'false'
         buildConfigField 'String', 'LUMA_EDITION', '"' + lumaEdition + '"'
     }
@@ -55,8 +64,15 @@ android {
             versionNameSuffix '-dev'
         }
     }
+    sourceSets {
+        main {
+            java.srcDir(googleNavPreview ? 'src/googleNavigation/java' : 'src/legacyNavigation/java')
+            if (googleNavPreview) assets.srcDir('src/googleNavigation/assets')
+        }
+    }
     buildFeatures { compose true; buildConfig true }
     compileOptions {
+        coreLibraryDesugaringEnabled googleNavPreview
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
@@ -81,7 +97,16 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
     // Keep the conservative OpenGL path for legacy Android head units; use the maintained native renderer.
     implementation 'org.maplibre.gl:android-sdk-opengl:13.5.5'
-    implementation 'com.google.android.gms:play-services-maps:19.2.0'
+    if (googleNavPreview) {
+        implementation 'com.google.android.libraries.navigation:navigation:7.4.0'
+        implementation('com.google.android.libraries.places:places:4.4.1') {
+            exclude group: 'com.google.android.gms', module: 'play-services-maps'
+        }
+        implementation 'com.google.android.material:material:1.13.0'
+        coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    } else {
+        implementation 'com.google.android.gms:play-services-maps:19.2.0'
+    }
     implementation 'androidx.room:room-runtime:2.7.2'
     implementation 'androidx.room:room-ktx:2.7.2'
     ksp 'androidx.room:room-compiler:2.7.2'

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import com.lumaos.launcher.ui.design.*
 
 /** Joined panels use one continuous matte surface, without large clipped corners or shader layers. */
 val LocalJoinedCockpit=compositionLocalOf{false}
@@ -28,7 +29,15 @@ fun SignatureSurface(modifier:Modifier=Modifier,content: @Composable BoxScope.()
     val c=MaterialTheme.colorScheme
     val dark=LocalLumaDark.current
     if(LocalLumaV4.current){
-        Box(modifier){CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}}
+        val t=lumaTokens()
+        // Content sections use thin seams/tonal grouping, not another enclosing frame.
+        val finish=when(t.materials.kind){
+            MaterialKind.VFD->Modifier.drawWithCache{onDrawBehind{drawLine(c.primary.copy(alpha=.42f),Offset.Zero,Offset(size.width,0f),1.dp.toPx())}}
+            MaterialKind.TONAL->Modifier.background(c.surfaceContainerLow,t.shapes.material.small)
+            MaterialKind.GLASS->Modifier.background(Brush.verticalGradient(listOf(c.primary.copy(alpha=.065f),Color.Transparent)),t.shapes.material.medium)
+                .drawWithCache{onDrawBehind{drawLine(c.onSurface.copy(alpha=.22f),Offset(0f,1f),Offset(size.width,1f),1.dp.toPx())}}
+        }
+        Box(modifier.then(finish)){CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}}
         return
     }
     if(LocalRetro.current){

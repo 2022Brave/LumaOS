@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
+import com.lumaos.launcher.ui.design.*
 
 enum class SettingsSection(val title:String,val description:String,val glyph:String){
     APPEARANCE("Appearance","Theme, ambient colours and display mode","◈"),
@@ -31,8 +32,14 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
     SignatureSurface(Modifier.fillMaxWidth().testTag("settings-section-${section.name}").clickable(onClick=onClick)){
         Row(Modifier.fillMaxWidth().padding(14.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
             val colors=MaterialTheme.colorScheme
-            val iconShape=MaterialTheme.shapes.small
-            Box(Modifier.size(48.dp).clip(iconShape).background(Brush.verticalGradient(listOf(lerp(colors.primaryContainer,colors.primary,.20f),colors.surface))).then(if(LocalLumaV4.current)Modifier else Modifier.border(1.dp,colors.primary.copy(alpha=.30f),iconShape)),contentAlignment=Alignment.Center){
+            val tokens=lumaTokens()
+            val iconShape=tokens.shapes.control
+            val iconFinish=when(tokens.materials.kind){
+                MaterialKind.VFD->Modifier.background(colors.background).border(1.dp,colors.primary,iconShape)
+                MaterialKind.TONAL->Modifier.background(colors.primaryContainer)
+                MaterialKind.GLASS->Modifier.background(Brush.linearGradient(listOf(colors.primary.copy(alpha=.28f),colors.surface.copy(alpha=.45f)))).border(1.dp,colors.primary.copy(alpha=.38f),iconShape)
+            }
+            Box(Modifier.size(48.dp).clip(iconShape).then(iconFinish),contentAlignment=Alignment.Center){
                 when(section){
                     SettingsSection.COCKPIT->DockGlyph("Cockpit",true,filled=false)
                     SettingsSection.NAVIGATION->DockGlyph("Map",true,filled=false)
@@ -42,7 +49,7 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
                 }
             }
             Column(Modifier.weight(1f)){
-                Text(section.title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(if(LocalRetro.current)section.title.uppercase()else section.title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Text(section.description,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
             Text("›",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary)

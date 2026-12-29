@@ -19,3 +19,8 @@ fun mediaArtworkMaxEdge(api:Int,memoryMb:Long,lowRam:Boolean,displayEdgePx:Int):
     displayEdgePx>=1080->1024
     else->512
 }
+
+/** Procedural glass is static and bounded; no per-frame capture or offscreen allocation. */
+fun glassFieldAllowed(width:Int,height:Int,panel:Boolean):Boolean =
+    width in 32..4096 && height in 32..4096 &&
+        width.toLong()*height <= (if(panel) 1_200_000L else 4_800_000L)

@@ -78,9 +78,28 @@ jobs:
           name: LumaOS-${{ matrix.edition }}-field-test-apk
           path: app/build/outputs/apk/debug/*-${{ matrix.edition }}.apk
           if-no-files-found: error
+  google-navigation-preview:
+    if: github.repository == '2022Brave/LumaOS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile keyless SDK preview (no navigation service calls)
+        run: bash gradlew --no-daemon -PlumaGoogleNavigation=true :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LumaOS-google-navigation-preview-keyless
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
   android-runtime:
     needs: verify
-    if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate'))
+    if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate') || startsWith(github.ref, 'refs/heads/feature/lumaos-5-canvas-optics'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:

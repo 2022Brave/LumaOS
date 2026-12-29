@@ -216,6 +216,7 @@ class MainActivity:ComponentActivity(){
     val portrait=androidx.compose.ui.platform.LocalConfiguration.current.orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE
     var canvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.MAP))}
     var driveCanvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.DRIVE))}
+    var driveMediaLayout by remember(portrait,shellStyle){mutableStateOf(loadDriveMedia(prefs,portrait,shellStyle))}
     var canvasTargetName by rememberSaveable{mutableStateOf(CanvasSurface.MAP.name)}
     val canvasTarget=CanvasSurface.entries.firstOrNull{it.name==canvasTargetName}?:CanvasSurface.MAP
     var canvasBack by rememberSaveable{mutableStateOf("Settings")}
@@ -398,7 +399,8 @@ class MainActivity:ComponentActivity(){
     // Home is an edge-to-edge launcher, not an idle content page. The physical
     // cutout is still protected inside V4Home; system bars can be reached by swipe.
     val homeFullscreen=modernShell&&page=="Home"&&!accessibleTouch&&!showStartup
-    val hideSystemBars=fullScreen||overlayMap||homeFullscreen
+    val immersiveShell=modernShell&&!accessibleTouch&&!showStartup&&page!="Search"
+    val hideSystemBars=fullScreen||overlayMap||homeFullscreen||immersiveShell
     LaunchedEffect(hideSystemBars){
         barController.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         // After the first Map fullscreen entry, subsequent dock reveals are overlays.
@@ -441,10 +443,10 @@ class MainActivity:ComponentActivity(){
                         "Map","Cockpit","Music"->Modifier
                         "Home"->if(modernShell)Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
                         "Search"->Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-                        else->Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
+                        else->if(modernShell)Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
                     }
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
-                    Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
+                    V4PageCanvas(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page"),modernShell&&page !in setOf("Map","Cockpit","Home","Music","Canvas","HomeEditor")){
                         pageState.SaveableStateProvider(page){when(page){
                             "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={page="HomeEditor"},
                                 quickState=HomeQuickState(btStatus,wifiActive,when{locationEnabled==false->"Off";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
@@ -465,12 +467,12 @@ class MainActivity:ComponentActivity(){
                                 if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout else canvasLayout,
                                 {next->if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout=next else canvasLayout=next
                                     saveCanvas(prefs,portrait,next,shellStyle,canvasTarget)},
-                                {page=canvasBack},onCancel={page=canvasBack},surface=canvasTarget,portrait=portrait)
+                                {page=canvasBack},onCancel={page=canvasBack},surface=canvasTarget,portrait=portrait,mediaLayout=driveMediaLayout,onMediaChange={next->driveMediaLayout=next;saveDriveMedia(prefs,portrait,shellStyle,next)},rightHandDrive=cockpit.mapFirst)
                             "Cockpit"->if(modernShell)Box(Modifier.fillMaxSize().testTag("v4-drive")){
                                 sharedMap(Modifier.fillMaxSize())
                                 val overlayPadding=if(fullScreen)32.dp else 80.dp
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
-                                    V4DriveOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,media,{page="Music"},externalActive=externalActive,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue),rightHandDrive=cockpit.mapFirst)
+                                    V4DriveOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,media,{page="Music"},externalActive=externalActive,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue),rightHandDrive=cockpit.mapFirst,mediaLayout=driveMediaLayout)
                                 }
                             }else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
@@ -743,6 +745,11 @@ class MainActivity:ComponentActivity(){
                                         if(!modernShell)item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
                                     }
                                     SettingsSection.NAVIGATION->{
+                                        if(BuildConfig.GOOGLE_NAVIGATION_PREVIEW)item{
+                                            Text("Google Navigation + Places SDK preview",style=MaterialTheme.typography.titleMedium)
+                                            Text(if(BuildConfig.MAPS_CONFIGURED)"Google key injected; service authorization still needs verification." else "Google API key not injected in this build.",style=MaterialTheme.typography.bodySmall)
+                                            Button(onClick={activity.startActivity(android.content.Intent(activity,GoogleNavPreviewActivity::class.java))},enabled=!nativeActive&&!externalActive){Text("Open Google SDK preview")}
+                                        }
                                         item{MapProviderSettings(baseMaps,native.route?.source)}
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
                                         item{OfflinePanel(!nativeActive)}
