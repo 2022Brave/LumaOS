@@ -212,7 +212,13 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         lastMatchedTime=t
         if(!holdStationary)along=max(along,match.along).coerceAtMost(route.lengthM)
         val remaining=(route.lengthM-along).coerceAtLeast(0.0)
-        val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
+        // Do not confirm arrival using weak GPS accuracy, monotonic historical
+        // progress alone, or a nearby parallel road outside the narrow end corridor.
+        // A close road within GPS uncertainty is still not distinguishable.
+        val arrivalNear=remaining<=35 && route.lengthM-match.along<=35 &&
+            fix.accuracyM<=20f && match.cross<=12.0 &&
+            distance(fix.point,route.destination.point)<=30.0 &&
+            fix.speedKmh?.let{it.isFinite()&&it in 0f..12f}==true
         if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}
         done=arrivalCount>=3&&arrivalSince!=null&&t-arrivalSince!!>=3000
         // Retain the current turn until the matched position is beyond it, rather than

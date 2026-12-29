@@ -45,6 +45,7 @@ import kotlinx.coroutines.CancellationException
     val now by produceState(initialValue=SystemClock.elapsedRealtime()){while(true){value=SystemClock.elapsedRealtime();delay(1000)}}
     val c=MaterialTheme.colorScheme
     val style=LocalShellStyle.current
+    val health=remember(state,now){state.health(now)}
     fun value(pid:Int):String{val parameter=obdParameters.first{it.pid==pid};val v=state.value(pid,now)?:return "—";val shown=if(parameter.unit=="ratio")String.format(java.util.Locale.getDefault(),"%.3f",v) else if(parameter.unit in listOf("V","g/s","L/h","%"))String.format(java.util.Locale.getDefault(),"%.1f",v) else v.toInt().toString();return "$shown ${parameter.unit}"}
     V4Backdrop(modifier.fillMaxSize().testTag(if(diagnostics)"v4-obd-diagnostics" else "v4-vehicle")){
         BoxWithConstraints(Modifier.fillMaxSize()){
@@ -52,6 +53,9 @@ import kotlinx.coroutines.CancellationException
         LazyColumn(Modifier.fillMaxSize().padding(horizontal=8.dp).testTag("vehicle-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(diagnostics)"Vehicle diagnostics" else "Engine",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)LumaAction("Diagnostics",onDiagnostics)}}
             if(!diagnostics)item{LumaAction("Vehicle hub · fuel, parking & reminders",onAnalytics,Modifier.fillMaxWidth(),primary=true)}
+            if(state.connected||state.connecting)item{
+                ObdLinkHealth(health,state.connected,state.fromPhone)
+            }
             if(!state.connected){
                 item{Text("Select a Classic or BLE ELM-compatible scanner. Turn ignition on while parked. Only read requests are sent.",style=MaterialTheme.typography.bodyMedium)}
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -59,10 +63,10 @@ import kotlinx.coroutines.CancellationException
                     LumaChoice("BLE scanner",ble,{ble=true;peer=""},enabled=!state.connecting&&!scanning)
                 }}
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    if(!PhoneLink.hasPermission(context)&&Build.VERSION.SDK_INT>=31)Button(onClick={permission.launch(Manifest.permission.BLUETOOTH_CONNECT)}){Text("Allow nearby devices")}
-                    OutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}}){Text("Pair scanner")}
-                    OutlinedButton(onClick={revision++}){Text("Refresh")}
-                    if(ble)OutlinedButton(enabled=!scanning&&!state.connecting,onClick={
+                    if(!PhoneLink.hasPermission(context)&&Build.VERSION.SDK_INT>=31)LumaAction("Allow nearby devices",{permission.launch(Manifest.permission.BLUETOOTH_CONNECT)})
+                    LumaAction("Pair scanner",{runCatching{context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}})
+                    LumaAction("Refresh",{revision++})
+                    if(ble)LumaAction(if(scanning)"Scanning…" else "Scan BLE adapters",{
                         if(!BleScanner.hasPermission(context)){
                             scanPermission.launch(if(Build.VERSION.SDK_INT>=31)arrayOf(Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_SCAN)else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
                             scanMessage="Allow permission, then scan again."
@@ -74,12 +78,12 @@ import kotlinx.coroutines.CancellationException
                                 finally{scanning=false}
                             }
                         }
-                    }){Text(if(scanning)"Scanning…" else "Scan BLE adapters")}
-                    if(state.connecting)TextButton(onClick=ObdBridge::disconnect){Text("Cancel")}
+                    },enabled=!scanning&&!state.connecting)
+                    if(state.connecting)LumaAction("Cancel",ObdBridge::disconnect)
                 }}
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){devices.forEach{(address,name)->LumaChoice(name,peer==address,{peer=address},enabled=!state.connecting&&!scanning)}};if(devices.isEmpty())Text(if(ble)"No listed BLE adapters. Scan or pair the scanner." else "No Android-visible paired devices.",style=MaterialTheme.typography.bodySmall)}
                 item{scanMessage?.let{Text(it,style=MaterialTheme.typography.bodySmall)};LumaAction("Connect scanner",{ObdBridge.connect(context,peer,ble)},Modifier.fillMaxWidth(),enabled=peer.isNotBlank()&&!state.connecting&&!scanning,primary=true)}
-            }else item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${obdParameters.count{it.pid in state.supported}} supported readings",Modifier.weight(1f),color=c.primary);if(state.fromPhone)Text("Disconnect on phone",style=MaterialTheme.typography.bodySmall) else TextButton(onClick=ObdBridge::disconnect){Text("Disconnect")}}}
+            }else item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${obdParameters.count{it.pid in state.supported}} supported readings",Modifier.weight(1f),color=c.primary);if(state.fromPhone)Text("Disconnect on phone",style=MaterialTheme.typography.bodySmall) else LumaAction("Disconnect",ObdBridge::disconnect)}}
             if(!diagnostics){item{
                 BoxWithConstraints(Modifier.fillMaxWidth()){
                     val height=if(maxWidth>=600.dp)144.dp else 120.dp
@@ -96,7 +100,14 @@ import kotlinx.coroutines.CancellationException
                 }
             }}
             item{Text(if(diagnostics)"Supported parameters" else "Live readings",style=MaterialTheme.typography.titleLarge)}
-            if(diagnostics){items(obdParameters,key={it.pid}){parameter->Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){Text(parameter.name,Modifier.weight(1f));Text(if(!state.connected)"Not connected" else if(parameter.pid !in state.supported)"Not supported" else value(parameter.pid),color=c.onSurfaceVariant)};HorizontalDivider(color=c.outlineVariant.copy(alpha=.35f))}}
+            if(diagnostics){items(obdParameters,key={it.pid}){parameter->Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){Text(parameter.name,Modifier.weight(1f));val status=state.status(parameter.pid,now)
+                Text(when(status){
+                    ObdReadingStatus.LIVE->value(parameter.pid)
+                    ObdReadingStatus.STALE->"Stale"
+                    ObdReadingStatus.UNAVAILABLE->"Awaiting data"
+                    ObdReadingStatus.NOT_SUPPORTED->"Not supported"
+                    ObdReadingStatus.DISCONNECTED->"Not connected"
+                },color=if(status==ObdReadingStatus.LIVE)c.primary else c.onSurfaceVariant)};HorizontalDivider(color=c.outlineVariant.copy(alpha=.35f))}}
             else{
                 val remaining=obdParameters.filter{it.pid !in listOf(0x0C,0x0D,0x05)}
                 if(style==ShellStyle.RETRO){
@@ -123,4 +134,29 @@ import kotlinx.coroutines.CancellationException
         }
         }
     }
+}
+
+@Composable private fun ObdLinkHealth(health:ObdHealth,connected:Boolean,fromPhone:Boolean){
+    val c=MaterialTheme.colorScheme
+    val style=LocalShellStyle.current
+    val summary:@Composable ()->Unit={
+        Column(Modifier.fillMaxWidth().padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(if(!connected)"Checking scanner" else if(fromPhone)"Phone scanner relay" else "Direct scanner",style=MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                if(style==ShellStyle.RETRO){
+                    Text("${health.live}/${health.advertised} LIVE",Modifier.weight(1f),color=c.primary,style=MaterialTheme.typography.titleLarge)
+                    Text("${health.stale} STALE · ${health.unavailable} WAITING",style=MaterialTheme.typography.labelMedium,color=c.onSurfaceVariant)
+                }else{
+                    V4Metric(health.live.toString(),"Fresh",Modifier.weight(1f))
+                    V4Metric(health.stale.toString(),"Stale",Modifier.weight(1f))
+                    V4Metric(health.unavailable.toString(),"Awaiting data",Modifier.weight(1f))
+                }
+            }
+            Text(health.newestLiveAgeMs?.let{"Newest live reading ${it/1000}s ago · ${health.advertised} advertised parameters"}
+                ?:"No fresh engine readings yet",color=c.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
+        }
+    }
+    if(style==ShellStyle.EXPRESSIVE)LumaSurface(Modifier.fillMaxWidth(),useOptics=false){summary()}
+    else if(style==ShellStyle.GLASS)Column(Modifier.fillMaxWidth().background(c.primary.copy(alpha=.07f),MaterialTheme.shapes.medium)){summary()}
+    else Column(Modifier.fillMaxWidth()){summary();HorizontalDivider(color=c.primary.copy(alpha=.3f))}
 }

@@ -29,6 +29,9 @@ import com.lumaos.launcher.ObdBridge
 import com.luma.shared.carlink.FuelPayment
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.VehicleLedgerStore
+import com.lumaos.launcher.ui.design.LumaAction
+import com.lumaos.launcher.ui.design.LumaToggle
+import com.lumaos.launcher.ui.design.LumaSurface
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.ZoneId
@@ -73,14 +76,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
     V4Backdrop(Modifier.fillMaxSize().testTag("vehicle-hub")){
         LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp).testTag("vehicle-hub-list"),verticalArrangement=Arrangement.spacedBy(16.dp)){
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Vehicle hub",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f));TextButton(onClick=onBack,modifier=Modifier.heightIn(min=48.dp)){Text("Engine")}}}
-            item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-                Column(Modifier.weight(1f)){Text(number(stats.kmPerL),style=MaterialTheme.typography.displaySmall,color=MaterialTheme.colorScheme.primary);Text("km/L · recorded")}
-                Column(Modifier.weight(1f)){Text(range?.let{"$it km"}?:"—",style=MaterialTheme.typography.displaySmall);Text("Estimated range")}
-            }}
-            item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-                Column(Modifier.weight(1f)){Text(amount(stats.monthlySpend),style=MaterialTheme.typography.headlineSmall);Text("Recorded this month")}
-                Column(Modifier.weight(1f)){Text(stats.costPerKm?.let{amount(it)}?:"—",style=MaterialTheme.typography.headlineSmall);Text("Cost / km")}
-            }}
+            item{VehicleEconomyHero(number(stats.kmPerL),range?.let{"$it km"}?:"—",amount(stats.monthlySpend),stats.costPerKm?.let{amount(it)}?:"—")}
             item{Text("Live economy: "+(economy?.let{"${number(it)} km/L"}?:"Unavailable")+" · requires fresh speed and fuel-rate PIDs.");Text("Recorded economy needs two full fills; range also needs tank capacity and live fuel level.",style=MaterialTheme.typography.bodySmall)}
             item{FinanceLinkPanel{payment->
                 val linked=entries.firstOrNull{it.id==linkedFuelId(payment)}
@@ -89,7 +85,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
                 else{selectedPayment=payment;separateRefuel=false;km="";litres="";cost=java.math.BigDecimal.valueOf(payment.netMinor,2).toPlainString();editing=true;status="Payment selected. Review matching records or enter actual odometer and litres."}
             }}
             if(status.isNotBlank())item{Text(status,color=MaterialTheme.colorScheme.primary)}
-            item{Button(onClick={editing=!editing;if(selectedPayment!=null){selectedPayment=null;cost=""}},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(editing)"Close refuel form" else "Log refuelling")}}
+            item{LumaAction(if(editing)"Close refuel form" else "Log refuelling",{editing=!editing;if(selectedPayment!=null){selectedPayment=null;cost=""}},Modifier.fillMaxWidth(),primary=true)}
             if(editing)item{
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text("Enter while parked",style=MaterialTheme.typography.titleMedium)
@@ -112,7 +108,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
                     listOf(Triple("Odometer (km)",km,{s:String->km=s}),Triple("Litres",litres,{s:String->litres=s}),Triple("Total paid (₹)",cost,{s:String->cost=s})).forEach{(label,value,change)->
                         OutlinedTextField(value,change,label={Text(label)},singleLine=true,readOnly=selectedPayment!=null&&label=="Total paid (₹)",keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
                     }
-                    Row(verticalAlignment=Alignment.CenterVertically){Checkbox(full,{full=it});Text("Filled to full tank")}
+                    LumaToggle("Filled to full tank",full,{full=it},Modifier.fillMaxWidth())
                     Button(enabled=candidates.isEmpty()||separateRefuel,onClick={
                         val payment=selectedPayment
                         val entry=RefuelEntry(payment?.let{"lumafin:"+it.id}?:UUID.randomUUID().toString(),payment?.atMs?:System.currentTimeMillis(),km.toDoubleOrNull()?:Double.NaN,litres.toDoubleOrNull()?:Double.NaN,cost.toDoubleOrNull()?:Double.NaN,full)
@@ -125,7 +121,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
                 val ms=parkingElapsed(parking,wall)
                 Text("Parking timer",style=MaterialTheme.typography.titleLarge)
                 Text(if(ms!=null)String.format(Locale.ROOT,"%02d:%02d:%02d",ms/3600000,(ms/60000)%60,(ms/1000)%60) else if(parking>0)"Clock changed" else "Not running",style=MaterialTheme.typography.headlineLarge)
-                FilledTonalButton(onClick={parking=if(parking>0)0L else System.currentTimeMillis();store.setParking(parking)},modifier=Modifier.heightIn(min=56.dp)){Text(if(parking>0)"Stop timer" else "Start parking timer")}
+                LumaAction(if(parking>0)"Stop timer" else "Start parking timer",{parking=if(parking>0)0L else System.currentTimeMillis();store.setParking(parking)},primary=true)
             }
             item{Text("Vehicle details & reminders",style=MaterialTheme.typography.titleLarge)
                 OutlinedTextField(tank,{tank=it},label={Text("Fuel tank capacity (L)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -166,6 +162,55 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
             entries=store.entries();correcting=null;status="Refuel corrected. Recorded economy and spending updated.";true
         }else false
     })}
+}
+
+/** Three layouts rather than a shared recoloured statistics card. */
+@Composable private fun VehicleEconomyHero(economy:String,range:String,spend:String,cost:String){
+    val style=LocalShellStyle.current
+    val c=MaterialTheme.colorScheme
+    val values=listOf("Recorded economy · km/L" to economy,"Estimated range" to range,
+        "Recorded this month" to spend,"Cost / km" to cost)
+    when(style){
+        ShellStyle.RETRO->Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            values.forEach{(label,value)->
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text(label.uppercase(Locale.ROOT),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,color=c.onSurfaceVariant)
+                    Text(value,style=MaterialTheme.typography.headlineSmall,color=c.primary,fontWeight=FontWeight.Bold)
+                }
+                HorizontalDivider(color=c.primary.copy(alpha=.30f))
+            }
+        }
+        ShellStyle.EXPRESSIVE->Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            LumaSurface(Modifier.fillMaxWidth(),useOptics=false){
+                Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    V4Metric(economy,"Recorded km/L",Modifier.weight(1f))
+                    V4Metric(range,"Estimated range",Modifier.weight(1f))
+                }
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                V4Metric(spend,"Recorded this month",Modifier.weight(1f))
+                V4Metric(cost,"Cost / km",Modifier.weight(1f))
+            }
+        }
+        ShellStyle.GLASS->Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            // Frameless hero lets the ambient background remain visible.
+            Text(economy,style=MaterialTheme.typography.displayLarge,color=c.primary,fontWeight=FontWeight.Bold)
+            Text("Recorded km/L",style=MaterialTheme.typography.labelLarge,color=c.onSurfaceVariant)
+            BoxWithConstraints(Modifier.fillMaxWidth()){
+                val cols=if(maxWidth>=600.dp)3 else 2
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    values.drop(1).chunked(cols).forEach{group->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            group.forEach{(label,value)->LumaSurface(Modifier.weight(1f),useOptics=false){
+                                V4Metric(value,label,Modifier.fillMaxWidth().padding(8.dp))
+                            }}
+                            repeat(cols-group.size){Spacer(Modifier.weight(1f))}
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable private fun FuelRecordTrends(months:List<RecordedFuelMonth>,intervals:List<CompletedFuelInterval>){
@@ -243,7 +288,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
             OutlinedTextField(km,{km=it;error=false},label={Text("Odometer (km)")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().testTag("refuel-correction-km"))
             OutlinedTextField(litres,{litres=it;error=false},label={Text("Litres")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
             OutlinedTextField(cost,{cost=it;error=false},label={Text("Total paid (₹)")},singleLine=true,readOnly=linked,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
-            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(full,{full=it;error=false});Text("Filled to full tank")}
+            LumaToggle("Filled to full tank",full,{full=it;error=false},Modifier.fillMaxWidth())
             if(error)Text("Check actual values and chronological odometer order. No record was changed.",color=MaterialTheme.colorScheme.error)
         }},
         confirmButton={TextButton(onClick={error=!onSave(km.toDoubleOrNull()?:Double.NaN,litres.toDoubleOrNull()?:Double.NaN,if(linked)entry.cost else cost.toDoubleOrNull()?:Double.NaN,full)},modifier=Modifier.heightIn(min=48.dp)){Text("Save correction")}},

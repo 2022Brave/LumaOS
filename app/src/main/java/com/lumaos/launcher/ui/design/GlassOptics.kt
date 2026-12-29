@@ -21,7 +21,7 @@ import com.lumaos.launcher.ui.LocalV4DecorativeMotion
  * readback, sibling capture or animation loop. Actual artwork retains its separate RenderEffect. */
 @Immutable internal data class GlassField(val origin:Offset,val size:IntSize,val base:Color,val accent:Color,val glow:Float)
 internal val LocalGlassField=staticCompositionLocalOf<GlassField?>{null}
-private const val FIELD = """
+internal const val LUMA_GLASS_FIELD_SHADER = """
 uniform float2 viewport;
 uniform float2 panelOrigin;
 uniform float2 extent;
@@ -39,27 +39,35 @@ float3 ambient(float2 p) {
     return baseTone + (accent*ca*0.22 + secondary*cb*0.16)*glow;
 }
 half4 main(float2 p) {
-    float2 q = p / extent * 2.0 - 1.0;
-    float edge = smoothstep(0.58,1.12,max(abs(q.x),abs(q.y)));
-    float span = min(extent.x,extent.y);
     float2 root = panelOrigin + p;
-    float2 bend = q * span * (0.015 + edge*0.065) * refract;
-    float2 v = root - bend;
-    float3 base = ambient(root);
-    float radius = 5.0 * refract;
-    float3 lens = (ambient(v)*2.0 + ambient(v+float2(radius,0.0)) +
-        ambient(v-float2(radius,0.0)) + ambient(v+float2(0.0,radius)) +
-        ambient(v-float2(0.0,radius)))/6.0;
-    float top = (1.0-smoothstep(0.0,0.18,p.y/extent.y)) * (1.0-p.x/extent.x*0.55);
-    float glint = (top*0.080 + edge*0.018)*refract;
     float grain = (fract(sin(dot(floor(root),float2(12.9898,78.233)))*43758.5453)-0.5)*0.006;
-    float3 glass = mix(lens,baseTone+accent*0.10,0.46)+float3(glint);
-    return half4(half3(clamp(mix(base,glass,refract)+grain,0.0,1.0)),1.0);
+    // Root has no lens: one ambient-field sample instead of panel sampling.
+    if (refract < 0.5) {
+        return half4(half3(clamp(ambient(root)+grain,0.0,1.0)),1.0);
+    }
+    float2 q = p / extent * 2.0 - 1.0;
+    float edge = smoothstep(0.55,1.05,max(abs(q.x),abs(q.y)));
+    float span = min(extent.x,extent.y);
+    float2 bend = q * span * (0.012 + edge*0.09);
+    float2 v = root - bend;
+    // Directional spectral separation from the owned ambient field; three
+    // taps only, not a readback or a full-screen offscreen blur.
+    float2 axis = q / max(length(q),0.001);
+    float2 spread = axis * (2.0 + 5.0*edge);
+    float3 redSide = ambient(v+spread);
+    float3 center = ambient(v);
+    float3 blueSide = ambient(v-spread);
+    float3 lens = mix((redSide+center*2.0+blueSide)*0.25,
+        float3(redSide.r,center.g,blueSide.b),edge*0.65);
+    float top = (1.0-smoothstep(0.0,0.18,p.y/extent.y)) * (1.0-p.x/extent.x*0.55);
+    float glint = top*0.080 + edge*0.018;
+    float3 glass = mix(lens,baseTone+accent*0.12,0.32)+float3(glint);
+    return half4(half3(clamp(glass+grain,0.0,1.0)),1.0);
 }
 """
 @RequiresApi(33)
 private fun opticsBrush(field:GlassField, origin:Offset, width:Float,height:Float,panel:Boolean):ShaderBrush?=runCatching{
-    val shader=RuntimeShader(FIELD)
+    val shader=RuntimeShader(LUMA_GLASS_FIELD_SHADER)
     shader.setFloatUniform("viewport",field.size.width.toFloat(),field.size.height.toFloat())
     shader.setFloatUniform("panelOrigin",origin.x-field.origin.x,origin.y-field.origin.y)
     shader.setFloatUniform("extent",width,height)

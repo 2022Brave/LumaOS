@@ -111,6 +111,22 @@ class RouteConfidenceTest{
         assertFalse(confirmed.matchAmbiguous);assertTrue(confirmed.alongM>before.alongM)
         assertEquals(ManoeuvreGlyph.ARRIVAL,confirmed.nextManoeuvre)
     }
+    @Test fun weakOrLateralFixesCannotConfirmArrival(){
+        val tracker=RouteTracker(route)
+        for(i in 0..10){
+            val t=1000L+i*4000
+            tracker.update(fix(t,i*50.0),t)
+        }
+        // Weak GPS at the destination and a well-reported close parallel lane
+        // can both appear inside the normal road-matching tolerance.
+        for(t in listOf(43000L,45000L,47000L))
+            assertFalse(tracker.update(fix(t,500.0,speed=0f,accuracy=35f),t).arrived)
+        for(t in listOf(49000L,51000L,53000L))
+            assertFalse(tracker.update(fix(t,500.0,cross=20.0,speed=0f,accuracy=18f),t).arrived)
+        assertFalse(tracker.update(fix(55000,500.0,speed=0f),55000).arrived)
+        assertFalse(tracker.update(fix(57000,500.0,speed=0f),57000).arrived)
+        assertTrue(tracker.update(fix(59000,500.0,speed=0f),59000).arrived)
+    }
     @Test fun weakPositionCannotRotateHeadingUpCamera(){
         val tracking=MapTracking()
         val good=tracking.update(fix(1000,0.0,bearing=90f),true)!!
