@@ -13,7 +13,10 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** User-selected paired Bluetooth Classic ELM-compatible adapter; never sends ECU writes or code clears. */
 data class ObdState(val connecting:Boolean=false,val connected:Boolean=false,val detail:String="No scanner connected",val supported:Set<Int> = emptySet(),val readings:Map<Int,ObdReading> = emptyMap(),val fromPhone:Boolean=false) {
-    fun value(pid:Int,now:Long=SystemClock.elapsedRealtime()):Float?=if(connected)freshObd(readings[pid],now,obdMaxAge(pid))else null
+    fun value(pid:Int,now:Long=SystemClock.elapsedRealtime()):Float?=
+        if(status(pid,now)==ObdReadingStatus.LIVE)readings[pid]?.value else null
+    fun status(pid:Int,now:Long=SystemClock.elapsedRealtime())=obdReadingStatus(pid,supported,readings[pid],now,connected)
+    fun health(now:Long=SystemClock.elapsedRealtime())=obdHealth(supported,readings,now,connected)
 }
 object ObdBridge {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)

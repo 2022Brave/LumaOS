@@ -45,12 +45,14 @@ private fun driveMediaKey(portrait:Boolean,style:ShellStyle)="drive_media_${styl
 fun loadDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle):DriveMediaLayout {
     val key=driveMediaKey(portrait,style)
     val placement=runCatching{DriveMediaPlacement.valueOf(prefs.getString(key+"_placement","AUTO")?:"AUTO")}.getOrDefault(DriveMediaPlacement.AUTO)
-    return DriveMediaLayout(placement,prefs.getFloat(key+"_fraction",.65f)).sanitized()
+    val content=runCatching{DriveMediaContent.valueOf(prefs.getString(key+"_content","AUTO")?:"AUTO")}.getOrDefault(DriveMediaContent.AUTO)
+    return DriveMediaLayout(placement,prefs.getFloat(key+"_fraction",.65f),content).sanitized()
 }
 fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,layout:DriveMediaLayout){
     val key=driveMediaKey(portrait,style)
     val clean=layout.sanitized()
-    prefs.edit().putString(key+"_placement",clean.placement.name).putFloat(key+"_fraction",clean.fraction).apply()
+    prefs.edit().putString(key+"_placement",clean.placement.name).putFloat(key+"_fraction",clean.fraction)
+        .putString(key+"_content",clean.content.name).apply()
 }
 @Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null){
     BoxWithConstraints(modifier.fillMaxSize()){
@@ -134,13 +136,14 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
     BoxWithConstraints(modifier.fillMaxSize().testTag("v4-drive-overlay")){
         val region=resolveDriveMediaRegion(maxWidth.value,maxHeight.value,mediaLayout,rightHandDrive)
         val side=region.side
+        val presentation=resolveDriveMediaPresentation(region,maxHeight.value,mediaLayout)
         val map:@Composable (Modifier)->Unit={m->
             V4MapOverlay(native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,m,externalActive,true,rpm,coolant)
         }
         val player:@Composable (Modifier)->Unit={m->
-            if(side&&media.packageName!=null){
+            if(presentation==DriveMediaPresentation.STACKED&&media.packageName!=null){
                 Column(m.testTag("drive-media-player"),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    V4Glass(Modifier.fillMaxWidth().clickable(onClick=onMusic)){
+                    V4Glass(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(onClick=onMusic).testTag("drive-media-track")){
                         Column(Modifier.padding(8.dp)){
                             Text(media.title.ifBlank{"Now playing"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(media.artist.ifBlank{"Connected audio"},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -148,7 +151,7 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                     }
                     V4MiniPlayer(media,Modifier.fillMaxWidth(),onMusic,compact=true)
                 }
-            }else V4MiniPlayer(media,m.testTag("drive-media-player"),onMusic,compact=side)
+            }else V4MiniPlayer(media,m.testTag("drive-media-player"),onMusic,compact=presentation!=DriveMediaPresentation.INLINE)
         }
         if(side){
             Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Bottom){
@@ -177,6 +180,7 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
     val referenceWidth=configuration.screenWidthDp.toFloat().coerceAtLeast(1f)
     val referenceHeight=(configuration.screenHeightDp-72).toFloat().coerceAtLeast(1f)
     val mediaRegion=resolveDriveMediaRegion(referenceWidth,referenceHeight,mediaDraft,rightHandDrive)
+    val mediaPresentation=resolveDriveMediaPresentation(mediaRegion,referenceHeight,mediaDraft)
     fun applyEdit(kind:CanvasWidget,rect:CanvasRect){
         val next=rect.sanitized(kind)
         val old=draft.widgets.getValue(kind)
@@ -192,10 +196,12 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                 val showMedia=surface==CanvasSurface.DRIVE
                 val playerFraction=(mediaRegion.width/referenceWidth).coerceIn(.1f,1f)
                 val playerW=maxWidth*playerFraction
-                val playerH=if(mediaRegion.side)maxHeight*.42f else maxHeight*(96f/referenceHeight).coerceIn(.14f,.40f)
-                val w=if(showMedia&&mediaRegion.side)maxWidth-playerW else maxWidth
-                val h=if(showMedia&&!mediaRegion.side)maxHeight-playerH else maxHeight
-                val mapX=if(showMedia&&mediaRegion.side&&!mediaRegion.right)playerW else 0.dp
+                val playerH=maxHeight*((if(mediaPresentation==DriveMediaPresentation.STACKED)152f else 96f)/referenceHeight).coerceIn(.10f,.55f)
+                val gapW=maxWidth*(8f/referenceWidth).coerceIn(0f,.10f)
+                val gapH=maxHeight*(8f/referenceHeight).coerceIn(0f,.10f)
+                val w=if(showMedia&&mediaRegion.side)maxWidth-playerW-gapW else maxWidth
+                val h=if(showMedia&&!mediaRegion.side)maxHeight-playerH-gapH else maxHeight
+                val mapX=if(showMedia&&mediaRegion.side&&!mediaRegion.right)playerW+gapW else 0.dp
                 val density=LocalDensity.current
                 val widthPx=with(density){w.toPx()};val heightPx=with(density){h.toPx()}
                 Canvas(Modifier.fillMaxSize()){for(i in 0..12)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(size.width*i/12,0f),androidx.compose.ui.geometry.Offset(size.width*i/12,size.height));for(i in 0..8)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(0f,size.height*i/8),androidx.compose.ui.geometry.Offset(size.width,size.height*i/8))}
@@ -212,7 +218,10 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                 if(showMedia)Box(Modifier.align(if(mediaRegion.right)Alignment.BottomEnd else Alignment.BottomStart)
                     .size(playerW,playerH).clip(MaterialTheme.shapes.small).background(c.primaryContainer)
                     .border(1.dp,c.primary,MaterialTheme.shapes.small).testTag("drive-media-preview"),contentAlignment=Alignment.Center){
-                    Text("◀   ▶   ▶|",color=c.onPrimaryContainer,style=MaterialTheme.typography.labelMedium,maxLines=1)
+                    Column(horizontalAlignment=Alignment.CenterHorizontally){
+                        if(mediaPresentation==DriveMediaPresentation.STACKED)Text("Track",color=c.onPrimaryContainer,style=MaterialTheme.typography.labelSmall,maxLines=1)
+                        Text(if(mediaPresentation==DriveMediaPresentation.INLINE)"Track  ·  ◀  ▶  ▶|" else "◀   ▶   ▶|",color=c.onPrimaryContainer,style=MaterialTheme.typography.labelMedium,maxLines=1)
+                    }
                 }
             }}
             val editor:@Composable (Modifier)->Unit={m->Column(m.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -238,9 +247,13 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                     DriveMediaPlacement.entries.forEach{placement->
                         LumaChoice(placement.label,mediaDraft.placement==placement,{mediaDraft=mediaDraft.copy(placement=placement)},Modifier.fillMaxWidth().testTag("media-placement-${placement.name}"))
                     }
-                    Text("Player width · ${(mediaDraft.fraction*100).roundToInt()}% of available region")
+                    Text("Player width · ${(mediaDraft.fraction*100).roundToInt()}% · preview ${mediaRegion.width.roundToInt()} dp")
                     LumaSlider(mediaDraft.fraction,{mediaDraft=mediaDraft.copy(fraction=it)},.35f..1f,"Drive media width",Modifier.fillMaxWidth().testTag("drive-media-width"))
-                    Text("Left and right automatically move to the bottom if the display is too narrow. Transport controls keep their minimum usable size.",style=MaterialTheme.typography.bodySmall)
+                    Text("Media detail",style=MaterialTheme.typography.titleMedium)
+                    DriveMediaContent.entries.forEach{content->
+                        LumaChoice(content.label,mediaDraft.content==content,{mediaDraft=mediaDraft.copy(content=content)},Modifier.fillMaxWidth().testTag("media-content-${content.name}"))
+                    }
+                    Text("Preview: ${mediaPresentation.label}. Left/right moves to the bottom on narrow displays. Track info yields to the map and large transport controls on short screens.",style=MaterialTheme.typography.bodySmall)
                 }
                 Text("Changes apply only to this screen, theme and orientation. On smaller displays LumaOS may safely enlarge widgets or use a compact layout.",style=MaterialTheme.typography.bodySmall)
             }}

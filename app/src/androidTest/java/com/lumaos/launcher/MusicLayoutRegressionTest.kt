@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.session.PlaybackState
 import android.os.SystemClock
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -29,7 +28,14 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MusicLayoutRegressionTest{
-    @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose=createAndroidComposeRule<LayoutTestActivity>()
+    private fun orientation(requested:Int){
+        compose.runOnUiThread{compose.activity.requestedOrientation=requested}
+        val expected=if(requested==ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE else android.content.res.Configuration.ORIENTATION_PORTRAIT
+        compose.waitUntil(timeoutMillis=10000){compose.activity.resources.configuration.orientation==expected}
+        compose.waitForIdle()
+    }
     private fun fixture()=MediaSnapshot(connected=true,packageName="test.fixture",appName="Fixture",title="Track fixture",artist="Artist fixture",
         actions=PlaybackState.ACTION_PLAY or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SEEK_TO,
         clock=MediaClock(20000,180000,SystemClock.elapsedRealtime(),false,1f))
@@ -37,8 +43,7 @@ class MusicLayoutRegressionTest{
     @Test fun shortImmersiveMusicShowsPlaybackControls()=shortLandscape(MusicStyle.IMMERSIVE)
     @Test fun shortGlassMusicShowsPlaybackControls()=shortLandscape(MusicStyle.LUMA_GLASS)
     private fun shortLandscape(style:MusicStyle){
-        compose.runOnUiThread{compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
-        compose.waitForIdle()
+        orientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
         compose.setContent{
             LumaTheme(0,true){
                 Box(Modifier.size(360.dp,180.dp)){
@@ -52,8 +57,7 @@ class MusicLayoutRegressionTest{
     }
 
     @Test fun portraitGlassMusicShowsPlaybackControls(){
-        compose.runOnUiThread{compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}
-        compose.waitForIdle()
+        orientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         compose.setContent{
             LumaTheme(0,true){
                 Box(Modifier.size(300.dp,440.dp)){
@@ -80,6 +84,7 @@ class MusicLayoutRegressionTest{
         }
     }
     @Test fun driveKeepsMediaVisibleForAllDesignLanguages(){
+        orientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         var style by mutableStateOf(ShellStyle.RETRO)
         compose.setContent{
             LumaTheme(17,true,style){
@@ -106,6 +111,47 @@ class MusicLayoutRegressionTest{
         }
     }
 
+    @Test fun driveTrackDetailsAreOptionalWithoutLosingTransport(){
+        orientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+        var config by mutableStateOf(com.lumaos.launcher.core.DriveMediaLayout(
+            content=com.lumaos.launcher.core.DriveMediaContent.TRACK))
+        compose.setContent{
+            LumaTheme(0,true){
+                Box(Modifier.size(360.dp,500.dp)){
+                    com.lumaos.launcher.ui.V4DriveOverlay(
+                        LumaViewModel.NativeState(),null,45f,{}, {}, {},
+                        com.lumaos.launcher.core.CanvasLayout.default(
+                            com.lumaos.launcher.core.CanvasPreset.EXPRESSIVE,
+                            com.lumaos.launcher.core.CanvasSurface.DRIVE,true),
+                        true,fixture(),{},mediaLayout=config)
+                }
+            }
+        }
+        compose.onNodeWithTag("drive-media-track").assertIsDisplayed()
+        compose.onNodeWithTag("v4-play-pause").assertIsDisplayed()
+        compose.runOnIdle{config=config.copy(content=com.lumaos.launcher.core.DriveMediaContent.CONTROLS)}
+        compose.onNodeWithTag("drive-media-track").assertDoesNotExist()
+        for(tag in listOf("v4-previous","v4-play-pause","v4-next")){
+            compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled()
+        }
+    }
+
+    @Test fun driveMediaContentPersistsIndependentlyPerThemeAndOrientation(){
+        val prefs=compose.activity.getSharedPreferences("drive_media_content_test",Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try{
+            val track=com.lumaos.launcher.core.DriveMediaLayout(
+                com.lumaos.launcher.core.DriveMediaPlacement.RIGHT,.8f,com.lumaos.launcher.core.DriveMediaContent.TRACK)
+            val controls=com.lumaos.launcher.core.DriveMediaLayout(content=com.lumaos.launcher.core.DriveMediaContent.CONTROLS)
+            com.lumaos.launcher.ui.saveDriveMedia(prefs,true,ShellStyle.GLASS,track)
+            com.lumaos.launcher.ui.saveDriveMedia(prefs,false,ShellStyle.GLASS,controls)
+            assertEquals(track,com.lumaos.launcher.ui.loadDriveMedia(prefs,true,ShellStyle.GLASS))
+            assertEquals(controls,com.lumaos.launcher.ui.loadDriveMedia(prefs,false,ShellStyle.GLASS))
+            assertEquals(com.lumaos.launcher.core.DriveMediaContent.AUTO,
+                com.lumaos.launcher.ui.loadDriveMedia(prefs,true,ShellStyle.RETRO).content)
+        }finally{prefs.edit().clear().commit()}
+    }
+
     @Test fun modernPlaybackButtonsAreLargeInWideLayout(){
         compose.setContent{
             LumaTheme(0,true){
@@ -122,8 +168,7 @@ class MusicLayoutRegressionTest{
     }
 
     @Test fun eachModernThemeKeepsTransportVisibleInShortLandscape(){
-        compose.runOnUiThread{compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
-        compose.waitForIdle()
+        orientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
         var style by mutableStateOf(ShellStyle.RETRO)
         compose.setContent{
             LumaTheme(17,true,style){

@@ -144,7 +144,8 @@ class FinanceLinkService:Service(){
         val supported=obdParameters.filter{it.pid in state.supported}.map{it.pid}.toSet()
         val values=if(state.connected)state.readings.mapNotNull{(pid,r)->
             val age=now-r.observedMs
-            if(pid in supported&&age in 0..obdMaxAge(pid))CarReading(pid,r.value,age.toInt()).takeIf{it.valid()}else null
+            if(state.status(pid,now)==ObdReadingStatus.LIVE&&relayObdReading(pid,r.value,age,now)!=null)
+                CarReading(pid,r.value,age.toInt()).takeIf{it.valid()}else null
         }else emptyList()
         return ObdSnapshot(state.connected,state.fromPhone,supported,values)
     }

@@ -1,5 +1,7 @@
 package com.lumaos.launcher.ui.design
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.lumaos.launcher.ui.LocalV4DecorativeMotion
 import com.lumaos.launcher.ui.LocalV4Glow
 import com.lumaos.launcher.ui.LocalV4Opacity
 import com.lumaos.launcher.ui.waterDropFinish
@@ -77,7 +80,12 @@ fun LumaButton(onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:
     }
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
-    Box(modifier.clip(shape).background(if(pressed&&enabled)lerp(fill,ink,.12f)else fill).then(finish)
+    // Only the material tint moves: hit targets and button layout never move.
+    // Retro, Lite, active driving and reduced-motion paths keep immediate feedback.
+    val target=if(pressed&&enabled)1f else 0f
+    val animate=enabled&&m.kind!=MaterialKind.VFD&&LocalV4DecorativeMotion.current
+    val press=if(animate)animateFloatAsState(target,spring(dampingRatio=t.motion.damping,stiffness=t.motion.stiffness),label="Button material").value.coerceIn(0f,1f)else target
+    Box(modifier.clip(shape).background(lerp(fill,ink,press*.12f)).then(finish)
         .clickable(interactionSource=interaction,indication=null,enabled=enabled,role=Role.Button,onClick=onClick)
         .semantics{contentDescription=label},contentAlignment=Alignment.Center){
         CompositionLocalProvider(LocalContentColor provides ink){content()}

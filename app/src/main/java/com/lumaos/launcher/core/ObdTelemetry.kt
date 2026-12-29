@@ -74,13 +74,38 @@ fun obdValue(raw:String,parameter:ObdParameter):Float?{
     return parameter.decode(d[0],d.getOrElse(1){0}).takeIf{it.isFinite()}
 }
 data class ObdReading(val value:Float,val observedMs:Long)
-fun freshObd(reading:ObdReading?,nowMs:Long,maxAgeMs:Long=12000L):Float?=reading?.takeIf{nowMs>=it.observedMs&&nowMs-it.observedMs<=maxAgeMs}?.value
+fun freshObd(reading:ObdReading?,nowMs:Long,maxAgeMs:Long=12000L):Float?=
+    reading?.takeIf{it.value.isFinite()&&it.observedMs in 0L..nowMs&&nowMs-it.observedMs<=maxAgeMs}?.value
 
 /** ELM adapter setup and SAE Mode 01 only: reject ECU writes, clears, resets and arbitrary user commands. */
 fun readOnlyElmCommand(command:String)=command in setOf("ATZ","ATE0","ATL0","ATS0","ATH0","ATSP0")||Regex("^01[0-9A-F]{2}$").matches(command)
 fun looksLikeElmAdapter(name:String)=listOf("obd","elm327","veepeak","vlinker","v-link","viecar","vgate","carista").any{name.contains(it,true)}
 val fastObdPids=setOf(0x0C,0x0D,0x5E)
 fun obdMaxAge(pid:Int)=if(pid in fastObdPids)8000L else 30000L
+
+enum class ObdReadingStatus { LIVE, STALE, UNAVAILABLE, NOT_SUPPORTED, DISCONNECTED }
+fun obdReadingStatus(pid:Int,supported:Set<Int>,reading:ObdReading?,nowMs:Long,connected:Boolean):ObdReadingStatus=when{
+    !connected->ObdReadingStatus.DISCONNECTED
+    pid !in supported->ObdReadingStatus.NOT_SUPPORTED
+    reading==null||!reading.value.isFinite()||reading.observedMs !in 0L..nowMs->ObdReadingStatus.UNAVAILABLE
+    freshObd(reading,nowMs,obdMaxAge(pid))!=null->ObdReadingStatus.LIVE
+    else->ObdReadingStatus.STALE
+}
+data class ObdHealth(val advertised:Int,val live:Int,val stale:Int,val unavailable:Int,val newestLiveAgeMs:Long?)
+fun obdHealth(supported:Set<Int>,readings:Map<Int,ObdReading>,nowMs:Long,connected:Boolean):ObdHealth{
+    val known=obdParameters.filter{it.pid in supported}
+    if(!connected)return ObdHealth(known.size,0,0,known.size,null)
+    var live=0;var stale=0;var unavailable=0;var newest:Long?=null
+    for(p in known){
+        val r=readings[p.pid]
+        when(obdReadingStatus(p.pid,supported,r,nowMs,true)){
+            ObdReadingStatus.LIVE->{live++;val age=nowMs-r!!.observedMs;newest=minOf(newest?:age,age)}
+            ObdReadingStatus.STALE->stale++
+            else->unavailable++
+        }
+    }
+    return ObdHealth(known.size,live,stale,unavailable,newest)
+}
 
 /** Relay age is relative to the sender's monotonic time; never compare clocks across devices. */
 fun relayObdReading(pid:Int,value:Float,age:Long,now:Long):ObdReading?{
