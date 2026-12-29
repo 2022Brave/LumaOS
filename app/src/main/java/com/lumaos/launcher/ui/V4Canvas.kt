@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.LumaViewModel
+import com.lumaos.launcher.MediaSnapshot
 import com.lumaos.launcher.core.*
 import kotlin.math.roundToInt
 
@@ -113,6 +114,45 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         }
     }
 }
+/** A reserved media region prevents the transport from covering the map's editable guidance widgets.
+ * The native map stays below both regions and is never recreated for media changes. */
+@Composable fun V4DriveOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,
+    onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,media:MediaSnapshot,onMusic:()->Unit,
+    modifier:Modifier=Modifier,externalActive:Boolean=false,rpm:Float?=null,coolant:Float?=null,rightHandDrive:Boolean=true){
+    BoxWithConstraints(modifier.fillMaxSize().testTag("v4-drive-overlay")){
+        val side=maxWidth>=640.dp&&maxHeight<400.dp
+        val map:@Composable (Modifier)->Unit={m->
+            V4MapOverlay(native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,m,externalActive,true,rpm,coolant)
+        }
+        val player:@Composable (Modifier)->Unit={m->
+            if(side&&media.packageName!=null){
+                Column(m.testTag("drive-media-player"),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    V4Glass(Modifier.fillMaxWidth().clickable(onClick=onMusic)){
+                        Column(Modifier.padding(8.dp)){
+                            Text(media.title.ifBlank{"Now playing"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(media.artist.ifBlank{"Connected audio"},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                    V4MiniPlayer(media,Modifier.fillMaxWidth(),onMusic,compact=true)
+                }
+            }else V4MiniPlayer(media,m.testTag("drive-media-player"),onMusic,compact=side)
+        }
+        if(side){
+            Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Bottom){
+                if(!rightHandDrive)player(Modifier.width(248.dp).padding(bottom=8.dp))
+                map(Modifier.weight(1f).fillMaxHeight())
+                if(rightHandDrive)player(Modifier.width(248.dp).padding(bottom=8.dp))
+            }
+        }else{
+            Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp),
+                horizontalAlignment=if(rightHandDrive)Alignment.End else Alignment.Start){
+                map(Modifier.weight(1f).fillMaxWidth())
+                player(Modifier.padding(horizontal=8.dp).widthIn(max=520.dp).fillMaxWidth())
+            }
+        }
+    }
+}
+
 @Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier,onCancel:()->Unit=onSave,surface:CanvasSurface=CanvasSurface.MAP,portrait:Boolean=false){
     var draft by remember(layout,surface,portrait){mutableStateOf(layout)}
     var selected by remember(surface,portrait){mutableStateOf(CanvasWidget.TURN)}
