@@ -49,6 +49,7 @@ import kotlinx.coroutines.CancellationException
         LazyColumn(Modifier.fillMaxSize().padding(horizontal=8.dp).testTag("vehicle-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(diagnostics)"Vehicle diagnostics" else "Engine",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)FilledTonalButton(onClick=onDiagnostics,modifier=Modifier.heightIn(min=48.dp)){Text("Diagnostics")}}}
             if(!diagnostics)item{Button(onClick=onAnalytics,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Vehicle hub · fuel, parking & reminders")}}
+            if(!diagnostics)item{FinanceLinkPanel()}
             if(!state.connected){
                 item{Text("Select a Classic or BLE ELM-compatible scanner. Turn ignition on while parked. Only read requests are sent.",style=MaterialTheme.typography.bodyMedium)}
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){

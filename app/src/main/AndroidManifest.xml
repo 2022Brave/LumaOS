@@ -34,6 +34,7 @@
         <activity android:name=".ShareDestinationActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
         </activity>
+        <service android:name=".FinanceLinkService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
         <service android:name=".PhoneLinkService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
         <service android:name=".StopPhoneLinkService" android:exported="false"/>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/luma_update_paths"/></provider>
