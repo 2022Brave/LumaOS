@@ -18,7 +18,7 @@ internal class ForegroundMediaKeys(private val send:(String)->Boolean=MediaBridg
         }
         return when(event.action){
             KeyEvent.ACTION_DOWN->gate.down(event.deviceId,event.keyCode,event.repeatCount,event.downTime){send(action)}
-            KeyEvent.ACTION_UP->gate.up(event.deviceId,event.keyCode)
+            KeyEvent.ACTION_UP->gate.up(event.deviceId,event.keyCode,event.downTime)
             else->false
         }
     }
