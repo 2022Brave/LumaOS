@@ -1,6 +1,7 @@
 package com.lumaos.launcher
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
@@ -46,6 +47,9 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     private var placeId by mutableStateOf<String?>(null)
     private var destination by mutableStateOf("")
     private var ready by mutableStateOf(false)
+    private var placesVerified by mutableStateOf(false)
+    private var routeVerified by mutableStateOf(false)
+    private var safetyNotice by mutableStateOf(false)
     private var busy by mutableStateOf(false)
     private var guiding by mutableStateOf(false)
     private var generation=0
@@ -65,12 +69,12 @@ class GoogleNavPreviewActivity:ComponentActivity(){
             val request=FetchPlaceRequest.builder(prediction.placeId,listOf(Place.Field.ID,Place.Field.LOCATION))
             if(token!=null)request.setSessionToken(token)
             val id=++searchGeneration
-            busy=true;placeId=null;destination="";status="Checking selected destination"
+            busy=true;placeId=null;destination="";placesVerified=false;routeVerified=false;status="Checking selected destination"
             Places.createClient(this).fetchPlace(request.build()).addOnSuccessListener{
                 if(!closed&&id==searchGeneration){
                     busy=false
                     if(it.place.location==null){status="Place location unavailable";return@addOnSuccessListener}
-                    placeId=prediction.placeId;destination=title;status="Ready to start Google guidance"
+                    placeId=prediction.placeId;destination=title;placesVerified=true;status="Destination verified by Places. Ready to start guidance."
                 }
             }.addOnFailureListener{
                 if(!closed&&id==searchGeneration){busy=false;status="Place Details failed. Verify Places API (New), billing and key restrictions."}
@@ -85,16 +89,19 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val blocked=when{
-            !BuildConfig.GOOGLE_NAVIGATION_AUTHORIZED->"Google Navigation SDK preview is compile-only. Confirm commercial eligibility and SDK notices before enabling."
-            !BuildConfig.MAPS_CONFIGURED||key().isBlank()->"No Google API key was injected into this APK."
-            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this)!=ConnectionResult.SUCCESS->"Google Play services unavailable on this device."
-            else->null
-        }
-        if(blocked!=null)status=blocked else try{
-            if(!Places.isInitialized())Places.initializeWithNewPlacesApiEnabled(applicationContext,key())
+        val authorized=BuildConfig.GOOGLE_NAVIGATION_AUTHORIZED
+        val apiKey=if(authorized&&BuildConfig.MAPS_CONFIGURED)runCatching{key()}.getOrDefault("") else ""
+        val services=authorized&&apiKey.isNotBlank()&&runCatching{
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this)==ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+        val am=getSystemService(ActivityManager::class.java)
+        val ram=runCatching{am?.let{manager->ActivityManager.MemoryInfo().also{manager.getMemoryInfo(it)}.totalMem}}.getOrNull()
+        val gl=runCatching{am?.deviceConfigurationInfo?.reqGlEsVersion}.getOrNull()
+        val preflight=googleSdkPreflight(authorized,apiKey.isNotBlank(),services,ram,gl)
+        if(preflight!=GoogleSdkPreflight.READY)status=preflight.label else try{
+            if(!Places.isInitialized())Places.initializeWithNewPlacesApiEnabled(applicationContext,apiKey)
             navView=NavigationView(this).apply{onCreate(savedInstanceState?.getBundle("google_nav_view"))}
-            status="Search for a destination. Start guidance only when ready."
+            status="Local checks passed. Search for a destination to verify Places."
             ready=true
         }catch(_:Exception){status="Google SDK initialization failed. Check the device and API configuration."}
         setContent{
@@ -129,6 +136,8 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                                 V4Metric(m.arrivalLabel(),"Est. arrival",Modifier.weight(1f))
                             }
                         }
+                        if(ready&&!guiding)Text("Places: ${if(placesVerified)"verified" else "not verified"} · Route: ${if(routeVerified)"verified" else "not verified"}",
+                            Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         if(ready)Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             LumaAction("Search Google Places",{runCatching{search.launch(PlaceAutocomplete.IntentBuilder().build(this@GoogleNavPreviewActivity))}.onFailure{status="Google Places search unavailable."}},
                                 Modifier.weight(1f),enabled=!busy&&!guiding)
@@ -138,13 +147,14 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                         }
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
                             val region=resolveDriveMediaRegion(maxWidth.value,maxHeight.value,playerLayout,rightHandDrive)
+                            val presentation=resolveDriveMediaPresentation(region,maxHeight.value,playerLayout)
                             val player:@Composable (Modifier)->Unit={m->
                                 Column(m,verticalArrangement=Arrangement.spacedBy(4.dp)){
-                                    if(region.side&&media.packageName!=null){
+                                    if(presentation==DriveMediaPresentation.STACKED&&media.packageName!=null){
                                         Text(media.title.ifBlank{"Now playing"},Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                         Text(media.artist,Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                     }
-                                    V4MiniPlayer(media,Modifier.fillMaxWidth(),onMusic={musicInfo=true},compact=region.side)
+                                    V4MiniPlayer(media,Modifier.fillMaxWidth(),onMusic={musicInfo=true},compact=presentation!=DriveMediaPresentation.INLINE)
                                 }
                             }
                             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -167,6 +177,13 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                         }
                     }
                     notices?.let{value->AlertDialog(onDismissRequest={notices=null},title={Text("Google SDK notices")},text={Text(value,Modifier.verticalScroll(rememberScrollState()))},confirmButton={TextButton(onClick={notices=null}){Text("Close")}})}
+                    if(safetyNotice)AlertDialog(onDismissRequest={safetyNotice=false},title={Text("Before starting guidance")},
+                        text={Text("Always use your own judgment and follow road signs and actual conditions. You are responsible for any tolls or other fees incurred along a route. Google's own terms will be presented separately when required.")},
+                        confirmButton={TextButton(onClick={
+                            getSharedPreferences("google_nav_acceptance",0).edit().putBoolean("safety_notice_v1",true).apply()
+                            safetyNotice=false;start()
+                        }){Text("Continue")}},
+                        dismissButton={TextButton(onClick={safetyNotice=false}){Text("Cancel")}})
                     if(musicInfo)AlertDialog(onDismissRequest={musicInfo=false},title={Text(media.title.ifBlank{"No audio playing"})},
                         text={Text(media.artist.ifBlank{"Use the active Bluetooth or local audio player."})},
                         confirmButton={TextButton(onClick={musicInfo=false}){Text("Close")}})
@@ -203,11 +220,12 @@ class GoogleNavPreviewActivity:ComponentActivity(){
 
     private fun start(){
         val id=placeId?:return
-        if(!ready||busy||guiding)return
+        if(!ready||busy||guiding||!placesVerified)return
+        if(!getSharedPreferences("google_nav_acceptance",0).getBoolean("safety_notice_v1",false)){safetyNotice=true;return}
         if(!hasFineLocation()){
             permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION));return
         }
-        busy=true;status="Preparing Google guidance"
+        busy=true;routeVerified=false;status="Preparing Google guidance"
         val request=++generation
         fun route(n:Navigator){
             if(closed||request!=generation)return
@@ -221,6 +239,7 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                 if(!closed&&request==generation){
                     busy=false
                     if(routeStatus==Navigator.RouteStatus.OK){
+                        routeVerified=true
                         runCatching{guiding=true;n.startGuidance();refreshMetrics();status="Google guidance active"}.onFailure{guiding=false;metrics=null;status="Google could not start guidance"}
                     }else status="Google route unavailable: ${routeStatus.name}"
                 }
@@ -234,7 +253,15 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                 navigator=n;attachListeners(n);route(n)
             }
             override fun onError(errorCode:Int){
-                if(!closed&&request==generation){busy=false;status="Google Navigator initialization error ($errorCode)"}
+                if(!closed&&request==generation){
+                    busy=false;status=when(errorCode){
+                        NavigationApi.ErrorCode.NOT_AUTHORIZED->"Navigation SDK access was denied. Check SDK enablement, billing and package/signing restrictions."
+                        NavigationApi.ErrorCode.TERMS_NOT_ACCEPTED->"Google Navigation terms were not accepted."
+                        NavigationApi.ErrorCode.LOCATION_PERMISSION_MISSING->"Precise location permission is required."
+                        NavigationApi.ErrorCode.NETWORK_ERROR->"Google Navigator network error. Check connection and retry."
+                        else->"Google Navigator initialization error ($errorCode)"
+                    }
+                }
             }
         })}.onFailure{if(!closed&&request==generation){busy=false;status="Google Navigator initialization failed"}}
     }

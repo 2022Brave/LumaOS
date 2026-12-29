@@ -1,6 +1,12 @@
 package com.lumaos.launcher
 
 import android.graphics.RuntimeShader
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntSize
+import com.lumaos.launcher.ui.design.GlassField
+import com.lumaos.launcher.ui.design.GlassOpticsCache
+import org.junit.Assert.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import com.lumaos.launcher.ui.design.LUMA_GLASS_FIELD_SHADER
@@ -10,6 +16,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 33)
 class GlassShaderRegressionTest {
+    @Test fun eachSurfaceOwnsAndReusesItsShaderBrush(){
+        val field=GlassField(Offset.Zero,IntSize(1280,800),Color.Black,Color.Cyan,.8f)
+        val cache=GlassOpticsCache()
+        val brush=cache.brush(field,Offset.Zero,640f,360f,true)
+        assertNotNull(brush)
+        assertSame(brush,cache.brush(field,Offset(32f,16f),720f,360f,true))
+        val other=GlassOpticsCache().brush(field,Offset.Zero,640f,360f,true)
+        assertNotNull(other)
+        assertNotSame(brush,other)
+    }
     @Test fun ambientAndPanelShaderCompileAndAcceptUniforms(){
         for(panel in listOf(0f,1f)){
             val shader=RuntimeShader(LUMA_GLASS_FIELD_SHADER)

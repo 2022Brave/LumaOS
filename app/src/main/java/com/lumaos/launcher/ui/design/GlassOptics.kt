@@ -65,29 +65,40 @@ half4 main(float2 p) {
     return half4(half3(clamp(glass+grain,0.0,1.0)),1.0);
 }
 """
+/** Each draw node owns its shader and uniforms. Repositioning/resizing
+ * updates parameters rather than recompiling AGSL. A failed node stays static. */
 @RequiresApi(33)
-private fun opticsBrush(field:GlassField, origin:Offset, width:Float,height:Float,panel:Boolean):ShaderBrush?=runCatching{
-    val shader=RuntimeShader(LUMA_GLASS_FIELD_SHADER)
-    shader.setFloatUniform("viewport",field.size.width.toFloat(),field.size.height.toFloat())
-    shader.setFloatUniform("panelOrigin",origin.x-field.origin.x,origin.y-field.origin.y)
-    shader.setFloatUniform("extent",width,height)
-    shader.setFloatUniform("baseTone",field.base.red,field.base.green,field.base.blue)
-    shader.setFloatUniform("accent",field.accent.red,field.accent.green,field.accent.blue)
-    shader.setFloatUniform("glow",field.glow)
-    shader.setFloatUniform("panelAmount",if(panel)1f else 0f)
-    ShaderBrush(shader)
-}.getOrNull()
+internal class GlassOpticsCache{
+    private var shader:RuntimeShader?=null
+    private var cachedBrush:ShaderBrush?=null
+    private var failed=false
+    fun brush(field:GlassField,origin:Offset,width:Float,height:Float,panel:Boolean):ShaderBrush?{
+        if(failed)return null
+        return runCatching{
+            val effect=shader?:RuntimeShader(LUMA_GLASS_FIELD_SHADER).also{shader=it}
+            effect.setFloatUniform("viewport",field.size.width.toFloat(),field.size.height.toFloat())
+            effect.setFloatUniform("panelOrigin",origin.x-field.origin.x,origin.y-field.origin.y)
+            effect.setFloatUniform("extent",width,height)
+            effect.setFloatUniform("baseTone",field.base.red,field.base.green,field.base.blue)
+            effect.setFloatUniform("accent",field.accent.red,field.accent.green,field.accent.blue)
+            effect.setFloatUniform("glow",field.glow)
+            effect.setFloatUniform("panelAmount",if(panel)1f else 0f)
+            cachedBrush?:ShaderBrush(effect).also{cachedBrush=it}
+        }.onFailure{failed=true;shader=null;cachedBrush=null}.getOrNull()
+    }
+}
 
 @Composable internal fun glassQualityEnabled():Boolean =
     Build.VERSION.SDK_INT>=33 && LocalOpticalLevel.current>=2 &&
         LocalV4DecorativeMotion.current && LocalView.current.isHardwareAccelerated
 
 @Composable internal fun Modifier.glassFieldOptics(field:GlassField?, panel:Boolean):Modifier {
-    if(field==null||!glassQualityEnabled())return this
-    var origin by remember{mutableStateOf(field.origin)}
+    if(field==null||Build.VERSION.SDK_INT<33||!glassQualityEnabled())return this
+    val cache=remember{GlassOpticsCache()}
+    var origin by remember(field.origin){mutableStateOf(field.origin)}
     return this.onGloballyPositioned{origin=it.positionInRoot()}.drawWithCache{
         val brush=if(Build.VERSION.SDK_INT>=33&&glassFieldAllowed(size.width.toInt(),size.height.toInt(),panel))
-            opticsBrush(field,origin,size.width,size.height,panel) else null
+            cache.brush(field,origin,size.width,size.height,panel) else null
         onDrawBehind{if(brush!=null)drawRect(brush)}
     }
 }
