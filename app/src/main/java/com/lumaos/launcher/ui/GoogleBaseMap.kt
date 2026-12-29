@@ -101,7 +101,7 @@ private class GoogleRouteOverlay(
     val latestFix by rememberUpdatedState(fix)
     val latestRoute by rememberUpdatedState(route)
     val latestReview by rememberUpdatedState(destinationReview)
-    val creation=remember(context){runCatching{MapView(context,GoogleMapOptions().liteMode(false)).apply{onCreate(null)}}}
+    val creation=remember(context){runCatching{MapView(context,GoogleMapOptions()).apply{onCreate(null)}}}
     val view=creation.getOrNull()
     if(view==null){
         LaunchedEffect(Unit){latestFailure("Google renderer could not start")}

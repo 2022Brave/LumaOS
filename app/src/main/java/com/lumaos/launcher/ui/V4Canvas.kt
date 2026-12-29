@@ -40,6 +40,17 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
     val preset=CanvasPreset.valueOf(style.name)
     prefs.edit().apply{layout.widgets.forEach{(w,r)->val k=canvasKey(surface,preset,portrait,w);putFloat(k+"x",r.x);putFloat(k+"y",r.y);putFloat(k+"w",r.width);putFloat(k+"h",r.height)}}.apply()
 }
+private fun driveMediaKey(portrait:Boolean,style:ShellStyle)="drive_media_${style.name}_${portrait}"
+fun loadDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle):DriveMediaLayout {
+    val key=driveMediaKey(portrait,style)
+    val placement=runCatching{DriveMediaPlacement.valueOf(prefs.getString(key+"_placement","AUTO")?:"AUTO")}.getOrDefault(DriveMediaPlacement.AUTO)
+    return DriveMediaLayout(placement,prefs.getFloat(key+"_fraction",.65f)).sanitized()
+}
+fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,layout:DriveMediaLayout){
+    val key=driveMediaKey(portrait,style)
+    val clean=layout.sanitized()
+    prefs.edit().putString(key+"_placement",clean.placement.name).putFloat(key+"_fraction",clean.fraction).apply()
+}
 @Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null){
     BoxWithConstraints(modifier.fillMaxSize()){
         val active=native.route!=null||native.busy||native.error!=null||guidance!=null||externalActive
@@ -118,9 +129,10 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
  * The native map stays below both regions and is never recreated for media changes. */
 @Composable fun V4DriveOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,
     onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,media:MediaSnapshot,onMusic:()->Unit,
-    modifier:Modifier=Modifier,externalActive:Boolean=false,rpm:Float?=null,coolant:Float?=null,rightHandDrive:Boolean=true){
+    modifier:Modifier=Modifier,externalActive:Boolean=false,rpm:Float?=null,coolant:Float?=null,rightHandDrive:Boolean=true,mediaLayout:DriveMediaLayout=DriveMediaLayout()){
     BoxWithConstraints(modifier.fillMaxSize().testTag("v4-drive-overlay")){
-        val side=maxWidth>=640.dp&&maxHeight<400.dp
+        val region=resolveDriveMediaRegion(maxWidth.value,maxHeight.value,mediaLayout,rightHandDrive)
+        val side=region.side
         val map:@Composable (Modifier)->Unit={m->
             V4MapOverlay(native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,m,externalActive,true,rpm,coolant)
         }
@@ -139,26 +151,31 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         }
         if(side){
             Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Bottom){
-                if(!rightHandDrive)player(Modifier.width(248.dp).padding(bottom=8.dp))
+                if(!region.right)player(Modifier.width(region.width.dp).padding(bottom=8.dp))
                 map(Modifier.weight(1f).fillMaxHeight())
-                if(rightHandDrive)player(Modifier.width(248.dp).padding(bottom=8.dp))
+                if(region.right)player(Modifier.width(region.width.dp).padding(bottom=8.dp))
             }
         }else{
             Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp),
-                horizontalAlignment=if(rightHandDrive)Alignment.End else Alignment.Start){
+                horizontalAlignment=if(region.right)Alignment.End else Alignment.Start){
                 map(Modifier.weight(1f).fillMaxWidth())
-                player(Modifier.padding(horizontal=8.dp).widthIn(max=520.dp).fillMaxWidth())
+                player(Modifier.padding(horizontal=8.dp).width(region.width.dp))
             }
         }
     }
 }
 
-@Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier,onCancel:()->Unit=onSave,surface:CanvasSurface=CanvasSurface.MAP,portrait:Boolean=false){
+@Composable fun V4CanvasEditor(layout:CanvasLayout,onChange:(CanvasLayout)->Unit,onSave:()->Unit,modifier:Modifier=Modifier,onCancel:()->Unit=onSave,surface:CanvasSurface=CanvasSurface.MAP,portrait:Boolean=false,mediaLayout:DriveMediaLayout=DriveMediaLayout(),onMediaChange:(DriveMediaLayout)->Unit={},rightHandDrive:Boolean=true){
+    var mediaDraft by remember(mediaLayout,surface,portrait){mutableStateOf(mediaLayout)}
     var draft by remember(layout,surface,portrait){mutableStateOf(layout)}
     var selected by remember(surface,portrait){mutableStateOf(CanvasWidget.TURN)}
     var blocked by remember{mutableStateOf(false)}
     val c=MaterialTheme.colorScheme
     val preset=CanvasPreset.valueOf(LocalShellStyle.current.name)
+    val configuration=androidx.compose.ui.platform.LocalConfiguration.current
+    val referenceWidth=configuration.screenWidthDp.toFloat().coerceAtLeast(1f)
+    val referenceHeight=(configuration.screenHeightDp-72).toFloat().coerceAtLeast(1f)
+    val mediaRegion=resolveDriveMediaRegion(referenceWidth,referenceHeight,mediaDraft,rightHandDrive)
     fun applyEdit(kind:CanvasWidget,rect:CanvasRect){
         val next=rect.sanitized(kind)
         val old=draft.widgets.getValue(kind)
@@ -171,13 +188,19 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
             val wide=maxWidth>=540.dp&&maxWidth>maxHeight
             val preview:@Composable (Modifier)->Unit={m->BoxWithConstraints(m.clip(RoundedCornerShape(16.dp)).background(c.surfaceContainerLow).border(1.dp,c.outlineVariant,RoundedCornerShape(16.dp))){
-                val w=maxWidth;val h=maxHeight
+                val showMedia=surface==CanvasSurface.DRIVE
+                val playerFraction=(mediaRegion.width/referenceWidth).coerceIn(.1f,1f)
+                val playerW=maxWidth*playerFraction
+                val playerH=if(mediaRegion.side)maxHeight*.42f else maxHeight*(96f/referenceHeight).coerceIn(.14f,.40f)
+                val w=if(showMedia&&mediaRegion.side)maxWidth-playerW else maxWidth
+                val h=if(showMedia&&!mediaRegion.side)maxHeight-playerH else maxHeight
+                val mapX=if(showMedia&&mediaRegion.side&&!mediaRegion.right)playerW else 0.dp
                 val density=LocalDensity.current
                 val widthPx=with(density){w.toPx()};val heightPx=with(density){h.toPx()}
                 Canvas(Modifier.fillMaxSize()){for(i in 0..12)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(size.width*i/12,0f),androidx.compose.ui.geometry.Offset(size.width*i/12,size.height));for(i in 0..8)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(0f,size.height*i/8),androidx.compose.ui.geometry.Offset(size.width,size.height*i/8))}
                 val latest by rememberUpdatedState(draft)
                 val change by rememberUpdatedState<(CanvasWidget,CanvasRect)->Unit>({kind,rect->applyEdit(kind,rect)})
-                draft.widgets.forEach{(kind,r)->Box(Modifier.offset(w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(8.dp)).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(8.dp)).clickable{selected=kind;blocked=false}.pointerInput(kind,widthPx,heightPx){
+                draft.widgets.forEach{(kind,r)->Box(Modifier.offset(mapX+w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(8.dp)).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(8.dp)).clickable{selected=kind;blocked=false}.pointerInput(kind,widthPx,heightPx){
                     detectDragGestures(onDragStart={selected=kind;blocked=false}){event,amount->
                         event.consume();val start=latest.widgets.getValue(kind)
                         change(kind,moveCanvasRect(start,amount.x,amount.y,widthPx,heightPx))
@@ -185,6 +208,11 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
                 }.testTag("canvas-widget-${kind.name}"),contentAlignment=Alignment.Center){
                     Text(kind.label,style=MaterialTheme.typography.labelMedium,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                 }}
+                if(showMedia)Box(Modifier.align(if(mediaRegion.right)Alignment.BottomEnd else Alignment.BottomStart)
+                    .size(playerW,playerH).clip(MaterialTheme.shapes.small).background(c.primaryContainer)
+                    .border(1.dp,c.primary,MaterialTheme.shapes.small).testTag("drive-media-preview"),contentAlignment=Alignment.Center){
+                    Text("◀   ▶   ▶|",color=c.onPrimaryContainer,style=MaterialTheme.typography.labelMedium,maxLines=1)
+                }
             }}
             val editor:@Composable (Modifier)->Unit={m->Column(m.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(surface.label+" layout",style=MaterialTheme.typography.headlineMedium)
@@ -203,15 +231,25 @@ fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,styl
                     }
                 }
                 if(blocked)Text("Move blocked by another widget. Reposition it or reduce its size.",color=c.error,style=MaterialTheme.typography.bodySmall)
+                if(surface==CanvasSurface.DRIVE){
+                    HorizontalDivider()
+                    Text("Drive media",style=MaterialTheme.typography.titleLarge)
+                    DriveMediaPlacement.entries.forEach{placement->
+                        FilterChip(mediaDraft.placement==placement,{mediaDraft=mediaDraft.copy(placement=placement)},{Text(placement.label)},modifier=Modifier.testTag("media-placement-${placement.name}"))
+                    }
+                    Text("Player width · ${(mediaDraft.fraction*100).roundToInt()}% of available region")
+                    Slider(mediaDraft.fraction,{mediaDraft=mediaDraft.copy(fraction=it)},valueRange=.35f..1f,modifier=Modifier.testTag("drive-media-width"))
+                    Text("Left and right automatically move to the bottom if the display is too narrow. Transport controls keep their minimum usable size.",style=MaterialTheme.typography.bodySmall)
+                }
                 Text("Changes apply only to this screen, theme and orientation. On smaller displays LumaOS may safely enlarge widgets or use a compact layout.",style=MaterialTheme.typography.bodySmall)
             }}
             if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)){preview(Modifier.weight(1.4f).fillMaxHeight());editor(Modifier.weight(1f).fillMaxHeight())}
             else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){preview(Modifier.fillMaxWidth().weight(1.1f));editor(Modifier.fillMaxWidth().weight(1f))}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-            TextButton(onClick={draft=CanvasLayout.default(preset,surface,portrait);blocked=false},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
+            TextButton(onClick={draft=CanvasLayout.default(preset,surface,portrait);mediaDraft=DriveMediaLayout();blocked=false},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
             TextButton(onClick=onCancel,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}
-            Button(onClick={onChange(draft);onSave()},modifier=Modifier.heightIn(min=48.dp)){Text("Save layout")}
+            Button(onClick={onChange(draft);if(surface==CanvasSurface.DRIVE)onMediaChange(mediaDraft);onSave()},modifier=Modifier.heightIn(min=48.dp)){Text("Save layout")}
         }
         }
     }
