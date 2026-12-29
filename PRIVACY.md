@@ -3,6 +3,8 @@ Location permission is optional. GPS is processed locally; explicit destination 
 
 When Google preferred is selected and a working Android Maps SDK key is configured, Google Maps SDK displays the basemap and may process map viewport, network and SDK diagnostics under Google's terms and privacy policy. Choose Free / offline in Navigation settings to avoid using the Google renderer. LumaOS native routing and search remain separate; no Google route or tile data are transferred to the open-map renderer.
 
+An explicit Google Places verification check opens Google's autocomplete interface and submits the selected Place ID to Google for a minimal Place Details request. The check does not request location permission, store the query or selected place, import it into navigation, or send it to the free renderer. Only an in-memory success/failure state is shown; network requests may be billed to the configured project. Google processes the requests under its [terms](https://cloud.google.com/maps-platform/terms) and [privacy policy](https://policies.google.com/privacy). See [LumaOS usage terms](TERMS.md).
+
 Optional notification access also grants Android MediaSession access. LumaOS reads current media metadata, artwork, playback status and the limited current queue exposed by a local media session, and issues transport commands when controls are pressed. No media history is uploaded or stored.
 
 The update client requests public stable release metadata and APK/checksum assets from GitHub. No personal information or signing secrets are sent. Android system download service may continue while the app is closed; installation requires explicit confirmation.

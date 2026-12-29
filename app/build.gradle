@@ -33,8 +33,8 @@ android {
         applicationId 'com.lumaos.launcher'
         minSdk 28
         targetSdk (googleNavPreview ? 36 : 35)
-        versionCode 63
-        versionName '4.4.14'
+        versionCode 64
+        versionName '4.4.15'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         manifestPlaceholders = [mapsApiKey: mapsKey, lumaEdition: lumaEdition]
         buildConfigField 'boolean', 'GOOGLE_NAVIGATION_PREVIEW', googleNavPreview.toString()
@@ -99,14 +99,16 @@ dependencies {
     implementation 'org.maplibre.gl:android-sdk-opengl:13.5.5'
     if (googleNavPreview) {
         implementation 'com.google.android.libraries.navigation:navigation:7.4.0'
-        implementation('com.google.android.libraries.places:places:4.4.1') {
-            exclude group: 'com.google.android.gms', module: 'play-services-maps'
-        }
-        implementation 'com.google.android.material:material:1.13.0'
+        // Navigation SDK provides its own Maps API implementation.
         coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     } else {
         implementation 'com.google.android.gms:play-services-maps:19.2.0'
     }
+    // Places autocomplete can be verified independently of eligible Navigation SDK use.
+    implementation('com.google.android.libraries.places:places:4.4.1') {
+        if (googleNavPreview) exclude group: 'com.google.android.gms', module: 'play-services-maps'
+    }
+    implementation 'com.google.android.material:material:1.13.0'
     implementation 'androidx.room:room-runtime:2.7.2'
     implementation 'androidx.room:room-ktx:2.7.2'
     ksp 'androidx.room:room-compiler:2.7.2'

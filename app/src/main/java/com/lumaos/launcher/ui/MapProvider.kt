@@ -1,6 +1,7 @@
 package com.lumaos.launcher.ui
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -13,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.lumaos.launcher.BuildConfig
+import com.lumaos.launcher.GooglePlacesCheckActivity
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.OfflineAssets
 import com.lumaos.launcher.ui.design.LumaAction
@@ -77,6 +79,10 @@ class BaseMapController(context: Context, initial: BaseMapPreference, private va
         HorizontalDivider()
         Text("Destination search",style=MaterialTheme.typography.titleMedium)
         Text("Photon · OpenStreetMap; saved places remain available offline.",style=MaterialTheme.typography.bodyMedium)
+        LumaAction("Check Google Places",{
+            runCatching{context.startActivity(Intent(context,GooglePlacesCheckActivity::class.java))}
+        },enabled=controller.googleKeyReady&&controller.playServices,modifier=Modifier.testTag("places-service-check"))
+        Text("Parked check of Google autocomplete and Place Details; separate from route guidance. No selected result is saved or sent to the free map.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
         Text("Route calculation",style=MaterialTheme.typography.titleMedium)
         Text(routeSource?.let{"Current route: $it"}?:"Valhalla / OSRM · offline graph when installed",style=MaterialTheme.typography.bodyMedium)
         Text("Native turn guidance: LumaOS. Google Maps provides the basemap only; its SDK key does not authorize Google Places, Routes or Navigation SDK automatically. External navigation supplies notification turns, not route geometry.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)

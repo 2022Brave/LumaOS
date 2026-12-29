@@ -1,5 +1,10 @@
 # Historial de cambios
 
+## 4.4.15 (candidate)
+- Parked, independent Google Places autocomplete and minimal Place Details live check in the standard Maps SDK build; no credentials, selected place, route, or raw service error are stored. Keyless and unavailable-services builds cannot run the check. Navigation authorization gate remains unchanged.
+- Handle delayed steering-wheel key-up and duplicate previously accepted press timestamps without retransmitting remote media commands or releasing a newer accepted press.
+- Add validation-state and hardware-key regression tests, usage terms and updated API-key setup instructions. No live Google/OBD/device verification or production publication from CI.
+
 ## 4.4.11 (candidate)
 - Vehicle hub: adaptive six-month recorded-fuel spending bars and measured recent full-to-full intervals, with clear missing-data and linked-payment labels.
 - Correct saved refuel measurements while preserving record identity and date; linked LumaFIN amount stays unchanged. Reject invalid numbers and chronological odometer rollback.
