@@ -65,4 +65,20 @@ class V442RegressionTest {
         compose.onNodeWithText("Save layout").performClick()
         compose.runOnIdle{assertEquals(expected,applied);assertEquals(2,saves)}
     }
+
+    @Test fun driveViewportAndVisibilityPersistSeparatelyByThemeAndOrientation(){
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs=context.getSharedPreferences("drive_canvas_regression",0)
+        prefs.edit().clear().commit()
+        val saved=CanvasLayout.default(CanvasPreset.RETRO,CanvasSurface.DRIVE,false)
+            .setVisible(CanvasWidget.JOURNEY,false).copy(mapViewport=DriveMapViewport(.75f,.6f,1f,0f))
+        com.lumaos.launcher.ui.saveCanvas(prefs,false,saved,ShellStyle.RETRO,CanvasSurface.DRIVE)
+        val restored=com.lumaos.launcher.ui.loadCanvas(prefs,false,ShellStyle.RETRO,CanvasSurface.DRIVE)
+        assertEquals(saved.mapViewport,restored.mapViewport)
+        assertFalse(restored.isVisible(CanvasWidget.JOURNEY))
+        assertEquals(DriveMapViewport(),com.lumaos.launcher.ui.loadCanvas(prefs,true,ShellStyle.RETRO,CanvasSurface.DRIVE).mapViewport)
+        assertEquals(DriveMapViewport(),com.lumaos.launcher.ui.loadCanvas(prefs,false,ShellStyle.GLASS,CanvasSurface.DRIVE).mapViewport)
+        assertEquals(3,com.lumaos.launcher.ui.loadCanvas(prefs,false,ShellStyle.RETRO,CanvasSurface.MAP).widgets.size)
+        prefs.edit().clear().commit()
+    }
 }

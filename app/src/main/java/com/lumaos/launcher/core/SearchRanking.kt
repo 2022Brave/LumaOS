@@ -4,6 +4,8 @@ import java.text.Normalizer
 import java.util.Locale
 
 fun validSearchCountry(code:String)=code.matches(Regex("[A-Z]{2}"))&&code in Locale.getISOCountries()
+/** Only user-selected ISO regions can hard-filter a search. AUTO never uses device locale. */
+fun explicitSearchCountry(selection:String):String?=selection.uppercase(Locale.ROOT).takeIf(::validSearchCountry)
 private fun searchWords(value:String):Set<String> =
     Normalizer.normalize(value,Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"")
         .lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter{it.length>=2}.toSet()

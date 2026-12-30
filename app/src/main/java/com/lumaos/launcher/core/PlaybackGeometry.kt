@@ -8,7 +8,7 @@ fun playbackGeometry(widthDp:Float,large:Boolean):PlaybackGeometry {
     val width=widthDp.takeIf{it.isFinite()&&it>0f}?:152f
     val gap=if(width>=220f&&large)6f else 4f
     val available=(width-gap*2).coerceAtLeast(1f)
-    val preferredSide=if(large)76f else 60f
+    val preferredSide=if(large)72f else 60f
     val preferredPlay=if(large)84f else 68f
     val primary=if(large&&available>=208f)minOf(preferredPlay,available-128f)
         else minOf(preferredPlay,(available-96f).coerceAtLeast(available/3))

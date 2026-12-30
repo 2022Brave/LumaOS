@@ -22,12 +22,12 @@ class VehicleCapabilities(private val activity:Activity){
         val permitted=Build.VERSION.SDK_INT<31||activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED
         val adapter=activity.getSystemService(BluetoothManager::class.java)?.adapter
         val bt=if(adapter==null)"Unsupported" else if(!permitted)"Permission required" else runCatching{
-            if(!adapter.isEnabled)"Off" else if(adapter.getProfileConnectionState(BluetoothProfile.A2DP)==BluetoothProfile.STATE_CONNECTED)"A2DP connected" else "On"
+            if(!adapter.isEnabled)"Off" else if(adapter.getProfileConnectionState(BluetoothProfile.A2DP)==BluetoothProfile.STATE_CONNECTED)"A2DP connected" else if(adapter.getProfileConnectionState(BluetoothProfile.HEADSET)==BluetoothProfile.STATE_CONNECTED)"Connected" else "On"
         }.getOrDefault("Unavailable")
         val paired=if(permitted)runCatching{adapter?.bondedDevices?.size}.getOrNull()else null
         val usb=activity.getSystemService(UsbManager::class.java)
         val cm=activity.getSystemService(ConnectivityManager::class.java)
-        val wifi=runCatching{cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)}.getOrNull()
+        val wifi=runCatching{cm?.let{manager->manager.allNetworks.any{network->manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true}}}.getOrNull()
         val outputs=runCatching{audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty().mapNotNull{d->
             when(d.type){
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,AudioDeviceInfo.TYPE_BLUETOOTH_SCO->"Bluetooth"

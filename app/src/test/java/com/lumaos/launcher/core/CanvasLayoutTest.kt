@@ -15,4 +15,38 @@ class CanvasLayoutTest{
         assertNull(saved.fitForDisplay(450f,340f,emptyMap()))
         assertNull(saved.fitForDisplay(800f,320f,mapOf(CanvasWidget.TURN to 270f,CanvasWidget.JOURNEY to 180f)))
     }
+
+    @Test fun optionalWidgetsAndMapViewportDoNotAlterNavigationCanvas(){
+        val map=CanvasLayout.default(surface=CanvasSurface.MAP)
+        val drive=CanvasLayout.default(surface=CanvasSurface.DRIVE)
+        assertEquals(3,map.widgets.size)
+        assertEquals(5,drive.widgets.size)
+        assertFalse(drive.isVisible(CanvasWidget.ENGINE))
+        assertFalse(drive.isVisible(CanvasWidget.TRIP))
+        val configured=drive.setVisible(CanvasWidget.JOURNEY,false).setVisible(CanvasWidget.ENGINE,true)
+        assertTrue(configured.isVisible(CanvasWidget.ENGINE))
+        assertFalse(configured.isVisible(CanvasWidget.JOURNEY))
+        assertTrue(configured.setVisible(CanvasWidget.TURN,false).isVisible(CanvasWidget.TURN))
+        assertTrue(drive.isVisible(CanvasWidget.JOURNEY))
+    }
+    @Test fun presetsKeepVisibleWidgetsNonOverlapping(){
+        for(theme in CanvasPreset.entries)for(portrait in listOf(false,true))for(preset in DrivePreset.entries){
+            val layout=CanvasLayout.drivePreset(preset,theme,portrait)
+            val visible=layout.widgets.filterKeys{layout.isVisible(it)}
+            assertTrue(layout.isVisible(CanvasWidget.TURN))
+            visible.forEach{(w,r)->assertFalse(visible.any{(other,q)->w!=other&&r.intersects(q)})}
+        }
+    }
+    @Test fun mapSizeAndPositionAreBoundedAndSmallScreensKeepReadableMap(){
+        val invalid=DriveMapViewport(Float.NaN,-1f,4f,-2f).sanitized()
+        assertEquals(DriveMapViewport(1f,.5f,1f,0f),invalid)
+        assertEquals(400f to 240f,DriveMapViewport(.5f,.5f).fit(800f,400f))
+        assertEquals(280f to 200f,DriveMapViewport(.5f,.5f).fit(280f,200f))
+    }
+    @Test fun dragEndSnapsToEightDpGrid(){
+        val w=CanvasWidget.SPEED
+        val rect=snapCanvasRect(CanvasRect(.133f,.247f,.22f,.25f),w,800f,400f)
+        assertEquals(104f,rect.x*800f,.01f)
+        assertEquals(96f,rect.y*400f,.01f)
+    }
 }

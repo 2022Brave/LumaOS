@@ -25,7 +25,7 @@ fun loadCanvas(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle=ShellSt
     val defaults=CanvasLayout.default(preset,surface,portrait)
     val hasSurface=CanvasWidget.entries.any{prefs.contains(canvasKey(surface,preset,portrait,it)+"x")}
     val hasShared=CanvasWidget.entries.any{prefs.contains("canvas_${style.name}_${portrait}_${it.name}_x")||prefs.contains("canvas_${portrait}_${it.name}_x")}
-    val widgets=CanvasWidget.entries.associateWith{w->
+    val widgets=defaults.widgets.keys.associateWith{w->
         val current=canvasKey(surface,preset,portrait,w)
         val themed="canvas_${style.name}_${portrait}_${w.name}_"
         val legacy="canvas_${portrait}_${w.name}_"
@@ -33,20 +33,31 @@ fun loadCanvas(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle=ShellSt
         val d=defaults.widgets.getValue(w)
         CanvasRect(prefs.getFloat(k+"x",d.x),prefs.getFloat(k+"y",d.y),prefs.getFloat(k+"w",d.width),prefs.getFloat(k+"h",d.height)).sanitized(w)
     }
-    val layout=if(widgets.any{(w,r)->widgets.any{(other,q)->w!=other&&r.intersects(q)}})defaults else CanvasLayout(widgets)
+    val prefix="canvas_${surface.name}_${preset.name}_${portrait}_"
+    val hidden=if(surface==CanvasSurface.DRIVE)widgets.keys.filter{w->w!=CanvasWidget.TURN&&prefs.getBoolean(prefix+w.name+"_hidden",w in defaults.hidden)}.toSet() else emptySet()
+    val mapViewport=if(surface==CanvasSurface.DRIVE)DriveMapViewport(prefs.getFloat(prefix+"map_width",1f),prefs.getFloat(prefix+"map_height",1f),prefs.getFloat(prefix+"map_x",.5f),prefs.getFloat(prefix+"map_y",0f)).sanitized() else DriveMapViewport()
+    val opacity=prefs.getFloat(prefix+"glass_opacity",.84f).takeIf{it.isFinite()}?.coerceIn(.78f,.95f)?:.84f
+    val layout=if(widgets.any{(w,r)->w !in hidden&&widgets.any{(other,q)->w!=other&&other !in hidden&&r.intersects(q)}})defaults.copy(mapViewport=mapViewport,glassOpacity=opacity) else CanvasLayout(widgets,hidden,mapViewport,opacity)
     if(!hasSurface&&hasShared)saveCanvas(prefs,portrait,layout,style,surface)
     return layout
 }
 fun saveCanvas(prefs:SharedPreferences,portrait:Boolean,layout:CanvasLayout,style:ShellStyle=ShellStyle.EXPRESSIVE,surface:CanvasSurface=CanvasSurface.MAP){
     val preset=CanvasPreset.valueOf(style.name)
-    prefs.edit().apply{layout.widgets.forEach{(w,r)->val k=canvasKey(surface,preset,portrait,w);putFloat(k+"x",r.x);putFloat(k+"y",r.y);putFloat(k+"w",r.width);putFloat(k+"h",r.height)}}.apply()
+    prefs.edit().apply{
+        layout.widgets.forEach{(w,r)->val k=canvasKey(surface,preset,portrait,w);putFloat(k+"x",r.x);putFloat(k+"y",r.y);putFloat(k+"w",r.width);putFloat(k+"h",r.height);putBoolean(k+"hidden",w in layout.hidden)}
+        if(surface==CanvasSurface.DRIVE){
+            val prefix="canvas_${surface.name}_${preset.name}_${portrait}_"
+            val viewport=layout.mapViewport.sanitized()
+            putFloat(prefix+"map_width",viewport.width);putFloat(prefix+"map_height",viewport.height);putFloat(prefix+"map_x",viewport.horizontal);putFloat(prefix+"map_y",viewport.vertical);putFloat(prefix+"glass_opacity",layout.glassOpacity.coerceIn(.78f,.95f))
+        }
+    }.apply()
 }
 private fun driveMediaKey(portrait:Boolean,style:ShellStyle)="drive_media_${style.name}_${portrait}"
 fun loadDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle):DriveMediaLayout {
     val key=driveMediaKey(portrait,style)
     val placement=runCatching{DriveMediaPlacement.valueOf(prefs.getString(key+"_placement","AUTO")?:"AUTO")}.getOrDefault(DriveMediaPlacement.AUTO)
     val content=runCatching{DriveMediaContent.valueOf(prefs.getString(key+"_content","AUTO")?:"AUTO")}.getOrDefault(DriveMediaContent.AUTO)
-    return DriveMediaLayout(placement,prefs.getFloat(key+"_fraction",.65f),content).sanitized()
+    return DriveMediaLayout(placement,prefs.getFloat(key+"_fraction",.35f),content).sanitized()
 }
 fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,layout:DriveMediaLayout){
     val key=driveMediaKey(portrait,style)
@@ -54,7 +65,9 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
     prefs.edit().putString(key+"_placement",clean.placement.name).putFloat(key+"_fraction",clean.fraction)
         .putString(key+"_content",clean.content.name).apply()
 }
-@Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null){
+data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val economy:Double?=null,val historicalCostPerKm:Double?=null)
+
+@Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null,telemetry:DriveTelemetry=DriveTelemetry(rpm,coolant),onRetry:(()->Unit)?=null){
     BoxWithConstraints(modifier.fillMaxSize()){
         val active=native.route!=null||native.busy||native.error!=null||guidance!=null||externalActive
         val c=MaterialTheme.colorScheme
@@ -64,29 +77,44 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
         val canvasW=(maxWidth-rail).coerceAtLeast(1.dp)
         val canvasH=maxHeight
         val fontScale=LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val showJourney=native.route!=null
-        val showGauge=active||driveMode
+        val showJourney=native.route!=null&&layout.isVisible(CanvasWidget.JOURNEY)
+        val showGauge=(active||driveMode)&&layout.isVisible(CanvasWidget.SPEED)
+        val showEngine=driveMode&&layout.isVisible(CanvasWidget.ENGINE)&&(telemetry.rpm!=null||telemetry.coolant!=null)
+        val confirmed=native.progress?.takeIf{!native.busy&&confirmedRouteMatch(it)}
+        val estimatedRemainingCost=confirmed?.remainingM?.takeIf{it.isFinite()&&it>=0}?.let{m->telemetry.historicalCostPerKm?.let{m/1000.0*it}}?.takeIf{it.isFinite()&&it>=0}
+        val showTrip=driveMode&&layout.isVisible(CanvasWidget.TRIP)&&(telemetry.economy!=null||estimatedRemainingCost!=null||confirmed!=null)
         val visible=buildSet{
             if(active)add(CanvasWidget.TURN)
             if(showJourney)add(CanvasWidget.JOURNEY)
             if(showGauge)add(CanvasWidget.SPEED)
+            if(showEngine)add(CanvasWidget.ENGINE)
+            if(showTrip)add(CanvasWidget.TRIP)
         }
-        val displayLayout=layout.fitForDisplay(canvasW.value,canvasH.value,mapOf(
+        val minHeights=mapOf(
             CanvasWidget.TURN to (if(externalActive)152f else 120f)*fontScale,
             CanvasWidget.JOURNEY to 100f*fontScale,
-            CanvasWidget.SPEED to (if(driveMode)112f else 88f)*fontScale
-        ),minimumWidths=mapOf(
+            CanvasWidget.SPEED to (if(driveMode)112f else 88f)*fontScale,
+            CanvasWidget.ENGINE to 88f*fontScale,CanvasWidget.TRIP to 100f*fontScale
+        )
+        val minWidths=mapOf(
             CanvasWidget.TURN to (if(externalActive)264f else 248f)*fontScale,
             CanvasWidget.JOURNEY to 240f*fontScale,
-            CanvasWidget.SPEED to (if(driveMode)112f else 88f)*fontScale
-        ),visible=visible)
+            CanvasWidget.SPEED to (if(driveMode)112f else 88f)*fontScale,
+            CanvasWidget.ENGINE to 156f*fontScale,CanvasWidget.TRIP to 200f*fontScale
+        )
+        val fullLayout=layout.fitForDisplay(canvasW.value,canvasH.value,minHeights,minWidths,visible)
+        val displayLayout=fullLayout?:layout.fitForDisplay(canvasW.value,canvasH.value,minHeights,minWidths,visible-setOf(CanvasWidget.ENGINE,CanvasWidget.TRIP))
         val compact=displayLayout==null
         val fitted=displayLayout?:layout
         val gaugeSize=if(driveMode)132.dp else 96.dp
         val integratedSpeed=compact&&showJourney&&showGauge&&canvasH<340.dp
         val instrument:@Composable (Modifier)->Unit={m->
-            V4Glass(m){
-                if(driveMode||style==ShellStyle.RETRO) V4Gauge(speed,180f,"km/h",Modifier.fillMaxSize().testTag(if(driveMode)"drive-speed" else "map-speed"))
+            val speedLimit=confirmed?.mappedLimitKmh
+            V4Glass(m.background(c.surface.copy(alpha=.96f),lumaTokens().shapes.panel)){
+                if(driveMode||style==ShellStyle.RETRO) Box(Modifier.fillMaxSize()){
+                    V4Gauge(speed,180f,"km/h",Modifier.fillMaxSize().testTag(if(driveMode)"drive-speed" else "map-speed"))
+                    speedLimit?.let{limit->Text("Limit ${limit.toInt()}",Modifier.align(Alignment.TopEnd).padding(6.dp),style=MaterialTheme.typography.labelSmall,color=c.onSurface)}
+                }
                 else Column(Modifier.fillMaxWidth().padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally){
                     Text(speed?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.headlineMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=c.primary,maxLines=1)
                     Text("km/h",style=MaterialTheme.typography.labelSmall)
@@ -95,8 +123,8 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
         }
         if(active){
             val turn=fitted.widgets.getValue(CanvasWidget.TURN)
-            if(compact) V4Turn(native,guidance,onSearch,onStop,Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=if(controlsVisible)64.dp else 8.dp).fillMaxWidth(),externalActive)
-            else V4Turn(native,guidance,onSearch,onStop,Modifier.offset(canvasW*turn.x,canvasH*turn.y).width(canvasW*turn.width).height(canvasH*turn.height),externalActive)
+            if(compact) V4Turn(native,guidance,onSearch,onStop,Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=if(controlsVisible)64.dp else 8.dp).fillMaxWidth(),externalActive,onRetry)
+            else V4Turn(native,guidance,onSearch,onStop,Modifier.offset(canvasW*turn.x,canvasH*turn.y).width(canvasW*turn.width).height(canvasH*turn.height),externalActive,onRetry)
         }else if(controlsVisible){
             Row(Modifier.align(Alignment.TopStart).padding(start=8.dp,end=64.dp,top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Button(onClick=onSearch,modifier=Modifier.heightIn(min=56.dp).testTag("v4-find-destination")){Text("Find destination")}
@@ -117,12 +145,23 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
             if(showJourney)V4Journey(native,Modifier.offset(canvasW*trip.x,canvasH*trip.y).width(canvasW*trip.width).height(canvasH*trip.height))
             if(showGauge)instrument(Modifier.offset(canvasW*gauge.x,canvasH*gauge.y).width(canvasW*gauge.width).height(canvasH*gauge.height))
         }
-        // Do not render placeholder ECU values. Unsupported PIDs stay on the Vehicle page.
-        if(driveMode&&(rpm!=null||coolant!=null)&&!active&&canvasH>=300.dp){
-            V4Glass(Modifier.align(if(style==ShellStyle.RETRO)Alignment.BottomEnd else Alignment.BottomStart).padding(start=8.dp,end=rail+8.dp,bottom=8.dp).widthIn(max=208.dp)){
-                Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-                    rpm?.let{V4Metric(it.roundToInt().toString(),"RPM",Modifier.width(80.dp))}
-                    coolant?.let{V4Metric("${it.roundToInt()} °C","Coolant",Modifier.width(80.dp))}
+        // Optional widgets yield to essential navigation on constrained layouts.
+        if(fullLayout!=null){
+            fun frame(kind:CanvasWidget):Modifier{
+                val r=fitted.widgets.getValue(kind)
+                return Modifier.offset(canvasW*r.x,canvasH*r.y).size(canvasW*r.width,canvasH*r.height)
+            }
+            if(showEngine)V4Glass(frame(CanvasWidget.ENGINE).testTag("drive-engine")){
+                Row(Modifier.fillMaxSize().padding(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                    telemetry.rpm?.let{V4Metric(it.roundToInt().toString(),"RPM",Modifier.weight(1f))}
+                    telemetry.coolant?.let{V4Metric("${it.roundToInt()} °C","Coolant",Modifier.weight(1f))}
+                }
+            }
+            if(showTrip)V4Glass(frame(CanvasWidget.TRIP).testTag("drive-trip")){
+                Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.Center){
+                    confirmed?.let{p->Text(String.format(java.util.Locale.getDefault(),"%.1f km · Route covered",p.alongM/1000.0),style=MaterialTheme.typography.labelMedium,maxLines=1)}
+                    telemetry.economy?.let{Text(String.format(java.util.Locale.getDefault(),"%.1f km/L · Live",it),style=MaterialTheme.typography.bodyMedium,maxLines=1)}
+                    estimatedRemainingCost?.let{Text(String.format(java.util.Locale.getDefault(),"₹%.0f · Est. remaining fuel",it),style=MaterialTheme.typography.labelMedium,maxLines=1)}
                 }
             }
         }
@@ -132,13 +171,13 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
  * The native map stays below both regions and is never recreated for media changes. */
 @Composable fun V4DriveOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,
     onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,media:MediaSnapshot,onMusic:()->Unit,
-    modifier:Modifier=Modifier,externalActive:Boolean=false,rpm:Float?=null,coolant:Float?=null,rightHandDrive:Boolean=true,mediaLayout:DriveMediaLayout=DriveMediaLayout()){
+    modifier:Modifier=Modifier,externalActive:Boolean=false,rpm:Float?=null,coolant:Float?=null,rightHandDrive:Boolean=true,mediaLayout:DriveMediaLayout=DriveMediaLayout(),telemetry:DriveTelemetry=DriveTelemetry(rpm,coolant),onRetry:(()->Unit)?=null,referenceHeight:Float?=null){
     BoxWithConstraints(modifier.fillMaxSize().testTag("v4-drive-overlay")){
-        val region=resolveDriveMediaRegion(maxWidth.value,maxHeight.value,mediaLayout,rightHandDrive)
+        val region=resolveDriveMediaRegion(maxWidth.value,referenceHeight?:maxHeight.value,mediaLayout,rightHandDrive)
         val side=region.side
         val presentation=resolveDriveMediaPresentation(region,maxHeight.value,mediaLayout)
         val map:@Composable (Modifier)->Unit={m->
-            V4MapOverlay(native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,m,externalActive,true,rpm,coolant)
+            V4MapOverlay(native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,m,externalActive,true,rpm,coolant,telemetry,onRetry)
         }
         val player:@Composable (Modifier)->Unit={m->
             if(presentation==DriveMediaPresentation.STACKED&&media.packageName!=null){
@@ -149,9 +188,9 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                             Text(media.artist.ifBlank{"Connected audio"},style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
-                    V4MiniPlayer(media,Modifier.fillMaxWidth(),onMusic,compact=true)
+                    V4DrivePlayer(media,Modifier.fillMaxWidth(),onMusic,inlineTrack=false)
                 }
-            }else V4MiniPlayer(media,m.testTag("drive-media-player"),onMusic,compact=presentation!=DriveMediaPresentation.INLINE)
+            }else V4DrivePlayer(media,m.testTag("drive-media-player"),onMusic,inlineTrack=presentation==DriveMediaPresentation.INLINE)
         }
         if(side){
             Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Bottom){
@@ -174,6 +213,7 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
     var draft by remember(layout,surface,portrait){mutableStateOf(layout)}
     var selected by remember(surface,portrait){mutableStateOf(CanvasWidget.TURN)}
     var blocked by remember{mutableStateOf(false)}
+    val widgets=draft.widgets.keys.toList()
     val c=MaterialTheme.colorScheme
     val preset=CanvasPreset.valueOf(LocalShellStyle.current.name)
     val configuration=androidx.compose.ui.platform.LocalConfiguration.current
@@ -204,11 +244,15 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                 val mapX=if(showMedia&&mediaRegion.side&&!mediaRegion.right)playerW+gapW else 0.dp
                 val density=LocalDensity.current
                 val widthPx=with(density){w.toPx()};val heightPx=with(density){h.toPx()}
+                if(showMedia){
+                    val map=draft.mapViewport.sanitized()
+                    Box(Modifier.offset(maxWidth*(1f-map.width)*map.horizontal,maxHeight*(1f-map.height)*map.vertical).size(maxWidth*map.width,maxHeight*map.height).background(c.surfaceContainerHighest).border(1.dp,c.secondary),contentAlignment=Alignment.Center){Text("Map",color=c.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)}
+                }
                 Canvas(Modifier.fillMaxSize()){for(i in 0..12)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(size.width*i/12,0f),androidx.compose.ui.geometry.Offset(size.width*i/12,size.height));for(i in 0..8)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(0f,size.height*i/8),androidx.compose.ui.geometry.Offset(size.width,size.height*i/8))}
                 val latest by rememberUpdatedState(draft)
                 val change by rememberUpdatedState<(CanvasWidget,CanvasRect)->Unit>({kind,rect->applyEdit(kind,rect)})
-                draft.widgets.forEach{(kind,r)->Box(Modifier.offset(mapX+w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(8.dp)).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(8.dp)).clickable{selected=kind;blocked=false}.pointerInput(kind,widthPx,heightPx){
-                    detectDragGestures(onDragStart={selected=kind;blocked=false}){event,amount->
+                draft.widgets.filterKeys{draft.isVisible(it)}.forEach{(kind,r)->Box(Modifier.offset(mapX+w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(8.dp)).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(8.dp)).clickable{selected=kind;blocked=false}.pointerInput(kind,widthPx,heightPx){
+                    detectDragGestures(onDragStart={selected=kind;blocked=false},onDragEnd={change(kind,snapCanvasRect(latest.widgets.getValue(kind),kind,referenceWidth,referenceHeight))}){event,amount->
                         event.consume();val start=latest.widgets.getValue(kind)
                         change(kind,moveCanvasRect(start,amount.x,amount.y,widthPx,heightPx))
                     }
@@ -227,7 +271,39 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
             val editor:@Composable (Modifier)->Unit={m->Column(m.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(surface.label+" layout",style=MaterialTheme.typography.headlineMedium)
                 Text("${if(portrait)"Portrait" else "Landscape"} · ${preset.name.lowercase().replaceFirstChar{it.uppercase()}} · edit while parked",style=MaterialTheme.typography.bodySmall)
-                CanvasWidget.entries.forEach{w->LumaChoice(w.label,selected==w,{selected=w;blocked=false},Modifier.fillMaxWidth())}
+                if(surface==CanvasSurface.DRIVE){
+                    Text("Layout presets",style=MaterialTheme.typography.titleMedium)
+                    DrivePreset.entries.forEach{kind->
+                        LumaAction(kind.label,{
+                            draft=CanvasLayout.drivePreset(kind,preset,portrait)
+                            mediaDraft=when(kind){
+                                DrivePreset.MUSIC->DriveMediaLayout(DriveMediaPlacement.BOTTOM,.70f,DriveMediaContent.TRACK)
+                                DrivePreset.NAVIGATION,DrivePreset.MINIMAL->DriveMediaLayout(DriveMediaPlacement.AUTO,.35f,DriveMediaContent.CONTROLS)
+                                else->DriveMediaLayout()
+                            }
+                            blocked=false
+                        },Modifier.fillMaxWidth())
+                    }
+                    Text("Map viewport",style=MaterialTheme.typography.titleMedium)
+                    Text("Width ${(draft.mapViewport.width*100).roundToInt()}%")
+                    LumaSlider(draft.mapViewport.width,{draft=draft.copy(mapViewport=draft.mapViewport.copy(width=it).sanitized())},.5f..1f,"Map width",Modifier.fillMaxWidth().testTag("drive-map-width"))
+                    Text("Height ${(draft.mapViewport.height*100).roundToInt()}%")
+                    LumaSlider(draft.mapViewport.height,{draft=draft.copy(mapViewport=draft.mapViewport.copy(height=it).sanitized())},.5f..1f,"Map height",Modifier.fillMaxWidth().testTag("drive-map-height"))
+                    if(draft.mapViewport.width<1f)LumaSlider(draft.mapViewport.horizontal,{draft=draft.copy(mapViewport=draft.mapViewport.copy(horizontal=it).sanitized())},0f..1f,"Map horizontal position",Modifier.fillMaxWidth())
+                    if(draft.mapViewport.height<1f)LumaSlider(draft.mapViewport.vertical,{draft=draft.copy(mapViewport=draft.mapViewport.copy(vertical=it).sanitized())},0f..1f,"Map vertical position",Modifier.fillMaxWidth())
+                    Text("Map dimensions respect minimum readable size on compact screens.",style=MaterialTheme.typography.bodySmall)
+                    if(preset==CanvasPreset.GLASS){
+                        Text("Glass opacity ${(draft.glassOpacity*100).roundToInt()}%")
+                        LumaSlider(draft.glassOpacity,{draft=draft.copy(glassOpacity=it)},.78f.. .95f,"Glass opacity",Modifier.fillMaxWidth())
+                    }
+                }
+                widgets.forEach{w->LumaChoice(w.label,selected==w,{selected=w;blocked=false},Modifier.fillMaxWidth())}
+                if(surface==CanvasSurface.DRIVE&&selected!=CanvasWidget.TURN){
+                    LumaToggle("Show ${selected.label}",draft.isVisible(selected),{enabled->
+                        val next=draft.setVisible(selected,enabled)
+                        blocked=enabled&&!next.isVisible(selected);draft=next
+                    },Modifier.fillMaxWidth())
+                }
                 val r=draft.widgets.getValue(selected)
                 Text("Width ${(r.width*100).roundToInt()}%")
                 LumaSlider(r.width,{applyEdit(selected,r.copy(width=it))},selected.minWidth..selected.maxWidth,"Widget width",Modifier.fillMaxWidth().testTag("canvas-width"))
@@ -235,7 +311,7 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                 LumaSlider(r.height,{applyEdit(selected,r.copy(height=it))},.18f.. .55f,"Widget height",Modifier.fillMaxWidth().testTag("canvas-height"))
                 Text("Position · drag on preview or nudge")
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    listOf("←" to (-.025f to 0f),"↑" to (0f to -.025f),"↓" to (0f to .025f),"→" to (.025f to 0f)).forEach{(label,delta)->
+                    listOf("←" to (-8f/referenceWidth to 0f),"↑" to (0f to -8f/referenceHeight),"↓" to (0f to 8f/referenceHeight),"→" to (8f/referenceWidth to 0f)).forEach{(label,delta)->
                         OutlinedButton(onClick={applyEdit(selected,r.copy(x=r.x+delta.first,y=r.y+delta.second))},
                             modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(0.dp)){Text(label)}
                     }
@@ -253,7 +329,7 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
                     DriveMediaContent.entries.forEach{content->
                         LumaChoice(content.label,mediaDraft.content==content,{mediaDraft=mediaDraft.copy(content=content)},Modifier.fillMaxWidth().testTag("media-content-${content.name}"))
                     }
-                    Text("Preview: ${mediaPresentation.label}. Left/right moves to the bottom on narrow displays. Track info yields to the map and large transport controls on short screens.",style=MaterialTheme.typography.bodySmall)
+                    Text("Preview: ${mediaPresentation.label}. Left/right moves to the bottom on narrow displays. Track info yields to the map and large transport controls on short screens. Optional engine and trip widgets appear only with supported readings and sufficient space.",style=MaterialTheme.typography.bodySmall)
                 }
                 Text("Changes apply only to this screen, theme and orientation. On smaller displays LumaOS may safely enlarge widgets or use a compact layout.",style=MaterialTheme.typography.bodySmall)
             }}

@@ -36,10 +36,10 @@ import kotlinx.coroutines.withContext
 private fun Coordinates.googlePoint()=LatLng(lat,lon)
 private const val NIGHT_STYLE="""[
  {"elementType":"geometry","stylers":[{"color":"#142026"}]},
- {"elementType":"labels.text.fill","stylers":[{"color":"#DDE7EC"}]},
+ {"elementType":"labels.text.fill","stylers":[{"color":"#A7BAC2"}]},
  {"elementType":"labels.text.stroke","stylers":[{"color":"#152027"}]},
- {"featureType":"road","elementType":"geometry","stylers":[{"color":"#556571"}]},
- {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#81929E"}]},
+ {"featureType":"road","elementType":"geometry","stylers":[{"color":"#394D56"}]},
+ {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#5B7681"}]},
  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1D3A31"}]},
  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0D313F"}]}
 ]"""
@@ -175,7 +175,7 @@ private class GoogleRouteOverlay(
         }
     }
     LaunchedEffect(map,dark){map?.setMapStyle(if(dark)MapStyleOptions(NIGHT_STYLE) else null)}
-    val padding=with(density){24.dp.roundToPx()}
+    val padding=with(density){(if(immersive)24.dp else 64.dp).roundToPx()}.coerceAtMost((heightPx/4).coerceAtLeast(0))
     LaunchedEffect(map,padding){map?.setPadding(0,0,0,padding)}
     LaunchedEffect(follow,headingUp,perspective){tracking.reset()}
     LaunchedEffect(map,loaded,fix,route,follow,headingUp,perspective,heightPx,destinationReview){
@@ -269,6 +269,7 @@ private class GoogleRouteOverlay(
                 FilledTonalIconButton(onClick={autoZoom=false;map?.moveCamera(CameraUpdateFactory.zoomOut())},modifier=Modifier.size(48.dp).semantics{contentDescription="Zoom out"}){Text("−")}
             }
         }
+        if(!loaded)Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
         if(!loaded)Column(Modifier.align(Alignment.Center).background(MaterialTheme.colorScheme.surface,MaterialTheme.shapes.large).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Loading Google Maps",style=MaterialTheme.typography.titleMedium)
             LinearProgressIndicator(Modifier.width(144.dp))

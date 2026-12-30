@@ -145,6 +145,8 @@ class V4LauncherRegressionTest {
             compose.onNodeWithContentDescription("Home").performClick()
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Cockpit"));compose.onNodeWithTag("home-Cockpit").performClick()
             compose.onNodeWithTag("v4-drive").assertIsDisplayed()
+            compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
+            compose.onNodeWithTag("drive-media-player").assertIsDisplayed()
             compose.onNodeWithTag("live-map").assertIsDisplayed()
             compose.onNodeWithTag("drive-speed").assertIsDisplayed()
         }

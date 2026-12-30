@@ -175,7 +175,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     val time by produceState(initialValue=clockText()){while(true){value=clockText();delay(15000)}}
     val weatherStatus=state.weather?.substringBefore(" · ")?.takeIf{it.contains("°")}?:if(state.weather!=null)"Unavailable" else "Off"
     val quick:@Composable RowScope.()->Unit={
-        HomeQuickAction("Bluetooth",when(state.bluetooth){"A2DP connected"->"Connected";"Permission required"->"Permission";else->state.bluetooth},state.bluetooth=="A2DP connected"||state.bluetooth=="On",{onQuick("Bluetooth")},Modifier.weight(1f))
+        HomeQuickAction("Bluetooth",when(state.bluetooth){"A2DP connected"->"Connected";"Permission required"->"Permission";else->state.bluetooth},state.bluetooth in setOf("A2DP connected","Connected","On"),{onQuick("Bluetooth")},Modifier.weight(1f))
         HomeQuickAction("Wi-Fi",when(state.wifi){true->"Connected";false->"Not connected";null->"Unknown"},state.wifi==true,{onQuick("Wi-Fi")},Modifier.weight(1f))
         HomeQuickAction("GPS",state.gps,state.gps=="Fix",{onQuick("GPS")},Modifier.weight(1f))
         HomeQuickAction("Weather",weatherStatus,state.weather?.contains("°")==true,{onQuick("Weather")},Modifier.weight(1f))
@@ -202,6 +202,49 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                     brand();Spacer(Modifier.weight(1f));trailing()
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),content=quick)
+            }
+        }
+    }
+}
+
+/** A read-only glance strip; icons represent actual reported connection state, not radio on/off. */
+@Composable fun V4DriveStatusBar(state:HomeQuickState,modifier:Modifier=Modifier){
+    val c=MaterialTheme.colorScheme
+    val dateTime by produceState(initialValue=java.util.Date()){
+        while(true){value=java.util.Date();delay(15000)}
+    }
+    val date=java.text.SimpleDateFormat("EEE, d MMM",java.util.Locale.getDefault()).format(dateTime)
+    val time=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(dateTime)
+    val weather=state.weather?.substringBefore(" · ")?.takeIf{it.contains("°")}?:if(state.weather==null)"Weather off" else "Weather unavailable"
+    val gpsEnabled=state.gps in setOf("Fix","Searching","Approximate","Permission")
+    Row(modifier.fillMaxWidth().height(40.dp).background(c.surface.copy(alpha=.96f)).padding(horizontal=8.dp)
+        .testTag("drive-status-bar"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Text(time,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,maxLines=1)
+        Text(date,style=MaterialTheme.typography.labelMedium,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+        if(state.wifi==true)HomeQuickGlyph("Wi-Fi",c.primary,Modifier.size(20.dp).semantics{contentDescription="Wi-Fi connected"})
+        if(state.bluetooth in setOf("A2DP connected","Connected"))HomeQuickGlyph("Bluetooth",c.primary,Modifier.size(20.dp).semantics{contentDescription="Bluetooth connected"})
+        if(gpsEnabled)HomeQuickGlyph("GPS",if(state.gps=="Fix")c.primary else c.onSurfaceVariant,Modifier.size(20.dp).semantics{contentDescription="GPS: ${state.gps}"})
+        HomeQuickGlyph("Weather",c.onSurfaceVariant,Modifier.size(20.dp).semantics{contentDescription=weather})
+        Text(weather,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=100.dp))
+    }
+}
+
+/** Only the large transport buttons need individual surfaces. Track data is optional. */
+@Composable fun V4DrivePlayer(media:MediaSnapshot,modifier:Modifier=Modifier,onMusic:()->Unit,inlineTrack:Boolean=false){
+    BoxWithConstraints(modifier,contentAlignment=Alignment.Center){
+        val width=maxWidth
+        if(media.packageName==null){
+            LumaAction("Open music",onMusic,Modifier.widthIn(max=200.dp),primary=true)
+        }else{
+            val showTrack=inlineTrack&&width>=440.dp
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterHorizontally)){
+                if(showTrack) V4Glass(Modifier.weight(1f).heightIn(min=48.dp).clickable(onClick=onMusic)){
+                    Column(Modifier.padding(horizontal=8.dp,vertical=4.dp)){
+                        Text(media.title.ifBlank{"Now playing"},style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(media.artist.ifBlank{"Connected audio"},style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+                V4Playback(media,Modifier.width(minOf(244.dp,width)),large=true)
             }
         }
     }
@@ -310,15 +353,16 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     BoxWithConstraints(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
         // Narrow displays keep one row with fewer entries; every page remains on Home.
         val pages=if(maxWidth<376.dp)listOf("Home","Map","Music","Vehicle","Apps")else all
-        V4Glass(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp)){
-            Row(Modifier.fillMaxWidth().padding(4.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)){
+        val driving=page=="Cockpit"||page=="Map"
+        V4Glass(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=if(driving)0.dp else 4.dp)){
+            Row(Modifier.fillMaxWidth().padding(if(driving)2.dp else 4.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)){
                 pages.forEach{p->
                     val active=selected==p
                     val target=if(active)1f else 0f
                     val focus=if(animateFocus)animateFloatAsState(target,motionSpec<Float>(),label="Dock focus").value else target
                     val tintAlpha=when(style){ShellStyle.RETRO->.13f;ShellStyle.EXPRESSIVE->.78f;ShellStyle.GLASS->.25f}
                     val ink=if(active&&style==ShellStyle.EXPRESSIVE)c.onPrimary else if(active)c.primary else c.onSurfaceVariant
-                    Column(Modifier.weight(1f).height(52.dp).clip(focusShape)
+                    Column(Modifier.weight(1f).height(if(driving)48.dp else 52.dp).clip(focusShape)
                         .drawWithCache{
                             val center=size.width*.5f;val half=minOf(size.width*.19f,12.dp.toPx())
                             val radius=2.dp.toPx();val markerY=size.height-3.dp.toPx()
@@ -420,7 +464,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
         }
     }
 }
-@Composable fun V4Turn(native:LumaViewModel.NativeState,guidance:Guidance?,onSearch:()->Unit,onStop:()->Unit,modifier:Modifier=Modifier,externalActive:Boolean=false){
+@Composable fun V4Turn(native:LumaViewModel.NativeState,guidance:Guidance?,onSearch:()->Unit,onStop:()->Unit,modifier:Modifier=Modifier,externalActive:Boolean=false,onRetry:(()->Unit)?=null){
     val p=native.progress;val c=MaterialTheme.colorScheme
     val status=when{guidance!=null->guidance.title;externalActive->"Selected source not reporting guidance";native.busy->"Calculating route…";native.error!=null->native.error;native.route==null->"Find destination";p?.arrived==true->"Arrived";p==null||p.gpsLost->"GPS unavailable — guidance paused";p.matchAmbiguous->"Confirming road position";p.offRoute->"Recalculating…";else->p.nextInstruction.ifBlank{"Continue"}}
     val distance=p?.turnDistanceM?.takeIf{guidance==null&&!native.busy&&p!=null&&confirmedRouteMatch(p)}
@@ -434,6 +478,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                 guidance?.detail?.takeIf{it.isNotBlank()}?.let{Text(if(externalActive) "${guidance?.provider?.label.orEmpty()} · $it" else it,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)}
             }
             if(native.route!=null||native.busy)TextButton(onClick=onStop,modifier=Modifier.heightIn(min=48.dp)){Text("Stop")}
+            else if(native.failedDestination!=null&&onRetry!=null)TextButton(onClick=onRetry,modifier=Modifier.heightIn(min=48.dp).testTag("route-retry")){Text("Retry")}
         }
     }
 }
