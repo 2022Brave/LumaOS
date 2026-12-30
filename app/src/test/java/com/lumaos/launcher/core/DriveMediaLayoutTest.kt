@@ -35,7 +35,7 @@ class DriveMediaLayoutTest {
         assertEquals(DriveMediaPresentation.STACKED,resolveDriveMediaPresentation(side,300f,auto))
     }
     @Test fun invalidPreferencesAreSanitized() {
-        assertEquals(.65f,DriveMediaLayout(fraction=Float.NaN).sanitized().fraction,0f)
+        assertEquals(.35f,DriveMediaLayout(fraction=Float.NaN).sanitized().fraction,0f)
         assertEquals(1f,DriveMediaLayout(fraction=2f).sanitized().fraction,0f)
     }
     @Test fun widthsAreActuallyResizable() {

@@ -33,7 +33,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var lastQueryAt=-3000L
     private val photon=Photon()
     private val routing=Routing(OfflineAssets.get(app))
-    data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null,val lastConfirmed:ConfirmedJourneyEstimate?=null)
+    data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null,val lastConfirmed:ConfirmedJourneyEstimate?=null,val failedDestination:Destination?=null)
     private val _native=MutableStateFlow(NativeState())
     val native=_native.asStateFlow()
     private var tracker:RouteTracker?=null
@@ -248,6 +248,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
     }
     fun startNative(d:Destination){prepare(d,false)}
+    fun retryFailedRoute(){_native.value.failedDestination?.let{prepare(it,false)}}
     private fun maybeResumeRecoveredJourney(fix:Fix?,now:Long){
         val record=recoveryRecord
         if(preparingPreview||_preview.value!=null||routeJob?.isActive==true)return
@@ -313,7 +314,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         preparingPreview=true
         // A destination or pit-stop preview is not a replacement for the current journey.
         // Continue tracking and speaking while the network request runs.
-        if(previous.route==null){_native.value=previous.copy(busy=true,error=null);voice.stop()}
+        if(previous.route==null){_native.value=previous.copy(busy=true,error=null,failedDestination=null);voice.stop()}
         else _message.value="Finding route choices. Current guidance continues."
         routeJob=viewModelScope.launch{
             try{
@@ -324,7 +325,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 }
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
-                    if(previous.route==null)_native.value=_native.value.copy(busy=false,error="Route choices unavailable.")
+                    if(previous.route==null)_native.value=_native.value.copy(busy=false,error="Route choices unavailable. Check connection.",failedDestination=d)
                     else _message.value="Route choices unavailable. Existing journey retained."
                 }
             }finally{if(token==generation)preparingPreview=false}
@@ -387,7 +388,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         rerouteGate.started()
         dismissPit()
         val previous=_native.value
-        _native.value=previous.copy(busy=true,error=null)
+        _native.value=previous.copy(busy=true,error=null,failedDestination=null)
         voice.stop()
         planner.reset()
         EventLog.record("ROUTE","reroute_requested preempt=$preemptPreview")

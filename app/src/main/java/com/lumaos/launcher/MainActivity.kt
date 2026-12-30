@@ -315,12 +315,10 @@ class MainActivity:ComponentActivity(){
     }
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
     var query by rememberSaveable{mutableStateOf("")}
-    val region=remember{
-        val network=runCatching{context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso}.getOrNull()
-        listOfNotNull(network,java.util.Locale.getDefault().country).map{it.uppercase(java.util.Locale.ROOT)}.firstOrNull(::validSearchCountry)
-    }
-    var worldwide by rememberSaveable{mutableStateOf(false)}
-    val country=region?.takeUnless{worldwide}
+    // A head-unit locale is not a reliable location. Default to unfiltered,
+    // GPS-biased search; only an explicit region selection restricts results.
+    var searchRegion by rememberSaveable{mutableStateOf(prefs.getString("search_region_v2","AUTO")?:"AUTO")}
+    val country=explicitSearchCountry(searchRegion)
     LaunchedEffect(page,query,country){if(page=="Search")vm.search(query,automatic=true,country=country)else vm.cancelSearch()}
     var savedQuery by rememberSaveable{mutableStateOf("")}
     var savedCategory by rememberSaveable{mutableStateOf("All")}
@@ -454,11 +452,34 @@ class MainActivity:ComponentActivity(){
                                 {next->if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout=next else canvasLayout=next
                                     saveCanvas(prefs,portrait,next,shellStyle,canvasTarget)},
                                 {page=canvasBack},onCancel={page=canvasBack},surface=canvasTarget,portrait=portrait,mediaLayout=driveMediaLayout,onMediaChange={next->driveMediaLayout=next;saveDriveMedia(prefs,portrait,shellStyle,next)},rightHandDrive=cockpit.mapFirst)
-                            "Cockpit"->if(modernShell)Box(Modifier.fillMaxSize().testTag("v4-drive")){
-                                sharedMap(Modifier.fillMaxSize())
-                                val overlayPadding=if(fullScreen)32.dp else 80.dp
-                                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
-                                    V4DriveOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,media,{page="Music"},externalActive=externalActive,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue),rightHandDrive=cockpit.mapFirst,mediaLayout=driveMediaLayout)
+                            "Cockpit"->if(modernShell)Column(Modifier.fillMaxSize().testTag("v4-drive")
+                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))){
+                                val gpsStatus=when{locationEnabled==false->"Off";locationEnabled!=true->"Unknown";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";else->"Searching"}
+                                V4DriveStatusBar(HomeQuickState(if(obd.connected)"Connected" else btStatus,wifiActive,gpsStatus,dashboardInfo.weather))
+                                val showTrip=driveCanvasLayout.isVisible(CanvasWidget.TRIP)
+                                val costPerKm by produceState<Double?>(null,showTrip){
+                                    value=if(showTrip)kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                                        val intervals=completedFuelIntervals(VehicleLedgerStore(context).entries())
+                                        val totalKm=intervals.sumOf{it.distanceKm}
+                                        if(totalKm>0)intervals.sumOf{it.cost}/totalKm else null
+                                    }else null
+                                }
+                                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+                                    val viewport=driveCanvasLayout.mapViewport.sanitized()
+                                    val (mapW,mapH)=viewport.fit(maxWidth.value,maxHeight.value)
+                                    sharedMap(Modifier.offset((maxWidth-mapW.dp)*viewport.horizontal,(maxHeight-mapH.dp)*viewport.vertical).size(mapW.dp,mapH.dp))
+                                    // The map keeps its size when the dock hides, rather than
+                                    // recreating the native renderer; widgets gain the freed space.
+                                    val overlayPadding=if(fullScreen)8.dp else 64.dp
+                                    val referenceHeight=maxHeight.value
+                                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(bottom=overlayPadding)){
+                                        CompositionLocalProvider(LocalV4Opacity provides driveCanvasLayout.glassOpacity){
+                                        V4DriveOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,media,{page="Music"},externalActive=externalActive,
+                                            rightHandDrive=cockpit.mapFirst,mediaLayout=driveMediaLayout,
+                                            telemetry=DriveTelemetry(obd.value(0x0C,now.longValue),obd.value(0x05,now.longValue),
+                                                instantFuelEconomy(obd.value(0x0D,now.longValue),obd.value(0x5E,now.longValue)),costPerKm),onRetry=vm::retryFailedRoute,referenceHeight=referenceHeight)
+                                        }
+                                    }
                                 }
                             }else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
@@ -507,7 +528,7 @@ class MainActivity:ComponentActivity(){
                                         onStart={vm.recordRecent(review);mapReview=null;vm.startNative(review)},
                                         onSave={saving=review},onClose={mapReview=null},
                                         modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth())
-                                    else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive)
+                                    else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive,onRetry=vm::retryFailedRoute)
                                 }
                                 if(recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen&&visibleReview==null){
                                     V4Glass(Modifier.align(Alignment.Center).padding(16.dp)){
@@ -576,9 +597,10 @@ class MainActivity:ComponentActivity(){
                                     )
                                     Button(onClick={keyboard?.hide();vm.search(query,country=country)},enabled=query.trim().length>=3){Text("Search")}
                                 }
-                                if(!searchKeyboard&&region!=null)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    FilterChip(!worldwide,{worldwide=false},{Text("Region: "+java.util.Locale.Builder().setRegion(region).build().displayCountry)})
-                                    FilterChip(worldwide,{worldwide=true},{Text("Worldwide")})
+                                if(!searchKeyboard)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    listOf("AUTO" to "Worldwide · nearby first","IN" to "India").forEach{(key,label)->
+                                        FilterChip(searchRegion==key,{searchRegion=key;prefs.edit().putString("search_region_v2",key).apply()},{Text(label)})
+                                    }
                                 }
                                 val poiMode=query.trim().length<3&&search.resultQuery in QUICK_POIS.map{it.label}
                                 val currentResults=if(poiMode)search.results.isNotEmpty() else search.matches(query,country)
@@ -700,7 +722,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                     SettingsSection.COCKPIT->{
                                         item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Hide controls after 5 seconds. Touch or press Back to reveal; map gestures do not trigger a resize.",style=MaterialTheme.typography.bodySmall)}
+                                            Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Hide the dock after 10 seconds. Touch or press Back to reveal; Drive media and essential instruments stay available.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(autoImmersive,{autoImmersive=it;prefs.edit().putBoolean("auto_immersive",it).apply()})
                                         }}
                                         item{Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -930,7 +952,7 @@ class MainActivity:ComponentActivity(){
                         AnimatedVisibility(visible=!fullScreen&&!searchKeyboard&&(!modernShell||page !in setOf("Home","Canvas","HomeEditor")),modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=if(page=="Map"||page=="Cockpit")8.dp else 0.dp))
+                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(bottom=if(page=="Map"||page=="Cockpit")4.dp else 0.dp))
                             else Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }

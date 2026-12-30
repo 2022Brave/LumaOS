@@ -14,10 +14,10 @@ enum class DriveMediaPresentation(val label:String) {
 /** Independent persisted layout for each theme and orientation. Never shrinks the transport to fit a side region. */
 data class DriveMediaLayout(
     val placement: DriveMediaPlacement = DriveMediaPlacement.AUTO,
-    val fraction: Float = .65f,
+    val fraction: Float = .35f,
     val content: DriveMediaContent = DriveMediaContent.AUTO
 ) {
-    fun sanitized() = copy(fraction = if (fraction.isFinite()) fraction.coerceIn(.35f, 1f) else .65f)
+    fun sanitized() = copy(fraction = if (fraction.isFinite()) fraction.coerceIn(.35f, 1f) else .35f)
 }
 data class DriveMediaRegion(val side: Boolean, val right: Boolean, val width: Float)
 
