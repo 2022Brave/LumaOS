@@ -15,11 +15,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.security.SecureRandom
+import java.security.MessageDigest
 
 data class FinanceLinkState(val running:Boolean=false,val connected:Boolean=false,val code:String?=null,
     val detail:String="Not connected",val lastSync:Long=0L,
     val obdReplies:Long=0L,val lastObdReplyAt:Long=0L,val lastFreshPidCount:Int=0,
-    val lastObdSource:String="Unavailable",val fuelSnapshots:Long=0L)
+    val lastObdSource:String="Unavailable",val fuelSnapshots:Long=0L,val peerAddress:String?=null)
 object FinanceLink{
     internal val mutable=MutableStateFlow(FinanceLinkState())
     val state=mutable.asStateFlow()
@@ -58,7 +59,7 @@ class FinanceLinkService:Service(){
         }catch(_:Exception){FinanceLink.mutable.value=FinanceLinkState(detail="Could not start Bluetooth sync; check Nearby devices permission.");stopSelf();return START_NOT_STICKY}
         val code=SecureRandom().nextInt(1_000_000).toString().padStart(6,'0')
         FinanceLink.owner=this
-        publish(FinanceLinkState(true,false,code,"Waiting for selected LumaFIN phone (2 minutes)"))
+        publish(FinanceLinkState(true,false,code,"Waiting for selected LumaFIN phone (2 minutes)",peerAddress=peer))
         worker=Thread({
             val retry=CarRetryWindow(SystemClock.elapsedRealtime())
             val store=FinanceFuelStore(this)
@@ -84,9 +85,12 @@ class FinanceLinkService:Service(){
                         val socket=link.listen(this,peer,retry.remaining(SystemClock.elapsedRealtime()))
                         val input=DataInputStream(socket.inputStream);val output=DataOutputStream(socket.outputStream)
                         handshaking=true
-                        link.deadline(10000){
+                        val handshakeBudget=minOf(10000L,retry.remaining(SystemClock.elapsedRealtime()))
+                        require(handshakeBudget>0)
+                        link.deadline(handshakeBudget){
                             val hello=CarLinkProtocol.read(input) as? CarLinkProtocol.Hello?:error("LumaFIN protocol required")
-                            require(hello.code==code){"Pairing code did not match"}
+                            require(MessageDigest.isEqual(hello.code.toByteArray(Charsets.UTF_8),code.toByteArray(Charsets.UTF_8))){"Pairing code did not match"}
+                            require(retry.remaining(SystemClock.elapsedRealtime())>0){"Pairing window expired"}
                             CarLinkProtocol.write(output,CarLinkProtocol.Ready)
                         }
                         handshaking=false
@@ -100,13 +104,13 @@ class FinanceLinkService:Service(){
                                 var saved=false
                                 if(batch!=null){
                                     val wall=System.currentTimeMillis()
-                                    saved=runCatching{store.save(batch,wall)}.getOrDefault(false)
+                                    saved=runCatching{store.save(peer,batch)}.getOrDefault(false)
                                     publish(FinanceLink.state.value.copy(detail=if(saved)"Fuel payments synced · OBD live when available" else "Fuel snapshot could not be stored",
                                         lastSync=if(saved)wall else FinanceLink.state.value.lastSync,
                                         fuelSnapshots=FinanceLink.state.value.fuelSnapshots+(if(saved)1 else 0)))
                                     EventLog.record("CARLINK",if(saved)"fuel_snapshot_saved count=${batch.payments.size}" else "fuel_snapshot_store_failed")
                                 }
-                                val obd=obdSnapshot()
+                                val obd=financeObdSnapshot(ObdBridge.state.value,SystemClock.elapsedRealtime())
                                 CarLinkProtocol.write(output,CarLinkProtocol.Reply(saved,obd))
                                 val prior=FinanceLink.state.value
                                 val source=when{!obd.connected->"Unavailable";obd.relayed->"Phone relay";else->"Direct scanner"}
@@ -139,20 +143,22 @@ class FinanceLinkService:Service(){
         },"LumaFIN-server").also{it.start()}
         return START_NOT_STICKY
     }
-    private fun obdSnapshot():ObdSnapshot{
-        val state=ObdBridge.state.value;val now=SystemClock.elapsedRealtime()
-        val supported=obdParameters.filter{it.pid in state.supported}.map{it.pid}.toSet()
-        val values=if(state.connected)state.readings.mapNotNull{(pid,r)->
-            val age=now-r.observedMs
-            if(state.status(pid,now)==ObdReadingStatus.LIVE&&relayObdReading(pid,r.value,age,now)!=null)
-                CarReading(pid,r.value,age.toInt()).takeIf{it.valid()}else null
-        }else emptyList()
-        return ObdSnapshot(state.connected,state.fromPhone,supported,values)
-    }
     override fun onDestroy(){
         stopping=true;closeTransport()
         val prev=FinanceLink.state.value
         if(FinanceLink.owner===this){FinanceLink.mutable.value=prev.copy(running=false,connected=false,code=null,detail=if(prev.running)"Sync stopped" else prev.detail);FinanceLink.owner=null}
         super.onDestroy()
     }
+}
+
+/** Preserve main protocol coverage while applying candidate physical-bound and freshness checks. */
+internal fun financeObdSnapshot(state:ObdState,now:Long):ObdSnapshot{
+    val supported=obdParameters.filter{it.pid in state.supported}.map{it.pid}.sorted().take(CarLinkProtocol.MAX_READINGS).toSet()
+    val values=if(state.connected)supported.mapNotNull{pid->
+        val r=state.readings[pid]?:return@mapNotNull null
+        val age=now-r.observedMs
+        if(state.status(pid,now)==ObdReadingStatus.LIVE&&relayObdReading(pid,r.value,age,now)!=null)
+            CarReading(pid,r.value,age.toInt()).takeIf{it.valid()}else null
+    }else emptyList()
+    return ObdSnapshot(state.connected,state.connected&&state.fromPhone,supported,values)
 }

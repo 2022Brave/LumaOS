@@ -22,3 +22,6 @@ Field test: begin an authenticated fuel-enabled link and trip, toggle Bluetooth 
 
 ## 4.4.8 field diagnostics
 LumaOS reports the number of OBD replies sent, fresh PID count and source in the last reply, successful fuel snapshot saves, and last reply time. These counters are session-local, do not log actual readings or transaction contents, and are explicitly historical while disconnected. Reply transmission does not prove receipt or persistence by LumaFIN; compare both screens during the physical test.
+
+## 4.4.18 consolidation
+The 4.4.2–4.4.17 development stack and main's encrypted per-phone receiver are reconciled in one candidate. The selected phone determines which encrypted snapshot can be read, saved or cleared. No automatic association of old anonymous snapshots: explicit assignment verifies the destination and never replaces a different snapshot. See LUMAFIN-CARLINK.md.
