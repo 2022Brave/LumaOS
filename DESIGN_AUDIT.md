@@ -53,6 +53,13 @@ Before a substantial combined UI/navigation release: verify actual Google cloud 
     3. *Home quick-strip truncation (`home_EXPRESSIVE`, `home_RETRO`, `home_GLASS`):* `Bluetoo...`, `Permiss...`, `Connect...` clipped in 4-across narrow header. Added concise visible labels (`BT`, `Allow`, `Linked`, `Off`, `N/A`) below `86dp` while retaining full strings in `contentDescription`.
     4. *Retro pill buttons (`drive_RETRO`):* replaced Material pill `Button`/`FilledTonalButton` for `Find destination` and `Saved places` in `V4Canvas.kt` with theme-native `LumaAction`.
     5. *Test harness fixes:* scrolled `settings-list` to `settings-section-CONNECTIVITY` (fixes API 28 failure), added `300ms` post-idle frame settle in `VisualAuditScreenshotTest`, suppressed `immersive_mode_confirmations` in CI, and moved screenshot pull into `cleanup()`.
-  - **Still pending:** Verify updated API 28 (**1280×800 landscape**) and API 35 PNGs once re-run completes, plus physical Blaupunkt / S24+ / Find X10 / live Google API / OBD-II testing.
+  - **Pass-2 verification (`1df648a`, run `52959455627`, all 8 CI jobs green):** Inspected refreshed `visual-audit-api-28` (**1280×800 landscape**, rotated inside a 1280×640 emulator capture) and `visual-audit-api-35` (320×640 portrait). Verified portrait Retro Home (`NAVIGATION`, `ALL APPS`, `BT Allow`, `Wi-Fi Linked`, `GPS Allow`, `Weather Off`), portrait Drive separation, portrait Retro cut-corner buttons, and clear `Vehicle`/`Settings`/`Control` captures.
+  - **Pass-2 defects found & fixed:**
+    1. *1280×800 landscape Drive overlap (`drive_EXPRESSIVE`, `drive_GLASS`):* bottom-left `SPEED` gauge overlapped centered `google-map-unavailable`. Moved compact landscape `google-map-unavailable` to `Alignment.TopEnd` (`top = 16.dp, end = 24.dp, max = 300.dp`).
+    2. *Settings title mismatch (`settings_EXPRESSIVE`):* heading read `Control centre` instead of `Settings`. Fixed in `MainActivity.kt`.
+    3. *Stale Google-only copy (`settings_EXPRESSIVE`):* Navigation subtitle still said `Routes, offline maps and voice`. Updated to `Google Maps, Places and Navigation` in `SettingsSections.kt`.
+    4. *Retro pill button (`music_RETRO`, API 28 & 35):* replaced Material pill `Open music app` `Button` with theme-native `LumaAction`.
+    5. *Minor truncation:* hid redundant `LumaOS` wordmark beside logo on `<360dp` `V4Header` (`Lum...`), and shortened `Phone & local audio` → `Phone & local` for 1280×800 `EXPRESSIVE` Home.
+  - **Still pending:** Re-verify pass-3 CI PNGs on API 28 & 35; physical Blaupunkt Palm Bay 1000 (Lite), Galaxy S24+ / OPPO Find X10 (Ultra), live Google API key authorization/SHA-1/flyover testing, real OBD-II + dual-phone CarLink, and `LumaSENSE` diagnostic reports.
 
 

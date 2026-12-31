@@ -688,7 +688,7 @@ class MainActivity:ComponentActivity(){
                             else->key(settingsSectionName){LazyColumn(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 0.dp).testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     if(settingsSection!=null)TextButton(onClick={settingsSectionName=""}){Text("‹ Back")}
-                                    Text(settingsSection?.title?:if(modernShell)"Control centre" else "Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
+                                    Text(settingsSection?.title?:"Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
                                 }}
                                 when(settingsSection){
                                     null->{

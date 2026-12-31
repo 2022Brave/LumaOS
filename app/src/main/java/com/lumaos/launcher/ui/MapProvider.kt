@@ -80,10 +80,16 @@ class BaseMapController(context:Context){
         BoxWithConstraints(slotModifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .testTag("google-map-unavailable")){
             val portraitStack=maxWidth<520.dp&&maxHeight>=340.dp
+            val landscapeWide=maxWidth>=520.dp&&maxHeight<460.dp
             val compact=maxHeight<300.dp||portraitStack
-            Column(Modifier.align(if(portraitStack)Alignment.TopCenter else Alignment.Center)
-                .widthIn(max=360.dp)
-                .padding(start=16.dp,end=16.dp,top=if(portraitStack)132.dp else 16.dp,bottom=16.dp),
+            val alignment=when{
+                portraitStack->Alignment.TopCenter
+                landscapeWide->Alignment.TopEnd
+                else->Alignment.Center
+            }
+            Column(Modifier.align(alignment)
+                .widthIn(max=if(landscapeWide)300.dp else 360.dp)
+                .padding(start=16.dp,end=if(landscapeWide)24.dp else 16.dp,top=if(portraitStack)132.dp else 16.dp,bottom=16.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,
                 verticalArrangement=Arrangement.spacedBy(if(compact)6.dp else 8.dp)){
                 Text("Google Maps unavailable",style=if(compact)MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)

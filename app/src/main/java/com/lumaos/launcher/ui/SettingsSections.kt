@@ -20,7 +20,7 @@ import com.lumaos.launcher.ui.design.*
 enum class SettingsSection(val title:String,val description:String,val glyph:String){
     APPEARANCE("Appearance","Theme, ambient colours and display mode","◈"),
     COCKPIT("Cockpit","Layout, speed display and dashboard","▦"),
-    NAVIGATION("Navigation","Routes, offline maps and voice","↗"),
+    NAVIGATION("Navigation","Google Maps, Places and Navigation","↗"),
     MUSIC("Music","Player styles and motion","♪"),
     CONNECTIVITY("Connectivity","Phone link, Bluetooth audio and factory apps","⌁"),
     PERFORMANCE("Performance","Refresh rate, motion and startup","◴"),

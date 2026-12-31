@@ -94,10 +94,12 @@ val LocalV4DecorativeMotion = staticCompositionLocalOf { false }
 @Composable fun V4Header(title:String,onHome:(()->Unit)?=null,onSettings:(()->Unit)?=null,phone:Boolean=false){
     val c=MaterialTheme.colorScheme
     val time by produceState(initialValue=clockText()){while(true){value=clockText();delay(15000)}}
-    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    val showText=title!="LumaOS"||androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=360
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=if(showText)16.dp else 8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
         onHome?.let{IconButton(onClick=it,modifier=Modifier.size(48.dp).semantics{contentDescription="Home"}){DockGlyph("Home",false,false)}}
         Box(Modifier.size(20.dp).clip(RoundedCornerShape(topStart=15.dp,topEnd=5.dp,bottomStart=5.dp,bottomEnd=15.dp)).background(Brush.linearGradient(listOf(c.primary,lerp(c.primary,c.onBackground,.5f)))))
-        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+        if(showText)Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+        else Spacer(Modifier.weight(1f))
         if(phone && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=400)Text("Linked",color=c.primary,style=MaterialTheme.typography.labelMedium)
         Text(time,style=MaterialTheme.typography.titleMedium,maxLines=1)
         V4Mute()
@@ -309,7 +311,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                         val tilesPerRow=if(expressiveHero)3 else columns
                         LazyVerticalGrid(GridCells.Fixed(columns),Modifier.fillMaxSize().testTag("home-grid"),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(rowGap)){
                             itemsIndexed(destinations,key={_,v->v.first},span={i,_->GridItemSpan(if(expressiveHero&&(i==0||i==5))2 else 1)}){i,(page,label)->
-                                val detail=when(page){"Map"->"Find a destination";"Phone"->if(phoneLinked)"Connected" else "Link phone";"Music"->media.title.ifBlank{"Phone & local audio"};"Cockpit"->"Live instruments";"Vehicle"->if(obdConnected)"OBD-II connected" else "Connect OBD-II";else->"Your favourites"}
+                                val detail=when(page){"Map"->"Find a destination";"Phone"->if(phoneLinked)"Connected" else "Link phone";"Music"->media.title.ifBlank{"Phone & local"};"Cockpit"->"Live instruments";"Vehicle"->if(obdConnected)"OBD-II connected" else "Connect OBD-II";else->"Your favourites"}
                                 val accent=v4Accent(homeDestinations.indexOfFirst{it.first==page}.coerceAtLeast(0))
                                 ThemedHomeTile(style,page,label,detail,accent,i,heights[(i/tilesPerRow).coerceIn(heights.indices)].dp,{onSelect(page)},onEdit)
                             }
@@ -561,7 +563,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
             }
             val transport:@Composable ()->Unit={
                 if(media.packageName!=null)V4Playback(media,Modifier.fillMaxWidth(),large=!short)
-                else Button(onClick=onLaunch,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Open music app")}
+                else LumaAction("Open music app",onLaunch,Modifier.fillMaxWidth().heightIn(min=56.dp),primary=true)
             }
             val utilities:@Composable ()->Unit={FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 if(!media.connected&&!media.fromPhone)TextButton(onClick=onAccess,modifier=Modifier.heightIn(min=48.dp)){Text("Allow media access")}
