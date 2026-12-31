@@ -13,7 +13,9 @@ class FinanceLinkSnapshotTest{
         val snapshot=financeObdSnapshot(state,10000)
         assertTrue(snapshot.valid());assertTrue(snapshot.relayed)
         assertEquals(listOf(0x0D),snapshot.readings.map{it.pid})
-        assertTrue(financeObdSnapshot(state.copy(connected=false),10000).readings.isEmpty())
+        val disconnected=financeObdSnapshot(state.copy(connected=false),10000)
+        assertTrue(disconnected.readings.isEmpty());assertFalse(disconnected.relayed)
+        assertTrue(financeObdSnapshot(state.copy(readings=mapOf(0x0D to ObdReading(20f,11000))),10000).readings.isEmpty())
     }
     @Test fun carLinkProtocolRoundTripCompatibleWithLumaFIN(){
         val packet=CarLinkProtocol.Reply(true,ObdSnapshot(true,false,setOf(0x0D),listOf(CarReading(0x0D,0f,500))))

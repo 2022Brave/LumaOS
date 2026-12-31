@@ -7,6 +7,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lumaos.launcher.ui.LiveMapIdentity
+import com.lumaos.launcher.ui.MapSlotIdentity
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -20,6 +21,30 @@ class AppearanceRegressionTest{
     @org.junit.After fun restoreShell(){shellPrefs.edit().putBoolean("legacy_shell",oldShell).commit()}
 
     @get:Rule val compose=createEmptyComposeRule()
+
+    private fun hasLiveMap():Boolean=
+        BuildConfig.MAPS_CONFIGURED&&compose.onAllNodesWithTag("live-map",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun assertMapSurface(){
+        if(hasLiveMap()){
+            compose.onNodeWithTag("live-map").assertIsDisplayed()
+            compose.onNodeWithTag("google-map-unavailable").assertDoesNotExist()
+        }else{
+            compose.onNodeWithTag("google-map-unavailable").assertIsDisplayed()
+            compose.onNodeWithTag("live-map").assertDoesNotExist()
+        }
+    }
+
+    private fun mapSlotIdentities():Pair<Int,Int?>{
+        assertMapSurface()
+        return if(hasLiveMap()){
+            val cfg=compose.onNodeWithTag("live-map",useUnmergedTree=true).assertIsDisplayed().fetchSemanticsNode().config
+            cfg[MapSlotIdentity] to cfg[LiveMapIdentity]
+        }else{
+            val cfg=compose.onNodeWithTag("google-map-unavailable",useUnmergedTree=true).assertIsDisplayed().fetchSemanticsNode().config
+            cfg[MapSlotIdentity] to null
+        }
+    }
     @Test fun cockpitControlsStayBelowVisibleStatusBar(){
         val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
         prefs.edit().putBoolean("startup_animation",false).putBoolean("immersive_restored_208",true)
@@ -98,11 +123,11 @@ class AppearanceRegressionTest{
                 ActivityScenario.launch(MainActivity::class.java).use{scenario->
                 compose.onNodeWithContentDescription("Cockpit").performClick()
                     compose.onNodeWithTag("joined-"+family).assertIsDisplayed()
-                    compose.onNodeWithTag("live-map").assertIsDisplayed()
+                    assertMapSurface()
                     compose.onNodeWithTag("cockpit-music-panel").assertIsDisplayed()
                     scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
                     compose.onNodeWithTag("joined-"+family).assertIsDisplayed()
-                    compose.onNodeWithTag("live-map").assertIsDisplayed()
+                    assertMapSurface()
                     compose.onNodeWithTag("cockpit-music-panel").assertIsDisplayed()
                     scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}
                     compose.onNodeWithTag("joined-"+family).assertIsDisplayed()
@@ -133,7 +158,7 @@ class AppearanceRegressionTest{
                 }
                 compose.onNodeWithContentDescription("Cockpit").performClick()
                 compose.onNodeWithTag("joined-APEX").assertIsDisplayed()
-                compose.onNodeWithTag("live-map").assertIsDisplayed()
+                assertMapSurface()
                 compose.onNodeWithTag("cockpit-music-panel").assertIsDisplayed()
             }
         }finally{prefs.edit().putString("family",family).putString("layout",layout).commit()}
@@ -150,14 +175,12 @@ class AppearanceRegressionTest{
             prefs.edit().putString("family","SIGNATURE").putString("layout","SPLIT").commit()
             ActivityScenario.launch(MainActivity::class.java).use{
                 compose.onNodeWithContentDescription("Cockpit").performClick()
-                fun identity():Int=compose.onNodeWithTag("live-map",useUnmergedTree=true)
-                    .assertIsDisplayed().fetchSemanticsNode().config[LiveMapIdentity]
-                val initial=identity()
+                val initial=mapSlotIdentities()
                 repeat(2){
                     compose.onNodeWithContentDescription("Map").performClick()
-                    assertEquals(initial,identity())
+                    assertEquals(initial,mapSlotIdentities())
                     compose.onNodeWithContentDescription("Cockpit").performClick()
-                    assertEquals(initial,identity())
+                    assertEquals(initial,mapSlotIdentities())
                 }
             }
         }finally{prefs.edit().putString("family",family).putString("layout",layout).commit()}
@@ -171,13 +194,13 @@ class AppearanceRegressionTest{
             ActivityScenario.launch(MainActivity::class.java).use{scenario->
                 compose.onNodeWithContentDescription("Cockpit").performClick()
                 compose.onNodeWithContentDescription("Map").performClick()
-                compose.onNodeWithTag("live-map").assertIsDisplayed()
+                assertMapSurface()
                 compose.onNodeWithContentDescription("Saved").performClick()
                 compose.onNodeWithText("Saved places",substring=false).assertIsDisplayed()
                 compose.onNodeWithContentDescription("Map").performClick()
-                compose.onNodeWithTag("live-map").assertIsDisplayed()
+                assertMapSurface()
                 scenario.recreate()
-                compose.onNodeWithTag("live-map").assertIsDisplayed()
+                assertMapSurface()
             }
             // Exercise the native finalizer after the Activity and AndroidView have retired.
             // Do this on the instrumentation thread, not the UI thread.

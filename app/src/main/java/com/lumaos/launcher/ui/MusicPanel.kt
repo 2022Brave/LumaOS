@@ -243,7 +243,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
     val clock=media.clock
     val duration=clock?.duration?:0L
     val position=clock?.positionAt(now)
-    var dragging by remember(media.sessionRevision,media.packageName,media.title){mutableStateOf<Float?>(null)}
+    var dragging by remember(media.sessionRevision,media.trackRevision,media.packageName,media.title){mutableStateOf<Float?>(null)}
     val fraction=dragging?:if(duration>0&&position!=null)(position.toDouble()/duration).toFloat().coerceIn(0f,1f)else 0f
     if(duration>0&&position!=null){
         val visualFraction=key(media.sessionRevision,media.title,media.packageName){
@@ -262,7 +262,7 @@ fun MusicPanel(media:MediaSnapshot,style:MusicStyle,richMotion:Boolean,compact:B
 
         Slider(value=visualFraction,onValueChange={dragging=it},onValueChangeFinished={
             val target=dragging;dragging=null
-            if(target!=null&&!MediaBridge.seek((target*duration).toLong(),media.sessionRevision))onError()
+            if(target!=null&&!MediaBridge.seek((target*duration).toLong(),media.sessionRevision,media.trackRevision))onError()
         },enabled=enabled,interactionSource=interaction,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),
             thumb={_->Box(Modifier.size(if(isDragged)18.dp else 14.dp).background(if(enabled)primary else muted,CircleShape))},
             track={sliderState->

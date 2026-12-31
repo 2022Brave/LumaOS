@@ -27,6 +27,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
 import android.view.MotionEvent
+import android.view.KeyEvent
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.*
@@ -60,6 +61,9 @@ import androidx.compose.animation.core.tween
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.*
 import com.lumaos.launcher.ui.*
+import com.lumaos.launcher.ui.design.LumaAction
+import com.lumaos.launcher.ui.design.LumaChoice
+import com.lumaos.launcher.ui.design.LumaToggle
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -74,13 +78,16 @@ class MainActivity:ComponentActivity(){
     var touchInProgress by mutableStateOf(false)
         private set
     override fun dispatchTouchEvent(event:MotionEvent):Boolean{
-        // Observe without consuming: MapLibre AndroidView, sliders and Compose receive their original gestures.
+        // Observe without consuming: Google Maps AndroidView, sliders and Compose receive their original gestures.
         when(event.actionMasked){
             MotionEvent.ACTION_DOWN->{touchInProgress=true;touchEpoch++}
             MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{touchInProgress=false;touchEpoch++}
         }
         return super.dispatchTouchEvent(event)
     }
+    private val remoteMediaKeys=ForegroundMediaKeys()
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean=
+        remoteMediaKeys.dispatch(event)||super.dispatchKeyEvent(event)
     private val vm:LumaViewModel by lazy { NavigationOwner.model(application) }
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){vm.gps.stop();vm.gps.start()}
     override fun onCreate(savedInstanceState:Bundle?){
@@ -97,7 +104,7 @@ class MainActivity:ComponentActivity(){
         setContent{LumaApp(this,vm,devicePerformance,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
     }
     override fun onStart(){super.onStart();vm.setForeground(true)}
-    override fun onStop(){vm.setForeground(false);super.onStop()}
+    override fun onStop(){remoteMediaKeys.clear();vm.setForeground(false);super.onStop()}
     private fun chooseHome(){
         // Debug builds must not replace the production launcher by accident.
         if(BuildConfig.DEBUG)return
@@ -122,7 +129,8 @@ class MainActivity:ComponentActivity(){
     val launcherCatalog=remember{LauncherCatalog(context)}
     val automotive=remember{AutomotiveMonitor(context)}
     val automotiveStatus by automotive.state.collectAsStateWithLifecycle()
-    var performanceMode by remember{mutableStateOf(PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:PerformanceMode.ADAPTIVE)}
+    val edition=remember{BuildEdition.parse(BuildConfig.LUMA_EDITION)}
+    var performanceMode by remember{mutableStateOf(editionPerformanceMode(edition,PerformanceMode.entries.firstOrNull{it.name==prefs.getString("performance",null)}?:editionDefaultMode(edition)))} 
     var device by remember{mutableStateOf(performance.snapshot())}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     var autoDownload by remember{mutableStateOf(prefs.getBoolean("auto_update_download",true))}
@@ -147,7 +155,6 @@ class MainActivity:ComponentActivity(){
         }
         true
     }
-    var experimentalOptics by remember{mutableStateOf(prefs.getBoolean("experimental_map_optics",false))}
     val ota=remember{OtaController.get(context)}
     LaunchedEffect(lifecycle,autoDownload){
         var attempted=false
@@ -192,7 +199,13 @@ class MainActivity:ComponentActivity(){
     val glassOpacity=.84f
     val ambientGlow=.65f
     val portrait=androidx.compose.ui.platform.LocalConfiguration.current.orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    var canvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle))}
+    var canvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.MAP))}
+    var driveCanvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.DRIVE))}
+    var driveMediaLayout by remember(portrait,shellStyle){mutableStateOf(loadDriveMedia(prefs,portrait,shellStyle))}
+    var canvasTargetName by rememberSaveable{mutableStateOf(CanvasSurface.MAP.name)}
+    val canvasTarget=CanvasSurface.entries.firstOrNull{it.name==canvasTargetName}?:CanvasSurface.MAP
+    var canvasBack by rememberSaveable{mutableStateOf("Settings")}
+    fun editCanvas(surface:CanvasSurface){canvasTargetName=surface.name;canvasBack=page;page="Canvas"}
     val oldHomeKey=if(portrait)"home_portrait" else "home_landscape"
     val homeKey=oldHomeKey+"_"+shellStyle.name
     var homeOrder by remember(homeKey){mutableStateOf(normalizeHomeOrder(prefs.getString(homeKey+"_order",prefs.getString(oldHomeKey+"_order","")).orEmpty().split(",")))}
@@ -258,7 +271,6 @@ class MainActivity:ComponentActivity(){
             }
         }
     }
-    val search by vm.search.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val now=remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
     LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now.longValue=SystemClock.elapsedRealtime();delay(1000)}}}
@@ -276,7 +288,14 @@ class MainActivity:ComponentActivity(){
     val canStyle=true
     val dashboardInfo by rememberDashboardInfoState(dashboard,fixes,nativeActive,externalActive)
     // Do not oscillate the whole UI between animation tiers as a stationary GPS fix expires.
-    val motionBudget=PerformancePolicy.select(performanceMode,cockpit.motion,device,!nativeHasRoute&&!externalActive)
+    val motionBudget=editionMotionBudget(edition,performanceMode,cockpit.motion,device,!nativeHasRoute&&!externalActive)
+    val stoppedForOptics by remember(presentation.valid){derivedStateOf{
+        val f=presentation.valid.value
+        f!=null&&f.accuracyM<=15f&&f.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
+    }}
+    // Google imagery is never captured or distorted; artwork optics remain independently gated.
+    val mapOptics=false
+    val decorativeMotion=editionPolishAllowed(edition,device,motionBudget,stoppedForOptics,nativeActive||externalActive)
     // Never change layer topology simply because a GPS speed reading oscillates at rest.
     val uiMotion=when{
         page=="Music" -> motionBudget
@@ -295,16 +314,19 @@ class MainActivity:ComponentActivity(){
     }
     fun saveCockpit(next:CockpitConfig){cockpit=next.sanitized();cockpitStore.save(cockpit)}
     var query by rememberSaveable{mutableStateOf("")}
-    val region=remember{
-        val network=runCatching{context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkCountryIso}.getOrNull()
-        listOfNotNull(network,java.util.Locale.getDefault().country).map{it.uppercase(java.util.Locale.ROOT)}.firstOrNull(::validSearchCountry)
-    }
-    var worldwide by rememberSaveable{mutableStateOf(false)}
-    val country=region?.takeUnless{worldwide}
-    LaunchedEffect(page,query,country){if(page=="Search")vm.search(query,automatic=true,country=country)else vm.cancelSearch()}
+    // A head-unit locale is not a reliable location. Default to unfiltered,
+    // GPS-biased search; only an explicit region selection restricts results.
+    var searchRegion by rememberSaveable{mutableStateOf(prefs.getString("search_region_v2","AUTO")?:"AUTO")}
+    val country=explicitSearchCountry(searchRegion)
+    LaunchedEffect(page){vm.cancelSearch()}
     var savedQuery by rememberSaveable{mutableStateOf("")}
     var savedCategory by rememberSaveable{mutableStateOf("All")}
     var target by remember{mutableStateOf<Destination?>(null)}
+    var mapReview by remember{mutableStateOf<Destination?>(null)}
+    val reviewAllowed=destinationReviewAllowed(nativeHasRoute,nativeBusy,externalActive)
+    val visibleReview=mapReview.takeIf{page=="Map"&&reviewAllowed}
+    var googleReviewId by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(page,reviewAllowed){if(page!="Map"||!reviewAllowed){mapReview=null;googleReviewId=null}}
     var editing by remember{mutableStateOf<SavedPlace?>(null)}
     var saving by remember{mutableStateOf<Destination?>(null)}
     var deleting by remember{mutableStateOf<SavedPlace?>(null)}
@@ -315,18 +337,55 @@ class MainActivity:ComponentActivity(){
     val rotationProgress=rememberOrientationProgress(motionBudget.copy(level=chromeLevel))
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
-    val baseMaps=remember{BaseMapController(context,BaseMapPreference.entries.firstOrNull{it.name==prefs.getString("base_map",null)}?:BaseMapPreference.GOOGLE_PREFERRED){next->prefs.edit().putString("base_map",next.name).apply()}}
+    val baseMaps=remember(context){BaseMapController(context)}
+    fun openGoogleGuidance(d:Destination,placeId:String?=null):Boolean{
+        if(externalActive){localMessage="End other active guidance before starting Google Navigation.";return false}
+        if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY){
+            localMessage=baseMaps.guidanceAvailability.message;return false
+        }
+        val intent=Intent(activity,GoogleNavPreviewActivity::class.java)
+            .putExtra("right_hand_drive",cockpit.mapFirst)
+            .putExtra("latitude",d.point.lat).putExtra("longitude",d.point.lon)
+            .putExtra("destination_name",if(placeId==null)d.name else "Selected Google place")
+        placeId?.let{intent.putExtra("place_id",it)}
+        return runCatching{activity.startActivity(intent);true}.getOrElse{localMessage="Google Navigation could not open.";false}
+    }
+    val destinationSearch=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        if(result.resultCode==android.app.Activity.RESULT_OK){
+            val data=result.data
+            val place=googlePlaceSelection(data?.getStringExtra("place_id"),
+                data?.getDoubleExtra("latitude",Double.NaN)?:Double.NaN,
+                data?.getDoubleExtra("longitude",Double.NaN)?:Double.NaN)
+            if(place!=null){
+                // Only transient selection data; no Places result is passed to the old
+                // recent/saved-destination store or third-party routing engine.
+                val d=Destination("Selected Google place","",place.point)
+                query=""
+                if(!openGoogleGuidance(d,place.placeId)){
+                    mapReview=d;googleReviewId=place.placeId;page="Map"
+                }
+            }
+        }
+    }
+    fun openGoogleSearch(initial:String=""){
+        if(externalActive){localMessage="End existing guidance before searching for a new destination.";return}
+        if(!baseMaps.googleKeyReady||!baseMaps.playServices){localMessage=baseMaps.availability.message;return}
+        val intent=Intent(activity,GoogleDestinationSearchActivity::class.java).putExtra("initial_query",initial).putExtra("country",country)
+        runCatching{destinationSearch.launch(intent)}.onFailure{localMessage="Google Places could not open."}
+    }
+    fun resumeGoogleRecovery(){recovery?.let{openGoogleGuidance(it)}}
     // Single movable native map shared between the two visible map pages. Other pages
     // deliberately release the surface instead of running an invisible GPU renderer.
     val mapPresentation by rememberUpdatedState(presentation)
     val mapPin by rememberUpdatedState<(Coordinates)->Unit>({point->saving=Destination("Map pin","",point)})
+    val reviewForMap by rememberUpdatedState(visibleReview)
     val sharedMap=remember{movableContentOf<Modifier>{m->
         val live=mapPresentation
         val route=live.native.value
-        ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin)
+        ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin,destinationReview=reviewForMap)
     }}
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
-    val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&saving==null&&editing==null&&deleting==null
+    val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&visibleReview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
     // Reset synchronously only on actual page/eligibility changes, never on touch or GPS updates.
     var expandedMap by remember(page,immersiveEligible){mutableStateOf(false)}
@@ -353,19 +412,22 @@ class MainActivity:ComponentActivity(){
         onDispose{lifecycle.removeObserver(observer)}
     }
     androidx.activity.compose.BackHandler(!fullScreen&&page!="Home"&&!(page=="Settings"&&settingsSection!=null)&&target==null&&preview==null&&!editCockpit&&!showPit&&saving==null&&editing==null&&deleting==null){page="Home"}
+    androidx.activity.compose.BackHandler(page=="Canvas"){page=canvasBack}
     androidx.activity.compose.BackHandler(fullScreen){immersive=false;revealEpoch++}
+    androidx.activity.compose.BackHandler(visibleReview!=null){mapReview=null;googleReviewId=null}
     val barController=remember(activity){androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)}
     // Home is an edge-to-edge launcher, not an idle content page. The physical
     // cutout is still protected inside V4Home; system bars can be reached by swipe.
     val homeFullscreen=modernShell&&page=="Home"&&!accessibleTouch&&!showStartup
-    val hideSystemBars=fullScreen||overlayMap||homeFullscreen
+    val immersiveShell=modernShell&&!accessibleTouch&&!showStartup&&page!="Search"
+    val hideSystemBars=fullScreen||overlayMap||homeFullscreen||immersiveShell
     LaunchedEffect(hideSystemBars){
         barController.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         // After the first Map fullscreen entry, subsequent dock reveals are overlays.
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides (experimentalOptics&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides false,LocalOpticalLevel provides motionBudget.level,LocalWaterDropMapOptics provides false,LocalMapOpticalPixels provides mapOpticalPixelBudget(device.memoryMb),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow,LocalV4DecorativeMotion provides decorativeMotion){
     // The old per-second dashboard recomposition also happened to drive auto-night.
     // Keep that feature independent of GPS, media and the clock shown on Cockpit.
     var hour by remember(themeMode){mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))}
@@ -401,10 +463,10 @@ class MainActivity:ComponentActivity(){
                         "Map","Cockpit","Music"->Modifier
                         "Home"->if(modernShell)Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
                         "Search"->Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-                        else->Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
+                        else->if(modernShell)Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
                     }
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
-                    Box(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page")){
+                    V4PageCanvas(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page"),modernShell&&page !in setOf("Map","Cockpit","Home","Music","Canvas","HomeEditor","Vehicle","VehicleDiagnostics","VehicleAnalytics")){
                         pageState.SaveableStateProvider(page){when(page){
                             "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={page="HomeEditor"},
                                 quickState=HomeQuickState(btStatus,wifiActive,when{locationEnabled==false->"Off";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
@@ -421,12 +483,39 @@ class MainActivity:ComponentActivity(){
                             "VehicleAnalytics"->V4VehicleAnalytics{page="Vehicle"}
                             "HomeEditor"->V4HomeEditor(homeOrder,homeScale,{next->homeOrder=next;prefs.edit().putString(homeKey+"_order",next.joinToString(",")).apply()},{next->homeScale=next;prefs.edit().putFloat(homeKey+"_scale",next).apply()},{page="Home"})
                             "VehicleDiagnostics"->V4Vehicle(onDiagnostics={},diagnostics=true)
-                            "Canvas"->V4CanvasEditor(canvasLayout,{next->canvasLayout=next;saveCanvas(prefs,portrait,next,shellStyle)},{page="Map"})
-                            "Cockpit"->if(modernShell)Box(Modifier.fillMaxSize().testTag("v4-drive")){
-                                sharedMap(Modifier.fillMaxSize())
-                                val overlayPadding=if(fullScreen)32.dp else 96.dp
-                                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
-                                    V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive,driveMode=true,rpm=obd.value(0x0C,now.longValue),coolant=obd.value(0x05,now.longValue))
+                            "Canvas"->V4CanvasEditor(
+                                if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout else canvasLayout,
+                                {next->if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout=next else canvasLayout=next
+                                    saveCanvas(prefs,portrait,next,shellStyle,canvasTarget)},
+                                {page=canvasBack},onCancel={page=canvasBack},surface=canvasTarget,portrait=portrait,mediaLayout=driveMediaLayout,onMediaChange={next->driveMediaLayout=next;saveDriveMedia(prefs,portrait,shellStyle,next)},rightHandDrive=cockpit.mapFirst)
+                            "Cockpit"->if(modernShell)Column(Modifier.fillMaxSize().testTag("v4-drive")
+                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))){
+                                val gpsStatus=when{locationEnabled==false->"Off";locationEnabled!=true->"Unknown";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";else->"Searching"}
+                                V4DriveStatusBar(HomeQuickState(if(obd.connected)"Connected" else btStatus,wifiActive,gpsStatus,dashboardInfo.weather))
+                                val showTrip=driveCanvasLayout.isVisible(CanvasWidget.TRIP)
+                                val costPerKm by produceState<Double?>(null,showTrip){
+                                    value=if(showTrip)kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                                        val intervals=completedFuelIntervals(VehicleLedgerStore(context).entries())
+                                        val totalKm=intervals.sumOf{it.distanceKm}
+                                        if(totalKm>0)intervals.sumOf{it.cost}/totalKm else null
+                                    }else null
+                                }
+                                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+                                    val viewport=driveCanvasLayout.mapViewport.sanitized()
+                                    val (mapW,mapH)=viewport.fit(maxWidth.value,maxHeight.value)
+                                    sharedMap(Modifier.offset((maxWidth-mapW.dp)*viewport.horizontal,(maxHeight-mapH.dp)*viewport.vertical).size(mapW.dp,mapH.dp))
+                                    // The map keeps its size when the dock hides, rather than
+                                    // recreating the native renderer; widgets gain the freed space.
+                                    val overlayPadding=if(fullScreen)8.dp else 64.dp
+                                    val referenceHeight=maxHeight.value
+                                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(bottom=overlayPadding)){
+                                        CompositionLocalProvider(LocalV4Opacity provides driveCanvasLayout.glassOpacity){
+                                        V4DriveOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,media,{page="Music"},externalActive=externalActive,
+                                            rightHandDrive=cockpit.mapFirst,mediaLayout=driveMediaLayout,
+                                            telemetry=DriveTelemetry(obd.value(0x0C,now.longValue),obd.value(0x05,now.longValue),
+                                                instantFuelEconomy(obd.value(0x0D,now.longValue),obd.value(0x5E,now.longValue)),costPerKm),onRetry=vm::retryFailedRoute,referenceHeight=referenceHeight)
+                                        }
+                                    }
                                 }
                             }else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
@@ -438,7 +527,7 @@ class MainActivity:ComponentActivity(){
                                 onPermission=allowNotifications,onLocation=allowLocation,
                                 onPin={point->saving=Destination("Map pin","",point)},onPit={showPit=true},
                                 original=original,onResume=vm::resumeAfterPit,recovery=if(externalActive)null else recovery,
-                                onRecover={vm.resumeRecoveredJourney();page="Map"},onDiscard=vm::discardRecovery,
+                                onRecover={resumeGoogleRecovery()},onDiscard=vm::discardRecovery,
                                 externalActive=externalActive,onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap,
                                 activeProviders=activeProviders,onSelectProvider=vm::preferExternal,
                                 wifiActive=wifiActive,btConnected=btConnected,
@@ -468,20 +557,26 @@ class MainActivity:ComponentActivity(){
                             }
                             "Map"->if(modernShell)Box(Modifier.fillMaxSize()){
                                 sharedMap(Modifier.fillMaxSize())
-                                val overlayPadding=if(fullScreen)32.dp else 96.dp
+                                val overlayPadding=if(fullScreen)32.dp else 80.dp
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
-                                    V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive)
+                                    val review=visibleReview
+                                    if(review!=null)DestinationReviewPanel(review,valid!=null,
+                                        onStart={if(openGoogleGuidance(review,googleReviewId)){mapReview=null;googleReviewId=null}},
+                                        onSave={if(googleReviewId==null)saving=review},onClose={mapReview=null;googleReviewId=null},
+                                        modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth(),
+                                        allowSave=googleReviewId==null,guidanceAvailable=baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY)
+                                    else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive,onRetry=vm::retryFailedRoute)
                                 }
-                                if(recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen){
+                                if(recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen&&visibleReview==null){
                                     V4Glass(Modifier.align(Alignment.Center).padding(16.dp)){
-                                        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Resume "+recovery?.name.orEmpty(),Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick=vm::resumeRecoveredJourney,enabled=valid!=null){Text("Resume")};TextButton(onClick=vm::discardRecovery){Text("Discard")}}
+                                        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Resume "+recovery?.name.orEmpty(),Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick={resumeGoogleRecovery()},enabled=valid!=null){Text("Resume")};TextButton(onClick=vm::discardRecovery){Text("Discard")}}
                                     }
                                 }
                             }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(recovery!=null&&native.route==null&&!native.busy&&!externalActive){
                                     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),verticalAlignment=Alignment.CenterVertically){
                                         Text("Resume "+recovery?.name.orEmpty(),modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
-                                        TextButton(onClick=vm::resumeRecoveredJourney,enabled=valid!=null){Text("Resume")}
+                                        TextButton(onClick={resumeGoogleRecovery()},enabled=valid!=null){Text("Resume")}
                                         TextButton(onClick=vm::discardRecovery){Text("Discard")}
                                     }
                                 }
@@ -492,7 +587,10 @@ class MainActivity:ComponentActivity(){
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()){
                                     sharedMap(Modifier.fillMaxSize())
-                                    if(!fullScreen&&native.route==null&&!native.busy&&!externalActive&&native.error==null){
+                                    val review=visibleReview
+                                    if(review!=null){
+                                        DestinationReviewPanel(review,valid!=null,onStart={if(openGoogleGuidance(review,googleReviewId)){mapReview=null;googleReviewId=null}},onSave={if(googleReviewId==null)saving=review},onClose={mapReview=null;googleReviewId=null},modifier=Modifier.align(Alignment.TopStart).padding(8.dp).widthIn(max=420.dp).fillMaxWidth(),allowSave=googleReviewId==null,guidanceAvailable=baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY)
+                                    }else if(!fullScreen&&native.route==null&&!native.busy&&!externalActive&&native.error==null){
                                         Column(Modifier.align(Alignment.TopCenter)
                                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                             .padding(horizontal=12.dp,vertical=10.dp).widthIn(max=440.dp),
@@ -520,84 +618,51 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                              }
-                            "Search"->Column(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                if(modernShell&&!searchKeyboard)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Find a destination",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f));TextButton(onClick={page="Saved"}){Text("Saved places")}}
-                                val compact=wide||searchKeyboard
-                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    OutlinedTextField(
-                                        query,{query=it},Modifier.weight(1f).testTag("destination-query"),placeholder={Text("Find a place")},singleLine=true,
-                                        trailingIcon=if(query.isNotEmpty()){{IconButton(onClick={query="";vm.cancelSearch()},modifier=Modifier.size(48.dp)){Text("×",style=MaterialTheme.typography.titleLarge)}}}else null,
-                                        keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
-                                        keyboardActions=KeyboardActions(onSearch={keyboard?.hide();vm.search(query,country=country)})
-                                    )
-                                    Button(onClick={keyboard?.hide();vm.search(query,country=country)},enabled=query.trim().length>=3){Text("Search")}
-                                }
-                                if(!searchKeyboard&&region!=null)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    FilterChip(!worldwide,{worldwide=false},{Text("Region: "+java.util.Locale.Builder().setRegion(region).build().displayCountry)})
-                                    FilterChip(worldwide,{worldwide=true},{Text("Worldwide")})
-                                }
-                                val poiMode=query.trim().length<3&&search.resultQuery in QUICK_POIS.map{it.label}
-                                val currentResults=if(poiMode)search.results.isNotEmpty() else search.matches(query,country)
-                                if(search.busy)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-                                if(!compact||search.error!=null||search.resultHint!=null)Text(search.error?:if(search.busy)"Updating results…" else if(poiMode)listOfNotNull("Showing nearby ${search.resultQuery.lowercase()}",search.resultHint).joinToString(" · ") else if(!currentResults&&query.trim().length>=3)"Previous results — updating" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.labelSmall,maxLines=2)
-                                if(query.trim().length<3&&!searchKeyboard){
-                                    if(homeDestination!=null||workDestination!=null){
-                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            homeDestination?.let{d->FilledTonalButton(onClick={keyboard?.hide();target=d},modifier=Modifier.weight(1f)){Text("Home · ${d.name}",maxLines=1,overflow=TextOverflow.Ellipsis)}}
-                                            workDestination?.let{d->FilledTonalButton(onClick={keyboard?.hide();target=d},modifier=Modifier.weight(1f)){Text("Work · ${d.name}",maxLines=1,overflow=TextOverflow.Ellipsis)}}
-                                        }
+                            "Search"->LazyColumn(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 8.dp).testTag("destination-results"),
+                                verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(top=8.dp,bottom=84.dp)){
+                                item{
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                        Text("Find destination",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f))
+                                        TextButton(onClick={page="Saved"},modifier=Modifier.heightIn(min=48.dp)){Text("Saved places")}
                                     }
-                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                        QUICK_POIS.forEach{poi->
-                                            AssistChip(onClick={keyboard?.hide();vm.searchPoi(poi,country=country)},label={Text(poi.label)})
+                                    LumaAction(if(query.isBlank())"Search Google Places" else "Search shared destination",
+                                        {openGoogleSearch(query)},Modifier.fillMaxWidth().heightIn(min=56.dp).testTag("destination-query"),
+                                        enabled=baseMaps.googleKeyReady&&baseMaps.playServices&&!externalActive,primary=true)
+                                    if(!baseMaps.googleKeyReady||!baseMaps.playServices)Text(baseMaps.availability.message,style=MaterialTheme.typography.bodyMedium)
+                                    if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY)
+                                        Text(baseMaps.guidanceAvailability.message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                item{
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        listOf("AUTO" to "Worldwide","IN" to "India").forEach{(key,label)->
+                                            FilterChip(searchRegion==key,{searchRegion=key;prefs.edit().putString("search_region_v2",key).apply()},{Text(label)})
                                         }
                                     }
                                 }
-                                LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("destination-results"),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                                    if(query.trim().length<3&&!poiMode&&!search.busy&&recents.isNotEmpty()){
-                                        item{
-                                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                                Text("Recent destinations",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.weight(1f))
-                                                TextButton(onClick=vm::clearRecents){Text("Clear")}
-                                            }
-                                        }
-                                        items(recents,key={d->"recent:${d.point.lat},${d.point.lon}"}){d->
-                                            Card(Modifier.fillMaxWidth()){
-                                                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                                    Column(Modifier.weight(1f).clickable{keyboard?.hide();target=d}){
-                                                        Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                                        if(d.address.isNotBlank())Text(d.address,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                                    }
-                                                    TextButton(onClick={keyboard?.hide();target=d}){Text("Go")}
-                                                }
-                                            }
+                                item{
+                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        homeDestination?.let{d->FilledTonalButton(onClick={target=d},modifier=Modifier.heightIn(min=48.dp)){Text("Home")}}
+                                        workDestination?.let{d->FilledTonalButton(onClick={target=d},modifier=Modifier.heightIn(min=48.dp)){Text("Work")}}
+                                        QUICK_POIS.forEach{poi->FilledTonalButton(onClick={openGoogleSearch(poi.query)},enabled=baseMaps.googleKeyReady&&baseMaps.playServices&&!externalActive,modifier=Modifier.heightIn(min=48.dp)){Text(poi.label)}}
+                                    }
+                                }
+                                if(recents.isNotEmpty()){
+                                    item{
+                                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                            Text("Previous destinations",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                                            TextButton(onClick=vm::clearRecents,modifier=Modifier.heightIn(min=48.dp)){Text("Clear")}
                                         }
                                     }
-                                    items(search.results.distinctBy{it.point},key={d->"${d.point.lat},${d.point.lon}"}){d->
-                                        Card(Modifier.fillMaxWidth()){
-                                            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                                Column(Modifier.weight(1f).clickable(enabled=currentResults){keyboard?.hide();target=d}){
-                                                    Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                                    Text(d.address,style=MaterialTheme.typography.labelSmall,maxLines=if(compact)1 else 2,overflow=TextOverflow.Ellipsis)
-                                                    search.corridorDistances[d.point]?.let{hit->
-                                                        Text(
-                                                            "${formatDistance(hit.aheadM)} ahead · ${formatDistance(hit.straightLineFromRouteM)} off route",
-                                                            style=MaterialTheme.typography.labelSmall,
-                                                            color=MaterialTheme.colorScheme.primary,
-                                                            maxLines=1,
-                                                            overflow=TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
-                                                TextButton(onClick={keyboard?.hide();target=d},enabled=currentResults){Text("Go")}
-                                                if(!searchKeyboard)TextButton(onClick={saving=d},enabled=currentResults){Text("Save")}
+                                    items(recents,key={d->"recent:" + d.point.lat + "," + d.point.lon}){d->
+                                        Row(Modifier.fillMaxWidth().clickable{target=d}.heightIn(min=56.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                                            Column(Modifier.weight(1f)){
+                                                Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                                if(d.address.isNotBlank())Text(d.address,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                                             }
+                                            TextButton(onClick={target=d},modifier=Modifier.heightIn(min=48.dp)){Text("Review")}
                                         }
+                                        HorizontalDivider()
                                     }
-                                    if(search.results.isNotEmpty()&&!searchKeyboard)item{Text(
-                                        if(search.source==SearchSource.PHOTON)"Search data © OpenStreetMap contributors · Photon" else "Saved on this device",
-                                        style=MaterialTheme.typography.labelSmall
-                                    )}
                                 }
                             }
                             "Saved"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -623,7 +688,7 @@ class MainActivity:ComponentActivity(){
                             else->key(settingsSectionName){LazyColumn(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 0.dp).testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     if(settingsSection!=null)TextButton(onClick={settingsSectionName=""}){Text("‹ Back")}
-                                    Text(settingsSection?.title?:if(modernShell)"Control centre" else "Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
+                                    Text(settingsSection?.title?:"Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
                                 }}
                                 when(settingsSection){
                                     null->{
@@ -649,21 +714,21 @@ class MainActivity:ComponentActivity(){
                                             Text("Design language",style=MaterialTheme.typography.titleLarge)
                                             ShellStylePicker(shellStyle){style->shellStyle=style;prefs.edit().putString("shell_style",style.name).putBoolean("v4_design_selected",true).apply()}
                                         }
-                                        item{Text("Display mode",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ThemeMode.entries.forEach{mode->FilterChip(themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},{Text(mode.label)},enabled=canStyle)}}}
+                                        item{Text("Display mode",style=MaterialTheme.typography.titleLarge);FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ThemeMode.entries.forEach{mode->LumaChoice(mode.label,themeMode==mode,{themeMode=mode;prefs.edit().putString("theme_mode",mode.name).apply()},enabled=canStyle)}}}
                                         item{Text("Ambient colours",style=MaterialTheme.typography.titleLarge)
                                             AmbientColorPicker(palette,canStyle){next->palette=next;prefs.edit().putInt("palette",next).apply()}
                                         }
                                     }
                                     SettingsSection.COCKPIT->{
                                         item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Hide controls after 5 seconds. Touch or press Back to reveal; map gestures do not trigger a resize.",style=MaterialTheme.typography.bodySmall)}
+                                            Column(Modifier.weight(1f)){Text("Auto full screen",style=MaterialTheme.typography.titleMedium);Text("Hide the dock after 10 seconds. Touch or press Back to reveal; Drive media and essential instruments stay available.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(autoImmersive,{autoImmersive=it;prefs.edit().putBoolean("auto_immersive",it).apply()})
                                         }}
                                         item{Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
                                             Text("Driver side ergonomics",style=MaterialTheme.typography.titleMedium)
                                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                                FilterChip(selected=cockpit.mapFirst,onClick={saveCockpit(cockpit.copy(mapFirst=true))},label={Text("Right-hand drive (RHD)")})
-                                                FilterChip(selected=!cockpit.mapFirst,onClick={saveCockpit(cockpit.copy(mapFirst=false))},label={Text("Left-hand drive (LHD)")})
+                                                LumaChoice("Right-hand drive (RHD)",cockpit.mapFirst,{saveCockpit(cockpit.copy(mapFirst=true))})
+                                                LumaChoice("Left-hand drive (LHD)",!cockpit.mapFirst,{saveCockpit(cockpit.copy(mapFirst=false))})
                                             }
                                             Text("Places speed, guidance, and media controls on the side nearest the driver in Signature split.",style=MaterialTheme.typography.bodySmall)
                                         }}
@@ -671,14 +736,17 @@ class MainActivity:ComponentActivity(){
                                             Text("Night map dimming",style=MaterialTheme.typography.titleMedium)
                                             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                                 MAP_NIGHT_DIM_PRESETS.forEach{pct->
-                                                    FilterChip(selected=mapNightDim==pct,onClick={saveMapNightDim(pct)},label={Text(if(pct==0)"Off" else "$pct%")})
+                                                    LumaChoice(if(pct==0)"Off" else "$pct%",mapNightDim==pct,{saveMapNightDim(pct)})
                                                 }
                                             }
                                             Text("Reduces glare from dark-mode map tiles on night highways while keeping markers and controls bright.",style=MaterialTheme.typography.bodySmall)
                                         }}
 
-                                        if(modernShell)item{Button(onClick={page="HomeEditor"},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Customize Home layout")}}
-                                        if(modernShell)item{Button(onClick={page="Canvas"},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Luma Canvas · customise map widgets")}}
+                                        if(modernShell)item{LumaAction("Customize Home layout",{page="HomeEditor"},Modifier.fillMaxWidth(),primary=true)}
+                                        if(modernShell)item{
+                                            LumaAction("Customize Navigation layout",{editCanvas(CanvasSurface.MAP)},Modifier.fillMaxWidth(),primary=true)
+                                            LumaAction("Customize Drive layout",{editCanvas(CanvasSurface.DRIVE)},Modifier.fillMaxWidth())
+                                        }
                                         if(!modernShell)item{Text("Cockpit design",style=MaterialTheme.typography.titleLarge)}
                                         // Keep each selectable family in its own lazy item. Large nested
                                         // columns made off-screen options expensive and awkward to scroll.
@@ -691,13 +759,14 @@ class MainActivity:ComponentActivity(){
                                         if(!modernShell)item{OutlinedButton(onClick={editCockpit=true}){Text("Customize cockpit and music")}}
                                     }
                                     SettingsSection.NAVIGATION->{
-                                        item{MapProviderSettings(baseMaps)}
+                                        if(BuildConfig.GOOGLE_NAVIGATION_PREVIEW)item{
+                                            Text("Google Navigation + Places SDK preview",style=MaterialTheme.typography.titleMedium)
+                                            Text(if(BuildConfig.MAPS_CONFIGURED)"Google key injected; service authorization still needs verification." else "Google API key not injected in this build.",style=MaterialTheme.typography.bodySmall)
+                                            Button(onClick={activity.startActivity(android.content.Intent(activity,GoogleNavPreviewActivity::class.java).putExtra("right_hand_drive",cockpit.mapFirst))},enabled=!nativeActive&&!externalActive){Text("Open Google SDK preview")}
+                                        }
+                                        item{MapProviderSettings(baseMaps,native.route?.source)}
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
-                                        item{OfflinePanel(!nativeActive)}
-                                        item{RoutePreferenceControls(options,vm::setOptions)}
-                                        item{ExternalProviderControls(preferred,vm::preferExternal,listenerConnected=connected,onEnableAccess=allowNotifications)}
-                                        item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Native voice guidance");Switch(checked=voiceEnabled,onCheckedChange=vm::setVoiceEnabled)}}
-                                        item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
+                                        item{Text("Routes, voice guidance and rerouting are managed by Google Navigation SDK when authorized. No alternate online or offline router is used.",style=MaterialTheme.typography.bodyMedium)}
                                     }
                                     SettingsSection.MUSIC->{
                                         
@@ -709,12 +778,11 @@ class MainActivity:ComponentActivity(){
                                         item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
                                     }
                                     SettingsSection.PERFORMANCE->{
-                                        item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
-                                        item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Experimental texture renderer");Text("Optional TextureView renderer, applied on next map creation. Default uses the lightweight SurfaceView. Optical effects are paused for stability testing.",style=MaterialTheme.typography.bodySmall)}
-                                            Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("experimental_map_optics",it).apply()},enabled=device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=31)
-                                        }}
-                                        item{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Animated startup");Switch(startupEnabled,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()})}}
+                                        item{Text("LumaOS ${edition.label}",style=MaterialTheme.typography.titleMedium)}
+                                        if(edition==BuildEdition.LITE)item{Text("Lite: optional motion disabled; shared navigation, media and OBD remain available.",style=MaterialTheme.typography.bodySmall)}
+                                        else item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
+                                        item{Text("Google map imagery remains unmodified. Water Drop optics apply to eligible launcher surfaces and artwork.",style=MaterialTheme.typography.bodySmall)}
+                                        item{LumaToggle("Animated startup",startupEnabled&&edition!=BuildEdition.LITE,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()},Modifier.fillMaxWidth(),enabled=edition!=BuildEdition.LITE)}
                                     }
                                     SettingsSection.PERMISSIONS->{
                                         item{
@@ -824,7 +892,7 @@ class MainActivity:ComponentActivity(){
                 // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
                 val duration=if(overlayMap&&motionBudget.level>0)200 else 0
-                val dockReserve=if(fullScreen||overlayMap||searchKeyboard||modernShell&&page in setOf("Home","Map","Cockpit"))0.dp else if(modernShell)68.dp else if(side)68.dp else dockHeight
+                val dockReserve=if(fullScreen||overlayMap||searchKeyboard||modernShell&&page in setOf("Home","Map","Cockpit","Canvas","HomeEditor"))0.dp else if(modernShell)68.dp else if(side)68.dp else dockHeight
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 // Reserve visible bars once for both the dock and page. Descendants inherit
                 // consumed insets. Keep the immersive map stable during transient swipes.
@@ -837,7 +905,7 @@ class MainActivity:ComponentActivity(){
                     val startCutout=cutout.calculateStartPadding(direction)
                     val endCutout=cutout.calculateEndPadding(direction)
                     val showPersistentGuidance=!modernShell&&(nativeActive||externalActive)&&page !in setOf("Home","Cockpit","Map","Search")
-                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map","Cockpit","Music")
+                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map","Cockpit","Music","Canvas","HomeEditor")
                     content(Modifier.fillMaxSize().padding(
                         top=if(showPersistentGuidance)92.dp else if(showV4Header)48.dp else 0.dp,
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve+if(dockReserve>0.dp)startCutout else 0.dp else 0.dp,
@@ -873,10 +941,10 @@ class MainActivity:ComponentActivity(){
                             Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(if(left)WindowInsetsSides.Start else WindowInsetsSides.End))){PremiumDock(pages,page,true,selectPage,edgeStart=left)}
                         }
                     }else{
-                        AnimatedVisibility(visible=!fullScreen&&!searchKeyboard&&(!modernShell||page!="Home"),modifier=Modifier.align(Alignment.BottomCenter),
+                        AnimatedVisibility(visible=!fullScreen&&!searchKeyboard&&(!modernShell||page !in setOf("Home","Canvas","HomeEditor")),modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=if(page=="Map"||page=="Cockpit")28.dp else 0.dp))
+                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(bottom=if(page=="Map"||page=="Cockpit")4.dp else 0.dp))
                             else Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }
@@ -904,17 +972,12 @@ class MainActivity:ComponentActivity(){
             }){Text(if(explicitSharedCoordinates(place)!=null)"Review location" else "Search on LumaOS")}},
             dismissButton={TextButton(onClick={PhoneLink.dismissDestination()}){Text("Dismiss")}})}
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
-            Text(if(modernShell)"Route to destination" else "Choose navigation provider")
-            TextButton(onClick={vm.recordRecent(d);vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text(if(modernShell)"Start LumaOS navigation" else "LumaOS · native route")}
-            if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
-            listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
-                TextButton(onClick={
-                    val lat=d.point.lat;val lon=d.point.lon
-                    val uri=when(p){Provider.GOOGLE->Uri.parse("google.navigation:q=$lat,$lon");Provider.WAZE->Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes");else->Uri.parse("geo:$lat,$lon?q=$lat,$lon")}
-                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.recordRecent(d);vm.pauseNativeForExternal();vm.preferExternal(p);target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
-                }){Text(p.label)}
-            }
-            if(externalActive)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)
+            Text("Google destination")
+            if(reviewAllowed)TextButton(onClick={googleReviewId=null;mapReview=d;target=null;page="Map";immersive=false;revealEpoch++},modifier=Modifier.heightIn(min=48.dp).testTag("review-destination")){Text("Show on map")}
+            TextButton(onClick={target=null;saving=d},modifier=Modifier.heightIn(min=48.dp)){Text("Save destination")}
+            TextButton(onClick={if(openGoogleGuidance(d))target=null},modifier=Modifier.heightIn(min=48.dp),enabled=!externalActive&&baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY){Text("Start Google guidance")}
+            if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY)Text(baseMaps.guidanceAvailability.message,style=MaterialTheme.typography.bodySmall)
+            if(externalActive)Text("End other active guidance first.",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick={target=null}){Text("Close")}})}
         if(editCockpit)CockpitEditor(cockpit,::saveCockpit,{preset->
             saveCockpit(if(preset==CockpitPreset.PERSONAL&&cockpitStore.hasPersonal())cockpitStore.load("personal_")else presetConfig(preset,cockpit))

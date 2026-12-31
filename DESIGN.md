@@ -1,0 +1,23 @@
+# LumaOS visual system
+
+Companion to PRODUCT.md. Source of runtime tokens: `ui/design/LumaTokens.kt`, `ui/Theme.kt`, `ui/design/LumaSurface.kt`, `ui/design/LumaControls.kt`, `ui/LumaV4Screens.kt`, `ui/V4Canvas.kt`. Prior implementation details are in docs/LUMAOS-5-DESIGN-MIGRATION.md. This document establishes the permanent design contract, not a claim that all surfaces already meet it.
+
+## Design intent
+An original premium instrument panel, not a generic SaaS dashboard: a coherent road-first landscape, calm negative space only where it improves readability, clearly bounded glanceable information. Use a single primary number or action as the anchor (speed in Drive, immediate manoeuvre in guidance, track controls in Music). Prefer full-bleed map/artwork, optical alignment and a clear content grid. No nested layers for their own sake.
+
+## Theme identities
+- **Retro VFD**: black/near-black field, authentic restrained amber or phosphor, monospaced tabular instrument values, wireframe icons, hard cuts, thin functional boundaries, low glow; physical instrument motion, not a cheap neon imitation.
+- **Material 3 Expressive**: neutral graphite and selected OEM accent, layered tonal planes, distinctive asymmetric shapes, legible expressive sans and filled functional icons; selectively expressive movement. Avoid a ubiquitous blue-purple undertone. 
+- **Water Drop**: true dark base (Emerald/Monochrome retain AMOLED black), neutral translucent optical planes, restrained edge highlights, curved geometry, intentional depth and quiet motion. Refraction only where the underlying content is owned/allowed and actually sampled. Do not capture or distort Google map imagery, its controls, branding or attribution. On API 28/Lite use stable static material. Media/image refraction is not proof of live app-wide refraction.
+- Day mode must preserve contrast and each theme's geometry/material identity; not an inverted screenshot. Preserve manufacturer defaults (Škoda Emerald/silver/black). Use accent selectively for semantic state, not every surface.
+
+## Shared hierarchy
+- Use an 8dp major grid with 4dp optical adjustments. Prefer 16–24dp screen insets (adjust to safe cutouts), 8–16dp related controls. Avoid arbitrary gaps from nested padding. Every major area must have an actual purpose.
+- Use the bundled LumaSans for primary text, digits with tabular metrics, LumaMono for VFD instrument values. Typography levels should be driven by task: primary display, section title, body, supporting label. On 1280×800, text must remain readable at actual dashboard distance; verify Android font scaling.
+- At least 48dp hit targets, preferably 56–72dp for frequently used navigation and music actions. Never scale controls below usable size. Use icons only when recognizable, pair unfamiliar shapes with functional text/content descriptions. Never obscure Google attribution or navigation.
+- Theme controls: VFD cut geometry, M3 filled/asymmetric, glass optical geometry with a static fallback. No universal pill treatment. One active/primary CTA per group; secondary actions calmer.
+- Large Previous, Play/Pause, Next; speedometer, next manoeuvre, distance and ETA stay usable in portrait/landscape. Do not animate or arrange controls while the user is driving. Layout editing requires safe explicit parked state; saving/reset is deliberate.
+- Home may use intentional framed groups for launcher shortcuts. Drive and Map route hierarchy dominate; dock/media may overlay only if map remains visible. Settings use grouped rows and collapsible sections, not nested card grids. Vehicle shows observed data or explicit unavailable state. Control Centre uses meaningful toggles with real permission outcomes.
+
+## Review
+For each significant change, audit existing symptoms and source, choose an original design direction and appropriate native reference, implement, capture actual rendered screenshots on representative sizes and themes, inspect hierarchy/spacing/typography/geometry, motion, accessibility, and performance. Correct defects; record actual evidence and missing validation in DESIGN_AUDIT.md. No invented screenshots, no declarations of visual completeness from CI. Prefer native Compose, Canvas, Path, AGSL, platform widgets rather than imported web components.

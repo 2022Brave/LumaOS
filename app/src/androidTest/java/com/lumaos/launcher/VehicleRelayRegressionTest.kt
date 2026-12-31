@@ -21,6 +21,8 @@ class VehicleRelayRegressionTest {
                 assertFalse(ObdBridge.localState.value.connected)
                 assertEquals(1800f,ObdBridge.state.value.value(0x0C,now)!!,0f)
                 assertNull(ObdBridge.state.value.value(0x0D,now))
+                assertEquals(1,ObdBridge.state.value.health(now).live)
+                assertEquals(1,ObdBridge.state.value.health(now).stale)
                 ObdBridge.phoneSnapshot(null)
                 assertFalse(ObdBridge.state.value.connected)
                 assertNull(ObdBridge.state.value.value(0x0C,now))

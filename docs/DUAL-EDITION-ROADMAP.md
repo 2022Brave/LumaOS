@@ -1,6 +1,6 @@
 # LumaOS future editions
 
-Approved direction: two separate APKs in the future, one optimized for Blaupunkt Palm Bay 1000 and one for modern high-end phones and tablets. Do not fork the repository or duplicate navigation, OBD, media, phone-link, persistence or signing logic. Current v4.4.x continues using the universal app and adaptive runtime policies until the field acceptance gates pass.
+Approved direction: two separate APKs in the future, one optimized for Blaupunkt Palm Bay 1000 and one for modern high-end phones and tablets. Do not fork the repository or duplicate navigation, OBD, media, phone-link, persistence or signing logic. 4.4.8 adds separately compiled Lite and Ultra debug test APKs from one module. Production still uses Universal and its existing signing/OTA until field acceptance gates pass.
 
 | | Head-unit edition (Lite) | High-end edition (Ultra) |
 | --- | --- | --- |
@@ -25,4 +25,9 @@ Provision future Gradle product flavors from one application module or shared :c
 4. Supported read-only OBD PIDs and stable concurrent phone/OBD connections; unavailable readings remain unavailable.
 5. Measure sustained frame pacing, CPU/GPU/thermal behavior and audio, then select edition defaults. Keep Lite usable when Google Play services or newer rendering APIs are absent.
 
-This is an architecture plan only: no flavor, new app identity, signing change or alternate APK has yet been created.
+4.4.8 candidate: Gradle property `lumaEdition=lite|ultra` selects the debug build only; CI builds separate named APK artifacts. No new production application ID, signing change, or alternate OTA channel. See V448_FIELD_TEST.md.
+
+## 4.4.9 packaging candidate
+- The same Gradle edition property now controls release artifact naming and installs an explicit edition marker in the application manifest. CI validates release packaging for both editions without signing or publishing; test APKs remain debug builds.
+- The updater resolves only the matching edition artifact and checksum (Universal: `LumaOS-VERSION.apk`; Lite/Ultra: `LumaOS-VERSION-lite.apk` / `LumaOS-VERSION-ultra.apk`). Download metadata, archive manifest edition, package, version, hash and pinned signer must agree. Legacy unmarked artifacts are accepted only by Universal. No automatic fallback to another edition.
+- Current stable Universal workflow stays unchanged. Publishing additional editions requires an approved release process, matching signed APKs/checksums and physical acceptance. Same package means mutually exclusive installs, not side-by-side. An intentional manual same-key edition transition may be possible; automatic OTA never crosses editions.

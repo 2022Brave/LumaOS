@@ -18,6 +18,11 @@ class PerformancePolicyTest{
         assertEquals(1,budget.level)
         assertNull(refreshHint(28,headUnit,budget))
     }
+    @Test fun missingMemoryReportUsesConservativeBudget(){
+        val device=high.copy(memoryMb=0)
+        val budget=PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,device,true)
+        assertEquals(60f,budget.refreshHz,0f);assertEquals(1,budget.level);assertNull(refreshHint(35,device,budget))
+    }
     @Test fun motionReduced(){assertEquals(0,PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,high.copy(systemAnimations=false),true).level);assertEquals(1,PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,high,false).level);assertEquals(2,PerformancePolicy.select(PerformanceMode.BALANCED,MotionMode.CINEMATIC,high,true).level)}
     @Test fun thermalDerating(){
         val warm=PerformancePolicy.select(PerformanceMode.ULTRA,MotionMode.CINEMATIC,high.copy(thermal=2),true)

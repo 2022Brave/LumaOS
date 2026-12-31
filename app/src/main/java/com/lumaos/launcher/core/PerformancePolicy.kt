@@ -17,7 +17,7 @@ fun refreshHint(api:Int, device:DeviceBudget, budget:MotionBudget):Float? {
 
 object PerformancePolicy{
     fun select(mode:PerformanceMode,motion:MotionMode,device:DeviceBudget,stationary:Boolean):MotionBudget{
-        val constrained=device.lowRam||device.memoryMb in 1L..4096L||device.memoryPressure||device.reportedThermal==null||device.powerSave||device.thermal>=3
+        val constrained=device.lowRam||device.memoryMb<=4096L||device.memoryPressure||device.reportedThermal==null||device.powerSave||device.thermal>=3
         val limit=when{
             device.thermal>=2->60f
             constrained||mode==PerformanceMode.ECO||mode==PerformanceMode.BALANCED->60f
@@ -28,9 +28,9 @@ object PerformancePolicy{
         val refresh=rates.filter{it<=limit+0.1f}.maxOrNull()?:rates.minOrNull()?:60f
         val requested=when(motion){MotionMode.MINIMAL->0;MotionMode.FLUID->1;MotionMode.EXPRESSIVE->2;MotionMode.CINEMATIC->3;MotionMode.ADAPTIVE->if(constrained)1 else 3}
         val cap=when{
-            !device.systemAnimations||device.thermal>=4->0
+            !device.systemAnimations||device.thermal>=4||mode==PerformanceMode.ECO->0
             device.thermal>=2->1
-            constrained||mode==PerformanceMode.ECO->1
+            constrained->1
             !stationary->1
             mode==PerformanceMode.BALANCED->2
             else->3
@@ -67,3 +67,7 @@ class ThermalRecovery(private val recoveryMs:Long=30000L){
 /** Keep camera easing separate from shell transitions. Active navigation can use
  * one short native camera animation without re-enabling expensive UI effects. */
 fun mapCameraMotionLevel(budget:MotionBudget):Int=budget.level.coerceIn(0,1)
+
+/** Fast input feedback, slower restrained release; constrained paths snap. */
+fun controlFeedbackDuration(decorativeAllowed:Boolean,pressed:Boolean):Int =
+    if(!decorativeAllowed)0 else if(pressed)90 else 180

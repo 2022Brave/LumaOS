@@ -45,9 +45,65 @@ jobs:
           name: LumaOS-instrumentation-apk
           path: app/build/outputs/apk/androidTest/debug/*.apk
           if-no-files-found: error
+  edition-apks:
+    if: github.repository == '2022Brave/LumaOS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [lite, ultra]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile edition, unsigned release packaging and JVM tests
+        run: bash gradlew --no-daemon -PlumaEdition=${{ matrix.edition }} :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+      - name: Validate release identity and edition metadata (no signing or publication)
+        shell: bash
+        env:
+          EDITION: ${{ matrix.edition }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          AAPT="$(find "$SDK/build-tools" -type f -name aapt | sort -V | tail -n1)"
+          test -x "$AAPT"
+          bash scripts/check-edition-apk.sh "$AAPT" "$EDITION" app/build/outputs/apk/release/*-"$EDITION".apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LumaOS-${{ matrix.edition }}-field-test-apk
+          path: app/build/outputs/apk/debug/*-${{ matrix.edition }}.apk
+          if-no-files-found: error
+  google-navigation-preview:
+    if: github.repository == '2022Brave/LumaOS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [lite, ultra]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile keyless SDK preview (no navigation service calls)
+        run: bash gradlew --no-daemon -PlumaGoogleNavigation=true -PlumaEdition=${{ matrix.edition }} :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LumaOS-google-navigation-preview-${{ matrix.edition }}-keyless
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
   android-runtime:
     needs: verify
-    if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate'))
+    if: github.repository == '2022Brave/LumaOS' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/lumaos-2-release-candidate') || startsWith(github.ref, 'refs/heads/feature/lumaos-5-canvas-optics'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -136,6 +192,17 @@ jobs:
           EMU_PID=$!
           cleanup(){
             rc=$?
+            mkdir -p "$RUNNER_TEMP/luma-visual-audit"
+            FILES=$(timeout 15 adb shell run-as com.lumaos.launcher.debug ls files/visual-audit 2>/dev/null | tr -d '\r' || true)
+            for f in $FILES; do
+              [[ "$f" == *.png ]] || continue
+              timeout 15 adb exec-out run-as com.lumaos.launcher.debug cat "files/visual-audit/$f" > "$RUNNER_TEMP/luma-visual-audit/$f" 2>/dev/null || rm -f "$RUNNER_TEMP/luma-visual-audit/$f"
+            done
+            SHOT_COUNT=$(find "$RUNNER_TEMP/luma-visual-audit" -maxdepth 1 -name '*.png' | wc -l)
+            echo "Android API $TEST_API: captured $SHOT_COUNT visual audit screenshots" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$SHOT_COUNT" -eq 0 ]]; then
+              echo "::warning::No visual audit screenshots pulled on API $TEST_API"
+            fi
             if [[ "$rc" != 0 ]]; then
               echo "::error::Emulator or instrumentation failed (exit $rc)"
               tail -n 200 "$LOG" || true
@@ -168,6 +235,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          adb shell settings put secure immersive_mode_confirmations confirmed || true
           # Reuse the exact APK pair compiled by verify; no second Gradle/plugin resolution.
           [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "$TEST_API" ]]
           # API 28's portrait base rotates to the reported head-unit 1280x800,
@@ -199,6 +267,13 @@ jobs:
           PASSED=$(awk '/^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$/ {n++} END {print n+0}' "$REPORT")
           [[ "$PASSED" -ge 10 ]] || { echo "::error::Expected at least ten instrumentation tests, got $PASSED"; exit 1; }
           echo "Android API $TEST_API: $PASSED instrumentation tests passed" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve visual audit screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-audit-api-${{ matrix.api }}
+          path: ${{ runner.temp }}/luma-visual-audit/*.png
+          if-no-files-found: warn
       - name: Preserve Android test reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -270,6 +345,7 @@ jobs:
       - name: Build signed release and verify package, version and pinned certificate
         if: steps.release_gate.outputs.build == 'true'
         env:
+          RELEASE_PUBLISH: ${{ steps.release_gate.outputs.publish }}
           LUMAOS_MAPS_API_KEY: ${{ secrets.LUMAOS_MAPS_API_KEY }}
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
@@ -296,8 +372,11 @@ jobs:
           if [[ -n "${LUMAOS_MAPS_API_KEY:-}${MAPS_API_KEY:-}${GOOGLE_MAPS_API_KEY:-}" ]]; then
             echo "Google Maps Android key provided for release (value not logged)." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::Google Maps Android key not configured; release uses free maps by default"
-            echo "Google Maps Android key missing; free map fallback remains available." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Google Maps Android key not configured; maps and search are unavailable"
+            echo "Google Maps Android key missing; Google-only candidate has no fallback." >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$RELEASE_PUBLISH" == "true" ]]; then
+              echo "::error::Refusing to publish Google-only OTA without a configured API key"; exit 1
+            fi
           fi
           bash gradlew --no-daemon :app:assembleRelease
           VERSION=$(sed -n "s/^[[:space:]]*versionName '\\([0-9.]*\\)'[[:space:]]*$/\\1/p" app/build.gradle)

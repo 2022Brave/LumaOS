@@ -16,6 +16,9 @@ class LiveOpticsTest{
         assertFalse(mapGlassCaptureAllowed(35,1,800,600,true,false))
         assertFalse(mapGlassCaptureAllowed(35,3,800,600,true,true))
         assertFalse(mapGlassCaptureAllowed(35,3,2000,1000,true,false))
+        assertTrue(mapGlassCaptureAllowed(35,3,1440,3200,true,false,mapOpticalPixelBudget(8192L)))
+        assertFalse(mapGlassCaptureAllowed(35,3,1440,3200,true,false,mapOpticalPixelBudget(4096L)))
+        assertFalse(mapGlassCaptureAllowed(35,3,3400,3000,true,false,Long.MAX_VALUE))
     }
     @Test fun viewportResizeCanForceSameFixFraming(){
         val tracker=MapTracking()

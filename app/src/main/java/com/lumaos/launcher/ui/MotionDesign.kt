@@ -25,12 +25,28 @@ import com.lumaos.launcher.core.*
 import kotlinx.coroutines.delay
 
 val LocalMotionBudget=compositionLocalOf{MotionBudget(1,60f)}
+
+/** Native Compose timing curves shared across bounded interaction feedback. */
+internal val LumaContinuityEasing=CubicBezierEasing(.22f,1f,.36f,1f)
+internal val LumaPressEasing=CubicBezierEasing(.2f,0f,0f,1f)
+
+@Composable internal fun decorativeMotionAllowed():Boolean =
+    LocalV4DecorativeMotion.current && LocalMotionBudget.current.level>=2 &&
+        LocalShellStyle.current!=ShellStyle.RETRO
+
+@Composable internal fun feedbackSpec(pressed:Boolean):FiniteAnimationSpec<Float>{
+    val duration=controlFeedbackDuration(decorativeMotionAllowed(),pressed)
+    return if(duration==0)snap() else tween(duration,easing=if(pressed)LumaPressEasing else LumaContinuityEasing)
+}
+/** Theme physics with a hard performance gate. Thermal/Eco/reduced motion always win. */
 @Composable fun <T> motionSpec():FiniteAnimationSpec<T>{
-    return when(LocalMotionBudget.current.level){
-        0->snap()
-        1->tween(140,easing=CubicBezierEasing(0.22f,1f,0.36f,1f))
-        2->spring(dampingRatio=0.88f,stiffness=Spring.StiffnessMedium)
-        else->spring(dampingRatio=0.76f,stiffness=Spring.StiffnessMediumLow)
+    val level=LocalMotionBudget.current.level
+    val spec=com.lumaos.launcher.ui.design.lumaTokens().motion
+    return when{
+        level==0->snap()
+        spec.kind==com.lumaos.launcher.ui.design.MotionKind.LINEAR->tween(spec.durationMs,easing=LinearEasing)
+        level==1->tween(spec.durationMs,easing=LumaContinuityEasing)
+        else->spring(dampingRatio=spec.damping,stiffness=spec.stiffness)
     }
 }
 @Composable fun StartupReveal(onFinished:()->Unit,modifier:Modifier=Modifier){
@@ -39,7 +55,7 @@ val LocalMotionBudget=compositionLocalOf{MotionBudget(1,60f)}
     val finish by rememberUpdatedState(onFinished)
     val accent=MaterialTheme.colorScheme.primary
     LaunchedEffect(Unit){
-        if(budget.level>0)progress.animateTo(1f,tween(if(budget.level==1)280 else 520,easing=CubicBezierEasing(0.22f,1f,0.36f,1f)))
+        if(budget.level>0)progress.animateTo(1f,tween(if(budget.level==1)280 else 520,easing=LumaContinuityEasing))
         finish()
     }
     Box(modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center){

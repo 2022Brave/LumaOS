@@ -32,4 +32,12 @@ class SearchRankingTest{
         assertTrue(localSearchResults("airport delhi",saved,null).isEmpty())
     }
     @Test fun mapAndCockpitUseOverlayReveal(){assertTrue(immersiveOverlayPage("Map"));assertTrue(immersiveOverlayPage("Cockpit"));assertFalse(immersiveOverlayPage("Settings"));assertFalse(revealAfterGesture(true,true));assertTrue(revealAfterGesture(true,false))}
+
+    @Test fun autoNeverUsesDeviceLocaleAsCountryFilter(){
+        assertNull(explicitSearchCountry("AUTO"))
+        assertNull(explicitSearchCountry("WORLDWIDE"))
+        assertEquals("IN",explicitSearchCountry("in"))
+        assertEquals("US",explicitSearchCountry("US"))
+        assertNull(explicitSearchCountry("XX"))
+    }
 }

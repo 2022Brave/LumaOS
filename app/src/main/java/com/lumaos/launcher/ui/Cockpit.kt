@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -55,7 +56,9 @@ fun CockpitScreen(
     val latestRich by rememberUpdatedState(rich)
     val latestPermission by rememberUpdatedState(onPermission)
     val latestLaunchPlayer by rememberUpdatedState(onLaunchPlayer)
-    val localMap=remember{movableContentOf<Modifier>{m->paneState.SaveableStateProvider("cockpit-map"){LiveMap(latestFix,latestRoute,m,onPin=latestPin)}}}
+    val mapContext=LocalContext.current
+    val localController=remember(mapContext){BaseMapController(mapContext)}
+    val localMap=remember{movableContentOf<Modifier>{m->paneState.SaveableStateProvider("cockpit-map"){ProviderMap(localController,latestFix,null,m,null,latestPin)}}}
     val retainedMap=sharedMap?:localMap
     val retainedMedia=remember{movableContentOf<Modifier,Boolean>{m,compact->paneState.SaveableStateProvider("cockpit-media"){MusicPanel(latestMedia,latestStyle,latestRich,compact,latestPermission,m.orientationReflow(horizontal=false),onLaunchPlayer=latestLaunchPlayer)}}}
     CompositionLocalProvider(LocalJoinedCockpit provides true){

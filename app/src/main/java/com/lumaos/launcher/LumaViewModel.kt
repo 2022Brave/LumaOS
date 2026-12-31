@@ -33,7 +33,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var lastQueryAt=-3000L
     private val photon=Photon()
     private val routing=Routing(OfflineAssets.get(app))
-    data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null)
+    data class NativeState(val route:DrivingRoute?=null,val progress:Progress?=null,val busy:Boolean=false,val error:String?=null,val lastConfirmed:ConfirmedJourneyEstimate?=null,val failedDestination:Destination?=null)
     private val _native=MutableStateFlow(NativeState())
     val native=_native.asStateFlow()
     private var tracker:RouteTracker?=null
@@ -82,6 +82,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         // A sticky service recreated with the process has no in-memory request flag.
         // Its persisted journey record is the authority; ordinary unsolicited starts
         // are still rejected.
+        if(!legacyNavigationPermitted())return false
         if(!serviceRequested&&(!recreated||recoveryRecord==null))return false
         if(recreated)serviceRequested=true
         serviceActive=true;gps.start()
@@ -114,6 +115,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         _pit.value=current.copy(candidates=updated,error=if(updated.isEmpty())"These results are now behind you. Search again." else null)
     }
     fun searchPit(kind:PitKind){
+        if(!legacyNavigationPermitted()){_pit.value=PitState(error="Use Google Places to search for a destination.");return}
         val state=_native.value;val route=state.route?:return
         val progress=pitProgress(state)
         if(progress==null){_pit.value=PitState(error="Reliable route guidance is required for pit stops.");return}
@@ -187,6 +189,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
      * The old geometry and GPS are never restored; a fresh route is rebuilt from a
      * current measured fix with bounded network retries. */
     fun resumeRecoveredJourneyInBackground(){
+        if(!legacyNavigationPermitted())return
         if(recoveryRecord!=null&&_native.value.route==null)journeyRecoveryGate.request()
     }
 
@@ -222,7 +225,8 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                         rerouteGate.finished(now,success=true)
                     }
                     val updated=state.copy(progress=progress,busy=state.busy&&!rejoined,
-                        error=if(rejoined||(!state.busy&&confirmedRouteMatch(progress)))null else state.error)
+                        error=if(rejoined||(!state.busy&&confirmedRouteMatch(progress)))null else state.error,
+                        lastConfirmed=rememberConfirmedJourneyEstimate(state.lastConfirmed,progress,state.busy&&!rejoined,liveFix,now,System.currentTimeMillis()))
                     _native.value=updated
                     refreshPit(updated)
                     if(progress.arrived&&_original.value==null&&_resume.value!=null)discardRecovery()
@@ -247,7 +251,9 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
     }
     fun startNative(d:Destination){prepare(d,false)}
+    fun retryFailedRoute(){_native.value.failedDestination?.let{prepare(it,false)}}
     private fun maybeResumeRecoveredJourney(fix:Fix?,now:Long){
+        if(!legacyNavigationPermitted())return
         val record=recoveryRecord
         if(preparingPreview||_preview.value!=null||routeJob?.isActive==true)return
         if(!journeyRecoveryGate.shouldAttempt(record!=null,_native.value.route!=null,serviceActive,
@@ -270,11 +276,19 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     journeyRecoveryGate.finished(currentNow,false)
                     return@launch
                 }
+                val replacement=acquireReplacement(route,measured,now,token)
+                if(token!=generation)return@launch
+                if(replacement==null||!serviceActive||externalNavigation.value.active){
+                    _native.value=NativeState(error="Journey saved. Updated position does not match returned route; retrying.")
+                    journeyRecoveryGate.finished(SystemClock.elapsedRealtime(),false)
+                    return@launch
+                }
                 activeOptions=options
                 planner.reset();voice.stop();rerouteGate.reset()
-                tracker=trackerForReroute(route,measured,now,current,currentNow)
-                _native.value=NativeState(route=route,progress=tracker?.update(current,currentNow))
-                journeyRecoveryGate.finished(currentNow,true)
+                tracker=replacement.tracker
+                val progress=replacement.progress
+                _native.value=NativeState(route=route,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,replacement.fix,replacement.confirmedAt,System.currentTimeMillis()))
+                journeyRecoveryGate.finished(replacement.confirmedAt,true)
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
                     val failedAt=SystemClock.elapsedRealtime()
@@ -285,6 +299,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
     }
     private fun prepare(d:Destination,pit:Boolean,optionsOverride:RouteOptions?=null){
+        if(!legacyNavigationPermitted()){_message.value="Start guidance through Google Navigation. Legacy routing is disabled.";return}
         if(externalNavigation.value.active){_message.value="Stop external navigation before starting a native route.";return}
         val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
         if(fix==null){_message.value="A reliable GPS fix is required to start navigation.";return}
@@ -304,7 +319,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         preparingPreview=true
         // A destination or pit-stop preview is not a replacement for the current journey.
         // Continue tracking and speaking while the network request runs.
-        if(previous.route==null){_native.value=previous.copy(busy=true,error=null);voice.stop()}
+        if(previous.route==null){_native.value=previous.copy(busy=true,error=null,failedDestination=null);voice.stop()}
         else _message.value="Finding route choices. Current guidance continues."
         routeJob=viewModelScope.launch{
             try{
@@ -315,13 +330,14 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 }
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
-                    if(previous.route==null)_native.value=_native.value.copy(busy=false,error="Route choices unavailable.")
+                    if(previous.route==null)_native.value=_native.value.copy(busy=false,error="Route choices unavailable. Check connection.",failedDestination=d)
                     else _message.value="Route choices unavailable. Existing journey retained."
                 }
             }finally{if(token==generation)preparingPreview=false}
         }
     }
     fun chooseRoute(index:Int){
+        if(!legacyNavigationPermitted()){dismissPreview();return}
         val preview=_preview.value?:return
         val selected=preview.routes.getOrNull(index)?:return
         if(externalNavigation.value.active){_message.value="Stop external navigation first.";return}
@@ -340,12 +356,31 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         planner.reset();voice.stop();rerouteGate.reset()
         tracker=RouteTracker(selected,initialForwardM=distance(fix.point,preview.origin)+fix.accuracyM+30.0)
         rememberJourney(_original.value?:selected.destination,activeOptions)
-        _native.value=NativeState(route=selected,progress=tracker?.update(fix,SystemClock.elapsedRealtime()))
+        val now=SystemClock.elapsedRealtime()
+        val progress=tracker?.update(fix,now)
+        _native.value=NativeState(route=selected,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,fix,now,System.currentTimeMillis()))
         _preview.value=null;dismissPit()
         enableBackground()
         EventLog.record("ROUTE","started pit=${preview.pit} lenM=${selected.lengthM.toInt()}")
     }
+    /** Allow two distinct GPS fixes to confirm a late replacement after prolonged
+     * movement. Meanwhile the original tracker remains authoritative, and the normal
+     * rejoin/cancel generation guard can cancel this request. */
+    private suspend fun acquireReplacement(route:DrivingRoute,origin:Fix,requestedAt:Long,token:Long):ReplacementRoute?{
+        val start=SystemClock.elapsedRealtime()
+        val tracker=trackerForReroute(route,origin,requestedAt,gps.fixes.value,start)
+        do {
+            if(token!=generation||externalNavigation.value.active||(!foreground&&!serviceActive))return null
+            val now=SystemClock.elapsedRealtime()
+            val latest=gps.fixes.value
+            if(freshRerouteFix(origin,latest,now)==null)return null
+            confirmReplacement(tracker,origin,latest,now)?.let{return it}
+            if(now-start>=4000L)return null
+            delay(500L)
+        }while(true)
+    }
     private fun requestReroute(origin:Fix,d:Destination,preemptPreview:Boolean){
+        if(!legacyNavigationPermitted())return
         val token=++generation
         if(preemptPreview){
             // Invalidate speculative results before cancellation. They must not
@@ -360,7 +395,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         rerouteGate.started()
         dismissPit()
         val previous=_native.value
-        _native.value=previous.copy(busy=true,error=null)
+        _native.value=previous.copy(busy=true,error=null,failedDestination=null)
         voice.stop()
         planner.reset()
         EventLog.record("ROUTE","reroute_requested preempt=$preemptPreview")
@@ -377,14 +412,28 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     // Never replace current geometry with an obsolete answer after
                     // a confirmed rejoin, GPS loss, or an external session takeover.
                     _native.value=latest.copy(busy=false,progress=oldProgress,error=null)
-                    rerouteGate.finished(now,success=true)
+                    if(fresh==null)rerouteGate.obsolete(now) else rerouteGate.finished(now,success=true)
                     EventLog.record("ROUTE","reroute_skipped rejoined=$rejoined ext=${externalNavigation.value.active}")
                     return@launch
                 }
-                val next=trackerForReroute(route,origin,requestedAt,fresh,now)
-                tracker=next
-                _native.value=NativeState(route=route,progress=next.update(fresh,now))
-                rerouteGate.finished(now,success=true)
+                val replacement=acquireReplacement(route,origin,requestedAt,token)
+                if(token!=generation)return@launch
+                if(replacement==null){
+                    // A slow response may start behind the vehicle or target a parallel road.
+                    // Retain existing geometry and its last confirmed estimate; no stale turn is spoken.
+                    val retryNow=SystemClock.elapsedRealtime()
+                    val latestFix=freshRerouteFix(origin,gps.fixes.value,retryNow)
+                    val moved=latestFix?.let{distance(origin.point,it.point)>80}==true
+                    if(moved||latestFix==null)rerouteGate.obsolete(retryNow) else rerouteGate.finished(retryNow,success=false)
+                    _native.value=_native.value.copy(busy=false,
+                        error="Returned route no longer matches current position. Retrying.")
+                    EventLog.record("ROUTE","reroute_rejected_unmatched moved=$moved")
+                    return@launch
+                }
+                tracker=replacement.tracker
+                val progress=replacement.progress
+                _native.value=NativeState(route=route,progress=progress,lastConfirmed=rememberConfirmedJourneyEstimate(null,progress,false,replacement.fix,replacement.confirmedAt,System.currentTimeMillis()))
+                rerouteGate.finished(replacement.confirmedAt,success=true)
                 EventLog.record("ROUTE","reroute_applied lenM=${route.lengthM.toInt()}")
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(token==generation){
@@ -393,7 +442,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                     val fresh=freshRerouteFix(origin,gps.fixes.value,now)
                     val progress=tracker?.update(fresh,now)?:latest.progress
                     val rejoined=progress?.let{rerouteGate.confirmedRejoin(it,fresh,now)}==true
-                    rerouteGate.finished(now,success=rejoined)
+                    if(fresh==null)rerouteGate.obsolete(now) else rerouteGate.finished(now,success=rejoined)
                     EventLog.record("ROUTE","reroute_failed rejoined=$rejoined")
                     _native.value=latest.copy(busy=false,progress=progress,error=if(progress?.let(::confirmedRouteMatch)==true)null else "Reroute unavailable. Waiting to retry.")
                 }
@@ -422,6 +471,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var searchGeneration=0L
     fun cancelSearch(){searchGeneration++;job?.cancel();requestedSearch="";requestedCountry=null;_search.value=_search.value.copy(busy=false)}
     fun search(query:String,automatic:Boolean=false,country:String?=null){
+        if(!legacyNavigationPermitted()){cancelSearch();_search.value=SearchState(resultQuery=query.trim(),resultCountry=country);return}
         val normalized=query.trim()
         if(normalized==requestedSearch&&country==requestedCountry&&(job?.isActive==true||automatic&&_search.value.matches(normalized,country)))return
         job?.cancel()
@@ -460,6 +510,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
     }
     fun searchPoi(poi:QuickPoi,country:String?=null){
+        if(!legacyNavigationPermitted()){cancelSearch();_search.value=SearchState(resultQuery=poi.label,resultCountry=country);return}
         job?.cancel()
         val generation=++searchGeneration
         requestedSearch=poi.label;requestedCountry=country

@@ -30,6 +30,7 @@ data class OtaState(
 )
 class OtaUpdater(context:Context){
     private val app=context.applicationContext
+    private val edition=BuildEdition.parse(BuildConfig.LUMA_EDITION)
     private val prefs=app.getSharedPreferences("luma_ota",Context.MODE_PRIVATE)
     private val dm=app.getSystemService(DownloadManager::class.java)
     private val directory=File(app.filesDir,"verified-updates")
@@ -74,15 +75,18 @@ class OtaUpdater(context:Context){
         val rawBody=root.optString("body","")
         val code=Regex("""(?m)^LumaOS versionCode: ([0-9]+)\s*$""").find(rawBody)?.groupValues?.get(1)?.toLong()
             ?:throw IllegalStateException("Release is missing version code metadata.")
+        val name=UpdatePolicy.apkName(version,edition)
         val assets=root.getJSONArray("assets")
         var apk:JSONObject?=null;var checksum:JSONObject?=null
         for(i in 0 until assets.length()){
             val a=assets.getJSONObject(i)
-            when(a.getString("name")){"LumaOS-$version.apk"->apk=a;"LumaOS-$version.apk.sha256"->checksum=a}
+            when(a.getString("name")){name->apk=a;"$name.sha256"->checksum=a}
         }
+        if(apk==null&&checksum==null&&edition!=BuildEdition.UNIVERSAL)
+            return@withContext OtaState("current","No signed ${edition.label} update is published.",version)
         val a=apk?:throw IllegalStateException("Release APK asset is missing.")
         val c=checksum?:throw IllegalStateException("Release checksum asset is missing.")
-        val release=UpdatePolicy.asset(version,code,a.getString("browser_download_url"),c.getString("browser_download_url"),a.getLong("size"))
+        val release=UpdatePolicy.asset(version,code,a.getString("browser_download_url"),c.getString("browser_download_url"),a.getLong("size"),edition)
         val notes=cleanReleaseNotes(rawBody)
         if(!UpdatePolicy.newer(release,ownCode))return@withContext OtaState("current","No newer stable release.",version,releaseNotes=notes)
         available=release;availableNotes=notes
@@ -108,9 +112,9 @@ class OtaUpdater(context:Context){
         if(!ok){
             throw IllegalStateException("Not enough free storage. Free at least ${((a.size*2+20_000_000L)/1_000_000L)} MB and retry.")
         }
-        val digest=UpdatePolicy.digest(read(a.checksumUrl,2048),a.version)
+        val digest=UpdatePolicy.digest(read(a.checksumUrl,2048),a.version,a.edition)
         val manager=dm?:throw IllegalStateException("Android DownloadManager is unavailable.")
-        val filename="LumaOS-${a.version}-${System.currentTimeMillis()}.apk"
+        val filename="${UpdatePolicy.apkName(a.version,a.edition).removeSuffix(".apk")}-${System.currentTimeMillis()}.apk"
         val request=DownloadManager.Request(Uri.parse(a.apkUrl))
             .setTitle("LumaOS ${a.version}").setDescription("Downloading signed update")
             .setMimeType("application/vnd.android.package-archive")
@@ -118,7 +122,7 @@ class OtaUpdater(context:Context){
             .setAllowedOverMetered(true).setAllowedOverRoaming(false)
             .setDestinationInExternalFilesDir(app,Environment.DIRECTORY_DOWNLOADS,filename)
         val id=manager.enqueue(request)
-        if(!prefs.edit().putLong("id",id).putString("version",a.version).putLong("code",a.code).putLong("size",a.size).putString("sha",digest).putString("notes",availableNotes).commit()){
+        if(!prefs.edit().putLong("id",id).putString("version",a.version).putString("edition",a.edition.wireId).putLong("code",a.code).putLong("size",a.size).putString("sha",digest).putString("notes",availableNotes).commit()){
             manager.remove(id);throw IllegalStateException("Could not save download metadata.")
         }
         OtaState("downloading","Waiting for Android DownloadManager.",a.version,null,totalBytes=a.size,transferStatus="Waiting to start",releaseNotes=availableNotes)
@@ -129,6 +133,7 @@ class OtaUpdater(context:Context){
         val id=prefs.getLong("id",-1);val version=prefs.getString("version","").orEmpty()
         val code=prefs.getLong("code",0)
         val notes=prefs.getString("notes","").orEmpty()
+        if(!storedEditionMatches()){clearInternal();return OtaState("error","Download belongs to another LumaOS edition. Check again.",version)}
         if(code<=ownCode){clearInternal();return OtaState("current","Already installed.",version,releaseNotes=notes)}
         val manager=dm?:return OtaState("error","Android DownloadManager is unavailable.",version,releaseNotes=notes)
         manager.query(DownloadManager.Query().setFilterById(id)).use{cursor->
@@ -143,7 +148,7 @@ class OtaUpdater(context:Context){
             return when(status){
                 DownloadManager.STATUS_SUCCESSFUL->{
                     if(verified.exists()&&verified.length()==size&&verifyFileHash(verified,prefs.getString("sha","").orEmpty())){
-                        OtaState("verified","Checksum, package and certificate verified.",version,1f,size,size,"Verified",notes)
+                        OtaState("verified","Checksum, package, edition and certificate verified.",version,1f,size,size,"Verified",notes)
                     }else{
                         OtaState("downloaded","Ready for security checks.",version,1f,size,size,"Complete",notes)
                     }
@@ -176,10 +181,20 @@ class OtaUpdater(context:Context){
     }.getOrDefault(false)
     private fun hash(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it.toInt() and 255)}
     private fun signatures(info:android.content.pm.PackageInfo)=info.signingInfo?.apkContentsSigners?.map{hash(it.toByteArray())}?.toSet().orEmpty()
+    private fun storedEditionMatches()=UpdatePolicy.editionMatches(edition,
+        runCatching{prefs.getString("edition",null)}.getOrNull(),prefs.contains("edition"))
+    private fun archiveMatchesEdition(info:android.content.pm.PackageInfo):Boolean{
+        val application=info.applicationInfo?:return false
+        val metadata=application.metaData
+        val present=metadata?.containsKey(UpdatePolicy.EDITION_META)==true
+        val marker=if(present)runCatching{metadata?.getString(UpdatePolicy.EDITION_META)}.getOrNull()else null
+        return UpdatePolicy.editionMatches(edition,marker,present)
+    }
     private fun verify():File{
         if(BuildConfig.DEBUG||app.packageName!=UpdatePolicy.PACKAGE)throw IllegalStateException("Installation disabled in development builds.")
         val id=prefs.getLong("id",-1);val version=prefs.getString("version","").orEmpty()
         val code=prefs.getLong("code",0);val size=prefs.getLong("size",0);val expected=prefs.getString("sha","").orEmpty()
+        if(!storedEditionMatches())throw IllegalStateException("Download edition mismatch. Clear and check again.")
         if(code<=ownCode)throw IllegalStateException("Downloaded update is not newer than the installed version.")
         if(size !in 1L..UpdatePolicy.MAX_APK_BYTES||!expected.matches(Regex("[0-9a-f]{64}")))throw IllegalStateException("Update metadata is invalid. Check for updates again.")
         val currentPhase=pollInternal().phase
@@ -187,11 +202,11 @@ class OtaUpdater(context:Context){
         if(currentPhase=="verified"&&verified.exists()&&verified.length()==size){
             // Still re-check hash, package identity and pinned signing certificate on every install request.
             val pm=app.packageManager
-            val info=pm.getPackageArchiveInfo(verified.absolutePath,PackageManager.GET_SIGNING_CERTIFICATES)
+            val info=pm.getPackageArchiveInfo(verified.absolutePath,PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_META_DATA)
                 ?:throw IllegalStateException("Verified APK could not be read. Download again.")
-            val current=pm.getPackageInfo(app.packageName,PackageManager.GET_SIGNING_CERTIFICATES)
+            val current=pm.getPackageInfo(app.packageName,PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_META_DATA)
             val pins=setOf(UpdatePolicy.SIGNER)
-            if(verifyFileHash(verified,expected)&&info.packageName==UpdatePolicy.PACKAGE&&info.longVersionCode==code&&info.versionName==version&&signatures(current)==pins&&signatures(info)==pins){
+            if(verifyFileHash(verified,expected)&&info.packageName==UpdatePolicy.PACKAGE&&info.longVersionCode==code&&info.versionName==version&&archiveMatchesEdition(current)&&archiveMatchesEdition(info)&&signatures(current)==pins&&signatures(info)==pins){
                 return verified
             }
         }
@@ -212,12 +227,13 @@ class OtaUpdater(context:Context){
             if(count!=size)throw IllegalStateException("Download is incomplete ($count of $size bytes). Download again.")
             if(md.digest().joinToString(""){"%02x".format(it.toInt() and 255)}!=expected)throw IllegalStateException("SHA-256 checksum mismatch. Clear and download again.")
             val pm=app.packageManager
-            val info=pm.getPackageArchiveInfo(temp.absolutePath,PackageManager.GET_SIGNING_CERTIFICATES)
+            val info=pm.getPackageArchiveInfo(temp.absolutePath,PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_META_DATA)
                 ?:throw IllegalStateException("Downloaded file is not a valid Android APK.")
             if(info.packageName!=UpdatePolicy.PACKAGE)throw IllegalStateException("Package identity mismatch. Installation blocked.")
             if(info.longVersionCode!=code||info.versionName!=version)throw IllegalStateException("Version mismatch in APK metadata. Installation blocked.")
-            val current=pm.getPackageInfo(app.packageName,PackageManager.GET_SIGNING_CERTIFICATES)
+            val current=pm.getPackageInfo(app.packageName,PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_META_DATA)
             val pins=setOf(UpdatePolicy.SIGNER)
+            if(!archiveMatchesEdition(current)||!archiveMatchesEdition(info))throw IllegalStateException("APK edition mismatch. Installation blocked.")
             if(signatures(current)!=pins||signatures(info)!=pins)throw IllegalStateException("Signing certificate mismatch. Installation blocked.")
             if(!temp.renameTo(verified))throw IllegalStateException("Could not finalize verified APK.")
             return verified

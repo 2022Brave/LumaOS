@@ -90,6 +90,27 @@ class RouteTrackerTest{
     @Test(expected=IllegalArgumentException::class) fun rejectsZeroGeometry(){
         DrivingRoute(Destination("Same","",points[0]),listOf(points[0],points[0]),listOf(RouteStep(0,"Start",1.0)),1.0,1.0,"fixture")
     }
+    @Test fun stoppedGpsJumpDoesNotConsumeUpcomingRoute(){
+        val tracker=RouteTracker(route)
+        val initial=tracker.update(fix(0,1000,speed=0f),1000)
+        val jump=tracker.update(fix(1,2000,speed=0f),2000)
+        assertTrue(jump.matchAmbiguous)
+        assertEquals(initial.alongM,jump.alongM,.01)
+        assertFalse(jump.offRoute)
+        assertNull(jump.turnDistanceM)
+        val repeated=tracker.update(fix(1,3000,speed=0f),3000)
+        assertEquals(initial.alongM,repeated.alongM,.01)
+        assertTrue(repeated.matchAmbiguous)
+        val recovered=tracker.update(fix(1,6000,speed=20f),6000)
+        assertTrue(recovered.alongM>initial.alongM)
+        assertNotNull(recovered.turnDistanceM)
+    }
+    @Test fun stoppedAfterMovingCanConfirmFinalPosition(){
+        val tracker=RouteTracker(route)
+        tracker.update(fix(0,1000),1000)
+        val stopped=tracker.update(fix(1,5000,speed=0f),5000)
+        assertTrue(stopped.alongM>40.0);assertFalse(stopped.matchAmbiguous)
+    }
     @Test fun decodeSimplePolyline(){assertEquals(listOf(Coordinates(0.0,0.0),Coordinates(0.000001,-0.000001)),decodePolyline6("??A@"))}
     @Test(expected=IllegalArgumentException::class) fun rejectsTruncatedPolyline(){decodePolyline6("_")}
 }

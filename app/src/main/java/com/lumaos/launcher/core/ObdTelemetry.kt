@@ -30,32 +30,82 @@ val obdParameters=listOf(
     ObdParameter(0x49,"Accelerator pedal D","%",1){a,_->a*100f/255f},
     ObdParameter(0x4A,"Accelerator pedal E","%",1){a,_->a*100f/255f},
     ObdParameter(0x52,"Ethanol fuel percentage","%",1){a,_->a*100f/255f},
-    ObdParameter(0x5B,"Hybrid battery remaining life","%",1){a,_->a*100f/255f}
+    ObdParameter(0x5B,"Hybrid battery remaining life","%",1){a,_->a*100f/255f},
+    ObdParameter(0x08,"Short-term fuel trim 2","%",1){a,_->(a-128)*100f/128f},
+    ObdParameter(0x09,"Long-term fuel trim 2","%",1){a,_->(a-128)*100f/128f},
+    ObdParameter(0x2C,"Commanded EGR","%",1){a,_->a*100f/255f},
+    ObdParameter(0x2D,"EGR error","%",1){a,_->(a-128)*100f/128f},
+    ObdParameter(0x2E,"Commanded evaporative purge","%",1){a,_->a*100f/255f},
+    ObdParameter(0x30,"Warm-ups since codes cleared","count",1){a,_->a.toFloat()},
+    ObdParameter(0x43,"Absolute load","%",2){a,b->(a*256+b)*100f/255f},
+    ObdParameter(0x44,"Commanded equivalence ratio","ratio",2){a,b->(a*256+b)/32768f},
+    ObdParameter(0x4C,"Commanded throttle actuator","%",1){a,_->a*100f/255f},
+    ObdParameter(0x4D,"Time with MIL on","min",2){a,b->(a*256+b).toFloat()},
+    ObdParameter(0x4E,"Time since codes cleared","min",2){a,b->(a*256+b).toFloat()},
+    ObdParameter(0x59,"Absolute fuel rail pressure","kPa",2){a,b->(a*256+b)*10f},
+    ObdParameter(0x5A,"Relative accelerator pedal","%",1){a,_->a*100f/255f},
+    ObdParameter(0x61,"Driver demand torque","%",1){a,_->a-125f},
+    ObdParameter(0x62,"Actual engine torque","%",1){a,_->a-125f},
+    ObdParameter(0x63,"Reference engine torque","Nm",2){a,b->(a*256+b).toFloat()}
 )
 /** ELM327 headers are disabled. Accept an exact positive service/PID boundary; ignore echo and NO DATA. */
-fun obdPayload(raw:String,pid:Int,minBytes:Int):List<Int>? {
+private fun obdPayloads(raw:String,pid:Int,minBytes:Int):List<List<Int>> {
+    if(raw.length>32768||pid !in 0..255||minBytes !in 1..8)return emptyList()
     val expect="41%02X".format(java.util.Locale.ROOT,pid)
     return raw.lineSequence().map{line->line.trim().uppercase(java.util.Locale.ROOT).replace(" ","").replace("\t","").removeSuffix(">")}
         .filter{it.startsWith(expect)&&it.length>=4+minBytes*2&&it.length%2==0&&it.all{c->c in '0'..'9'||c in 'A'..'F'}}
-        .mapNotNull{line->(4 until line.length step 2).map{line.substring(it,it+2).toInt(16)}.takeIf{it.size>=minBytes}}
-        .firstOrNull()
+        .map{line->(4 until 4+minBytes*2 step 2).map{line.substring(it,it+2).toInt(16)}}
+        .distinct().toList()
 }
+// With headers disabled the responding ECUs cannot be reliably distinguished.
+// Accept a reading only if all valid payloads agree; never pick an arbitrary ECU.
+fun obdPayload(raw:String,pid:Int,minBytes:Int):List<Int>?=obdPayloads(raw,pid,minBytes).singleOrNull()
 fun obdSupported(raw:String,base:Int):Set<Int>?{
-    val data=obdPayload(raw,base,4)?:return null
-    return (0 until 32).filter{data[it/8] and (0x80 shr (it%8)) !=0}.map{base+it+1}.toSet()
+    if(base !in 0..224||base%32!=0)return null
+    val masks=obdPayloads(raw,base,4)
+    if(masks.isEmpty())return null
+    return buildSet{for(data in masks)for(bit in 0 until 32){
+        val pid=base+bit+1
+        if(pid<=255&&data[bit/8] and (0x80 shr (bit%8)) !=0)add(pid)
+    }}
 }
 fun obdValue(raw:String,parameter:ObdParameter):Float?{
     val d=obdPayload(raw,parameter.pid,parameter.bytes)?:return null
     return parameter.decode(d[0],d.getOrElse(1){0}).takeIf{it.isFinite()}
 }
 data class ObdReading(val value:Float,val observedMs:Long)
-fun freshObd(reading:ObdReading?,nowMs:Long,maxAgeMs:Long=12000L):Float?=reading?.takeIf{nowMs>=it.observedMs&&nowMs-it.observedMs<=maxAgeMs}?.value
+fun freshObd(reading:ObdReading?,nowMs:Long,maxAgeMs:Long=12000L):Float?=
+    reading?.takeIf{it.value.isFinite()&&it.observedMs in 0L..nowMs&&nowMs-it.observedMs<=maxAgeMs}?.value
 
 /** ELM adapter setup and SAE Mode 01 only: reject ECU writes, clears, resets and arbitrary user commands. */
 fun readOnlyElmCommand(command:String)=command in setOf("ATZ","ATE0","ATL0","ATS0","ATH0","ATSP0")||Regex("^01[0-9A-F]{2}$").matches(command)
 fun looksLikeElmAdapter(name:String)=listOf("obd","elm327","veepeak","vlinker","v-link","viecar","vgate","carista").any{name.contains(it,true)}
 val fastObdPids=setOf(0x0C,0x0D,0x5E)
 fun obdMaxAge(pid:Int)=if(pid in fastObdPids)8000L else 30000L
+
+enum class ObdReadingStatus { LIVE, STALE, UNAVAILABLE, NOT_SUPPORTED, DISCONNECTED }
+fun obdReadingStatus(pid:Int,supported:Set<Int>,reading:ObdReading?,nowMs:Long,connected:Boolean):ObdReadingStatus=when{
+    !connected->ObdReadingStatus.DISCONNECTED
+    pid !in supported->ObdReadingStatus.NOT_SUPPORTED
+    reading==null||!reading.value.isFinite()||reading.observedMs !in 0L..nowMs->ObdReadingStatus.UNAVAILABLE
+    freshObd(reading,nowMs,obdMaxAge(pid))!=null->ObdReadingStatus.LIVE
+    else->ObdReadingStatus.STALE
+}
+data class ObdHealth(val advertised:Int,val live:Int,val stale:Int,val unavailable:Int,val newestLiveAgeMs:Long?)
+fun obdHealth(supported:Set<Int>,readings:Map<Int,ObdReading>,nowMs:Long,connected:Boolean):ObdHealth{
+    val known=obdParameters.filter{it.pid in supported}
+    if(!connected)return ObdHealth(known.size,0,0,known.size,null)
+    var live=0;var stale=0;var unavailable=0;var newest:Long?=null
+    for(p in known){
+        val r=readings[p.pid]
+        when(obdReadingStatus(p.pid,supported,r,nowMs,true)){
+            ObdReadingStatus.LIVE->{live++;val age=nowMs-r!!.observedMs;newest=minOf(newest?:age,age)}
+            ObdReadingStatus.STALE->stale++
+            else->unavailable++
+        }
+    }
+    return ObdHealth(known.size,live,stale,unavailable,newest)
+}
 
 /** Relay age is relative to the sender's monotonic time; never compare clocks across devices. */
 fun relayObdReading(pid:Int,value:Float,age:Long,now:Long):ObdReading?{

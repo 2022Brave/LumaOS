@@ -8,7 +8,7 @@ class ThemeCanvasPresetTest {
         val layouts=CanvasPreset.entries.map{CanvasLayout.default(it)}
         assertEquals(3,layouts.distinct().size)
         layouts.forEach{layout->
-            assertEquals(CanvasWidget.entries.toSet(),layout.widgets.keys)
+            assertEquals(setOf(CanvasWidget.TURN,CanvasWidget.JOURNEY,CanvasWidget.SPEED),layout.widgets.keys)
             layout.widgets.forEach{(widget,rect)->
                 assertEquals(rect,rect.sanitized(widget))
                 assertTrue(rect.x>=0f&&rect.y>=0f&&rect.x+rect.width<=1.0001f&&rect.y+rect.height<=1.0001f)

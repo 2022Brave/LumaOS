@@ -59,77 +59,15 @@ object LumaMotion {
     fun <T> feedback()=spring<T>(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=Spring.StiffnessMedium)
 }
 val LocalLumaDark=staticCompositionLocalOf{true}
-private fun contrastInk(color:Color)=if(color.luminance()>.179f)Color.Black else Color.White
-private fun darkenForLight(color:Color):Color{var c=color;repeat(20){if(c.luminance()>.16f)c=lerp(c,Color.Black,.12f)};return c}
+/** The only runtime provider; old locals remain compatibility aliases during migration. */
 @Composable
-fun LumaTheme(index: Int, dark:Boolean=true, style:ShellStyle=ShellStyle.EXPRESSIVE, content: @Composable () -> Unit) {
+fun LumaTheme(index:Int,dark:Boolean=true,style:ShellStyle=ShellStyle.EXPRESSIVE,content:@Composable ()->Unit){
     val p=palettes[index.coerceIn(palettes.indices)]
-    val accent=Color(p.accent)
-    // Dark mode is near-black for every palette; retain colour in accents and restrained surfaces.
-    val bg=lerp(Color.Black,Color(p.background),if(style==ShellStyle.GLASS).42f else .18f)
-    val fg=lerp(Color.White,Color(p.text),.35f)
-    val surface=lerp(if(style==ShellStyle.RETRO)Color(0xff090B09) else Color(0xff101316),Color(p.surface),if(style==ShellStyle.GLASS).56f else .38f)
-    val container=lerp(surface,Color(p.container),.30f)
-    val low=androidx.compose.ui.graphics.lerp(bg,surface,.55f)
-    val high=androidx.compose.ui.graphics.lerp(surface,accent,.10f)
-    val outline=androidx.compose.ui.graphics.lerp(surface,fg,.40f)
-    val lightAccent=darkenForLight(accent)
-    val pale=androidx.compose.ui.graphics.lerp(Color.White,accent,.17f)
-    val colors=remember(index,dark,style){if(dark)darkColorScheme(
-        primary=accent,onPrimary=contrastInk(accent),primaryContainer=container,onPrimaryContainer=fg,
-        secondary=fg,onSecondary=bg,secondaryContainer=high,onSecondaryContainer=fg,
-        tertiary=accent,onTertiary=bg,tertiaryContainer=container,onTertiaryContainer=fg,
-        background=bg,onBackground=fg,surface=surface,onSurface=fg,surfaceVariant=container,onSurfaceVariant=lerp(fg,surface,.14f),
-        surfaceTint=accent,inverseSurface=fg,inverseOnSurface=bg,inversePrimary=lightAccent,
-        outline=outline,outlineVariant=lerp(surface,fg,.18f),
-        surfaceBright=high,surfaceDim=low,surfaceContainerLowest=bg,surfaceContainerLow=low,surfaceContainer=surface,surfaceContainerHigh=high,surfaceContainerHighest=container
-    ) else {
-        // Derive daylight ink and neutral surfaces from the selected palette rather than
-        // hardcoding green tones across non-green OEM themes.
-        val lightInk=lerp(Color(0xff14171a),Color(p.background),.22f)
-        val lightMuted=lerp(Color(0xff42494f),lightAccent,.20f)
-        val lightBg=lerp(Color(0xfff7f9fa),accent,.035f)
-        val lightSurface=lerp(Color(0xffffffff),accent,.04f)
-        val lightContainerLowest=Color.White
-        val lightContainerLow=lerp(Color(0xfff3f5f7),accent,.03f)
-        val lightContainer=lerp(Color(0xffeceff2),accent,.045f)
-        val lightContainerHigh=lerp(Color(0xffe4e8ec),accent,.065f)
-        val lightContainerHighest=lerp(Color(0xffdbe1e6),accent,.09f)
-        val lightOutline=lerp(Color(0xff6b737a),lightAccent,.18f)
-        val lightOutlineVariant=lerp(Color(0xffc9d0d6),lightAccent,.12f)
-        lightColorScheme(
-            primary=lightAccent,onPrimary=Color.White,primaryContainer=pale,onPrimaryContainer=lightInk,
-            secondary=lightAccent,onSecondary=Color.White,secondaryContainer=pale,onSecondaryContainer=lightInk,
-            tertiary=lightAccent,onTertiary=Color.White,tertiaryContainer=pale,onTertiaryContainer=lightInk,
-            background=lightBg,onBackground=lightInk,surface=lightSurface,onSurface=lightInk,
-            surfaceVariant=pale,onSurfaceVariant=lightMuted,surfaceTint=lightAccent,
-            outline=lightOutline,outlineVariant=lightOutlineVariant,
-            inverseSurface=lightInk,inverseOnSurface=Color.White,inversePrimary=accent,
-            surfaceBright=Color(0xfffcfdfd),surfaceDim=lightContainerHighest,
-            surfaceContainerLowest=lightContainerLowest,surfaceContainerLow=lightContainerLow,
-            surfaceContainer=lightContainer,surfaceContainerHigh=lightContainerHigh,
-            surfaceContainerHighest=lightContainerHighest
-        )
-    }}
-    val shapes=remember(style){if(style==ShellStyle.RETRO)Shapes(extraSmall=CutCornerShape(3.dp),small=CutCornerShape(5.dp),medium=CutCornerShape(8.dp),large=CutCornerShape(12.dp),extraLarge=CutCornerShape(16.dp)) else Shapes(extraSmall=RoundedCornerShape(12.dp),small=RoundedCornerShape(18.dp),medium=RoundedCornerShape(24.dp),large=RoundedCornerShape(30.dp),extraLarge=RoundedCornerShape(36.dp))}
-    val typography=remember(style){
-        val t=Typography()
-        t.copy(
-            displayLarge=t.displayLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum",letterSpacing=(-1.2).sp),
-            displaySmall=t.displaySmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
-            displayMedium=t.displayMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
-            headlineMedium=t.headlineMedium.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
-            headlineSmall=t.headlineSmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold),
-            titleLarge=t.titleLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold),
-            titleMedium=t.titleMedium.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Bold),
-            bodyLarge=t.bodyLarge.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium),
-            bodyMedium=t.bodyMedium.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium),
-            bodySmall=t.bodySmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Medium,fontSize=13.sp,lineHeight=18.sp),
-            titleSmall=t.titleSmall.copy(fontFamily=LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
-            labelLarge=t.labelLarge.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Bold,fontFeatureSettings="tnum"),
-            labelMedium=t.labelMedium.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Medium),
-            labelSmall=t.labelSmall.copy(fontFamily=if(style==ShellStyle.RETRO)LumaMono else LumaSans,fontWeight=FontWeight.Medium,fontSize=12.sp,lineHeight=15.sp)
-        )
+    val tokens=remember(index,dark,style){com.lumaos.launcher.ui.design.createLumaTokens(index,dark,style)}
+    CompositionLocalProvider(com.lumaos.launcher.ui.design.LocalLumaTokens provides tokens,
+        LocalLumaDark provides dark,LocalShellStyle provides style,LocalRetro provides (style==ShellStyle.RETRO),LocalMonochrome provides (p.name=="Monochrome")){
+        MaterialTheme(colorScheme=tokens.colors.scheme,shapes=tokens.shapes.material,typography=tokens.typography.material){
+            CompositionLocalProvider(LocalContentColor provides tokens.colors.scheme.onBackground,content=content)
+        }
     }
-    CompositionLocalProvider(LocalLumaDark provides dark,LocalShellStyle provides style,LocalRetro provides (style==ShellStyle.RETRO),LocalMonochrome provides (p.name=="Monochrome")){MaterialTheme(colorScheme=colors,shapes=shapes,typography=typography){CompositionLocalProvider(LocalContentColor provides colors.onBackground,content=content)}}
 }

@@ -6,6 +6,7 @@ object PhoneLinkPolicy {
     const val MAX_FRAME = 8192
     const val STALE_MS = 12000L
     val commands = setOf("toggle", "previous", "next")
+    fun supportsMediaCommand(action:String,explicitKeys:Boolean)=action in commands||(explicitKeys&&action in setOf("play","pause"))
     fun validFrameSize(size:Int) = size in 1..MAX_FRAME
     fun fresh(receivedAt:Long, now:Long) = receivedAt > 0 && now-receivedAt in 0..STALE_MS
     fun acceptsPeer(expected:String, actual:String, bonded:Boolean) =
@@ -75,3 +76,27 @@ fun sharedMapsSearch(raw:String):String? {
     // A shared accompanying place name is allowed; an opaque URL alone is not a place.
     return first?.let(::sharedText)
 }
+
+/** MediaSession queues may be large; send a small window around the current track. */
+const val LINK_QUEUE_LIMIT=12
+fun linkQueueWindow(size:Int,activeIndex:Int):IntRange {
+    val count=size.coerceIn(0,100)
+    val start=if(activeIndex in 0 until count)(activeIndex-3).coerceIn(0,(count-LINK_QUEUE_LIMIT).coerceAtLeast(0)) else 0
+    return start until minOf(count,start+LINK_QUEUE_LIMIT)
+}
+fun validAdvancedLinkCommand(action:String,session:Long,content:Long,value:Long)=
+    session>=0&&content>0&&when(action){
+        "seek"->value in 0..604800000L
+        "queue"->value!=-1L
+        else->false
+    }
+enum class LinkRetryDecision { RETRY, RADIO_OFF, PERMISSION_REVOKED, DEVICE_UNPAIRED, NO_ADAPTER }
+fun linkRetryDecision(permission:Boolean,adapterAvailable:Boolean,radioEnabled:Boolean,bonded:Boolean):LinkRetryDecision=when{
+    !permission->LinkRetryDecision.PERMISSION_REVOKED
+    !adapterAvailable->LinkRetryDecision.NO_ADAPTER
+    !radioEnabled->LinkRetryDecision.RADIO_OFF
+    !bonded->LinkRetryDecision.DEVICE_UNPAIRED
+    else->LinkRetryDecision.RETRY
+}
+/** A stable session resets the retry penalty; brief handshake loops do not. */
+fun linkFailureCount(previous:Int,connectedMs:Long):Int=if(connectedMs>=20000L)1 else (previous.coerceIn(0,4)+1).coerceAtMost(4)

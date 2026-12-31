@@ -34,14 +34,17 @@ fun decodePolyline6(encoded:String):List<Coordinates>{
 }
 data class Progress(val alongM:Double=0.0,val nextInstruction:String="",val turnDistanceM:Double?=null,
                     val remainingM:Double?=null,val remainingS:Double?=null,val offRoute:Boolean=false,val arrived:Boolean=false,val gpsLost:Boolean=true,val stepIndex:Int?=null,val mappedLimitKmh:Int?=null,val roadName:String?=null,val roadRef:String?=null,val matchAmbiguous:Boolean=false,val nextManoeuvre:ManoeuvreGlyph?=null)
-private data class Match(val along:Double,val cross:Double,val ambiguous:Boolean=false)
+private data class Match(val along:Double,val cross:Double,val ambiguous:Boolean=false,val headingError:Double?=null)
 class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     // A route preview may have been calculated from an earlier position. Bound first acquisition;
     // never allow an unrestricted search of the entire route or jump to a distant loop.
     private val initialWindow=initialForwardM.takeIf{it.isFinite()}?.coerceIn(70.0,220.0)?:70.0
     private var along=0.0
     private var lastTime:Long?=null
+    private var lastObservedStopped=false
     private var lastMatchedTime:Long?=null
+    private data class TurnLeap(val step:Int,val along:Double?,val time:Long)
+    private var turnLeap:TurnLeap?=null
     private var recoveryCandidate:Match?=null
     private var recoveryCandidateTime:Long?=null
     private var offSince:Long?=null
@@ -58,8 +61,10 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     // GPS precision is not road identity: a near parallel road can look close to
     // the route. Require a tighter match for accurate fixes and hold guidance
     // in the uncertain band before accumulating clear departure evidence.
-    private fun matchTolerance(fix:Fix):Double=(fix.accuracyM*1.5).coerceIn(18.0,42.0)
-    private fun departureTolerance(fix:Fix):Double=matchTolerance(fix)+max(5.0,fix.accuracyM*.5)
+    // Very precise fixes can reveal lateral separation from a neighboring road.
+    // Use a confidence band rather than identifying a specific parallel road.
+    private fun matchTolerance(fix:Fix):Double=if(fix.accuracyM<=5f)10.0+4.0*(fix.accuracyM-3f).coerceAtLeast(0f) else (fix.accuracyM*1.5).coerceIn(18.0,42.0)
+    private fun departureTolerance(fix:Fix):Double=max(18.0,matchTolerance(fix)+max(5.0,fix.accuracyM*.5))
     private fun nearest(fix:Fix, maxForward:Double):Match?{
         var best:Match?=null
         var score=Double.MAX_VALUE
@@ -67,6 +72,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         // Keep competing projections to detect loops and overlapping route branches.
         val candidates=mutableListOf<Pair<Match,Double>>()
         val lo=(along-35).coerceAtLeast(0.0);val hi=along+maxForward
+        val heading=vehicleMarkerHeading(fix)
         val scale=111195.0*cos(Math.toRadians(fix.point.lat))
         val begin=route.cumulative.binarySearch(lo).let{if(it>=0)it else -it-2}.coerceIn(0,route.points.lastIndex-1)
         for(i in begin until route.points.lastIndex){
@@ -80,12 +86,11 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             val low=((lo-route.cumulative[i])/len).coerceIn(0.0,1.0)
             val high=((hi-route.cumulative[i])/len).coerceIn(0.0,1.0)
             val t=(-(ax*dx+ay*dy)/(dx*dx+dy*dy).coerceAtLeast(1e-9)).coerceIn(low,high)
-            val m=Match(route.cumulative[i]+len*t,hypot(ax+dx*t,ay+dy*t))
-            val heading=vehicleMarkerHeading(fix)
-            val error=heading?.let{angularDifference(it,Math.toDegrees(atan2(dx,dy)))}?:0.0
+            val error=heading?.let{angularDifference(it,Math.toDegrees(atan2(dx,dy)))}
+            val m=Match(route.cumulative[i]+len*t,hypot(ax+dx*t,ay+dy*t),headingError=error)
             // Strong contrary heading is rejected while moving, even directly on the route.
-            if(heading!=null && error>125)continue
-            val cost=m.cross+abs(m.along-along)*0.025+error/180.0*28
+            if(error!=null && error>125)continue
+            val cost=m.cross+abs(m.along-along)*0.025+(error?:0.0)/180.0*28
             if(m.cross<=matchTolerance(fix))candidates.add(m to cost)
             if(cost<score){score=cost;best=m}
         }
@@ -101,13 +106,16 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         return selected.copy(ambiguous=ambiguous)
     }
     // Keep the last position for rejoining, but never carry a turn into an unconfirmed fix.
-    private fun unmatched(gpsLost:Boolean,offRoute:Boolean,ambiguous:Boolean)=
-        Progress(alongM=progress.alongM,gpsLost=gpsLost,offRoute=offRoute,matchAmbiguous=ambiguous)
+    private fun unmatched(gpsLost:Boolean,offRoute:Boolean,ambiguous:Boolean,preserveTurnLeap:Boolean=false):Progress{
+        if(!preserveTurnLeap)turnLeap=null
+        return Progress(alongM=progress.alongM,gpsLost=gpsLost,offRoute=offRoute,matchAmbiguous=ambiguous)
+    }
 
     fun update(fix:Fix?,now:Long):Progress{
         if(done)return progress
         if(fix==null||!fix.usable(now)){
             resetDepartureEvidence();arrivalSince=null;arrivalCount=0
+            lastObservedStopped=false
             recoveryCandidate=null;recoveryCandidateTime=null
             progress=unmatched(gpsLost=true,offRoute=false,ambiguous=false)
             return progress
@@ -115,7 +123,10 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val t=fix.receivedAtMs;val prev=lastTime
         if(prev!=null&&t<=prev)return progress
         val dt=if(prev==null)1.0 else ((t-prev)/1000.0).coerceIn(0.1,10.0)
-        if(prev!=null&&t-prev>10000){resetDepartureEvidence();arrivalSince=null;arrivalCount=0}
+        if(prev!=null&&t-prev>10000){resetDepartureEvidence();arrivalSince=null;arrivalCount=0;turnLeap=null}
+        val stopped=fix.speedKmh?.let{it.isFinite()&&it in 0f..0.5f}==true
+        val continuouslyStopped=stopped&&lastObservedStopped&&prev!=null&&t-prev<=10000L
+        lastObservedStopped=stopped
         lastTime=t
         val speed=fix.speedKmh?.takeIf{it.isFinite()&&it>=0f}?.div(3.6)?:0.0
         val sinceMatch=lastMatchedTime?.let{((t-it)/1000.0).coerceIn(dt,60.0)}?:dt
@@ -178,13 +189,60 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
             return progress
         }
         resetDepartureEvidence()
+        // At a mapped turn, a nearby projection onto the outgoing leg is not
+        // proof that the driver made the turn. Strong measured contrary course
+        // holds guidance until the next observation establishes the outgoing leg.
+        val pending=maxOf(upperBound(0.0),upperBound(along-5.0))
+        val boundary=stepStarts.getOrNull(pending)
+        val glyph=route.steps.getOrNull(pending)?.manoeuvre
+        val isTurn=glyph!=null&&glyph !in setOf(ManoeuvreGlyph.UNKNOWN,ManoeuvreGlyph.STRAIGHT,ManoeuvreGlyph.ARRIVAL)
+        val crossesTurn=lastMatchedTime!=null&&isTurn&&boundary!=null&&match.along>boundary+5.0&&along<=boundary+5.0
+        if(crossesTurn&&(match.headingError?:0.0)>65.0){
+            arrivalSince=null;arrivalCount=0
+            progress=unmatched(gpsLost=false,offRoute=false,ambiguous=true)
+            return progress
+        }
+        // A single physically implausible forward projection at a mapped turn
+        // is not proof of taking the correct ramp. Hold until a distinct nearby
+        // measurement corroborates the outgoing leg; never count duplicate fixes.
+        val leapLimit=max(35.0,sinceMatch*max(12.0,speed+8.0)+fix.accuracyM*2.0)
+        val candidate=turnLeap
+        if(crossesTurn&&((sinceMatch<=6.0&&match.along-along>leapLimit)||candidate?.step==pending)){
+            val gap=candidate?.let{(t-it.time)/1000.0}
+            val candidateAlong=candidate?.along
+            val confirmed=candidate?.step==pending&&candidateAlong!=null&&gap!=null&&gap in 0.5..6.0&&
+                fix.accuracyM<=25f&&match.along>=candidateAlong-8.0&&
+                match.along-candidateAlong<=gap*max(18.0,speed+10.0)+25.0
+            if(!confirmed){
+                // A weak fix cannot seed a candidate that a later single fix confirms.
+                turnLeap=TurnLeap(pending,match.along.takeIf{fix.accuracyM<=25f},t)
+                arrivalSince=null;arrivalCount=0
+                progress=unmatched(gpsLost=false,offRoute=false,ambiguous=true,preserveTurnLeap=true)
+                return progress
+            }
+        }
+        turnLeap=null
         val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
         val driftTolerance=(fix.accuracyM*2.0).coerceIn(8.0,22.0)
+        // A pair of measured near-zero-speed samples cannot establish a sudden move
+        // along the route. Do not promote a large GPS jump into a turn/arrival; a
+        // subsequent moving measurement or genuine measurement gap can reacquire.
+        if(lastMatchedTime!=null&&continuouslyStopped&&match.along-along>driftTolerance){
+            arrivalSince=null;arrivalCount=0
+            progress=unmatched(gpsLost=false,offRoute=false,ambiguous=true)
+            return progress
+        }
         val holdStationary=lastMatchedTime!=null&&stationary&&match.along-along in 0.0..driftTolerance
         lastMatchedTime=t
         if(!holdStationary)along=max(along,match.along).coerceAtMost(route.lengthM)
         val remaining=(route.lengthM-along).coerceAtLeast(0.0)
-        val arrivalNear=remaining<=35 && distance(fix.point,route.destination.point)<=max(30.0,fix.accuracyM.toDouble()) && (fix.speedKmh?:100f)<=12
+        // Do not confirm arrival using weak GPS accuracy, monotonic historical
+        // progress alone, or a nearby parallel road outside the narrow end corridor.
+        // A close road within GPS uncertainty is still not distinguishable.
+        val arrivalNear=remaining<=35 && route.lengthM-match.along<=35 &&
+            fix.accuracyM<=20f && match.cross<=12.0 &&
+            distance(fix.point,route.destination.point)<=30.0 &&
+            fix.speedKmh?.let{it.isFinite()&&it in 0f..12f}==true
         if(arrivalNear){if(arrivalSince==null){arrivalSince=t;arrivalCount=0};arrivalCount++}else{arrivalSince=null;arrivalCount=0}
         done=arrivalCount>=3&&arrivalSince!=null&&t-arrivalSince!!>=3000
         // Retain the current turn until the matched position is beyond it, rather than

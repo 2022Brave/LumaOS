@@ -10,6 +10,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.*
 import org.junit.runner.RunWith
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import com.lumaos.launcher.core.RefuelEntry
+import com.lumaos.launcher.data.VehicleLedgerStore
 
 @RunWith(AndroidJUnit4::class)
 class V4LauncherRegressionTest {
@@ -85,9 +88,10 @@ class V4LauncherRegressionTest {
             compose.onNodeWithText("No scanner connected").assertIsDisplayed()
             compose.onNodeWithContentDescription("Home").performClick()
             compose.onNodeWithTag("home-Map").performClick()
-            compose.onNodeWithTag("live-map").assertIsDisplayed()
+            compose.onNodeWithTag("google-map-unavailable").assertIsDisplayed()
+            compose.onNodeWithTag("live-map").assertDoesNotExist()
             compose.onNodeWithTag("v4-find-destination").performClick()
-            compose.onNodeWithTag("destination-query").assertIsDisplayed()
+            compose.onNodeWithTag("destination-query").assertIsDisplayed().assertIsNotEnabled()
         }
     }
     @Test fun homeLongPressOpensEditorAndVehicleHubOpens(){
@@ -95,11 +99,44 @@ class V4LauncherRegressionTest {
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Map"))
             compose.onNodeWithTag("home-Map").performTouchInput{longClick()}
             compose.onNodeWithText("Home layout").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Home").performClick()
+            compose.onNodeWithText("Cancel").performClick()
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Vehicle"))
             compose.onNodeWithTag("home-Vehicle").performClick()
             compose.onNodeWithText("Vehicle hub · fuel, parking & reminders").performClick()
             compose.onNodeWithTag("vehicle-hub").assertIsDisplayed()
+        }
+    }
+    @Test fun vehicleTrendsAndRefuelCorrectionUseStoredData(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val ledgerPrefs=context.getSharedPreferences("vehicle_ledger",0)
+        val saved=ledgerPrefs.getString("refuels",null)
+        val store=VehicleLedgerStore(context)
+        val id="ci-refuel"
+        val time=System.currentTimeMillis()-60000L
+        try{
+            ledgerPrefs.edit().remove("refuels").commit()
+            assertTrue(store.append(RefuelEntry(id,time,1000.0,20.0,2000.0,true)))
+            ActivityScenario.launch(MainActivity::class.java).use{
+                compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Vehicle"))
+                compose.onNodeWithTag("home-Vehicle").performClick()
+                compose.onNodeWithText("Vehicle hub · fuel, parking & reminders").performClick()
+                compose.onNodeWithTag("vehicle-hub-list").performScrollToNode(hasTestTag("fuel-trends"))
+                compose.onNodeWithTag("fuel-trends").assertExists()
+                compose.onNodeWithText("Six-month fuel spend").assertExists()
+                compose.onNodeWithTag("vehicle-hub-list").performScrollToNode(hasTestTag("refuel-correct"))
+                compose.onNodeWithTag("refuel-correct").performClick()
+                compose.onNodeWithText("Correct refuel").assertIsDisplayed()
+                compose.onNodeWithTag("refuel-correction-km").performTextReplacement("1050")
+                compose.onNodeWithText("Save correction").performClick()
+                compose.waitUntil(timeoutMillis=5000){store.entries().singleOrNull()?.odometerKm==1050.0}
+                val corrected=store.entries().single()
+                assertEquals(id,corrected.id);assertEquals(time,corrected.timeMs)
+                assertEquals(20.0,corrected.litres,0.0);assertEquals(2000.0,corrected.cost,0.0)
+            }
+        }finally{
+            val edit=ledgerPrefs.edit()
+            if(saved==null)edit.remove("refuels")else edit.putString("refuels",saved)
+            edit.commit()
         }
     }
     @Test fun musicAndDriveOpenTheNewScreens(){
@@ -109,7 +146,10 @@ class V4LauncherRegressionTest {
             compose.onNodeWithContentDescription("Home").performClick()
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Cockpit"));compose.onNodeWithTag("home-Cockpit").performClick()
             compose.onNodeWithTag("v4-drive").assertIsDisplayed()
-            compose.onNodeWithTag("live-map").assertIsDisplayed()
+            compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
+            compose.onNodeWithTag("drive-media-player").assertIsDisplayed()
+            compose.onNodeWithTag("google-map-unavailable").assertIsDisplayed()
+            compose.onNodeWithTag("live-map").assertDoesNotExist()
             compose.onNodeWithTag("drive-speed").assertIsDisplayed()
         }
     }

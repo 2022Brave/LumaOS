@@ -1,0 +1,158 @@
+package com.lumaos.launcher
+
+import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.os.Build
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Captures real rendered UI screenshots across all three themes for the mandatory
+ * Design Authenticity & Anti-AI Quality Gate. Artifacts are pulled by CI from
+ * files/visual-audit on API 28 (1280x800 landscape) and API 35 (phone portrait).
+ */
+@RunWith(AndroidJUnit4::class)
+class VisualAuditScreenshotTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val prefs get() = context.getSharedPreferences("luma_ui", 0)
+    private var snapshotPrefs: Map<String, *>? = null
+
+    @Before fun savePrefs() {
+        snapshotPrefs = HashMap(prefs.all)
+    }
+
+    @After fun restorePrefs() {
+        val prev = snapshotPrefs ?: return
+        val editor = prefs.edit().clear()
+        for ((k, v) in prev) {
+            when (v) {
+                is Boolean -> editor.putBoolean(k, v)
+                is Int -> editor.putInt(k, v)
+                is Long -> editor.putLong(k, v)
+                is Float -> editor.putFloat(k, v)
+                is String -> editor.putString(k, v)
+                is Set<*> -> @Suppress("UNCHECKED_CAST") editor.putStringSet(k, v as Set<String>)
+            }
+        }
+        editor.commit()
+    }
+
+    private fun applyStyle(style: String, mode: String = "DARK") {
+        prefs.edit()
+            .putBoolean("startup_animation", false)
+            .putBoolean("immersive_restored_208", true)
+            .putBoolean("auto_immersive", false)
+            .putBoolean("legacy_shell", false)
+            .putBoolean("v4_design_selected", true)
+            .putString("shell_style", style)
+            .putString("theme_mode", mode)
+            .putInt("palette", 0)
+            .commit()
+    }
+
+    private fun orient(scenario: ActivityScenario<MainActivity>) {
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P) {
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            compose.waitForIdle()
+        }
+    }
+
+    private fun snap(name: String) {
+        compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        android.os.SystemClock.sleep(300)
+        val bmp = runCatching {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        }.getOrNull() ?: return
+        val dir = File(context.filesDir, "visual-audit").apply { mkdirs() }
+        try {
+            FileOutputStream(File(dir, "$name.png")).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    private fun openHomeTile(tag: String) {
+        compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).performClick()
+    }
+
+    @Test fun captureThemesForVisualAudit() {
+        for (style in listOf("EXPRESSIVE", "RETRO", "GLASS")) {
+            applyStyle(style, "DARK")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                orient(scenario)
+                compose.onNodeWithTag("home-screen").assertIsDisplayed()
+                snap("home_$style")
+
+                openHomeTile("home-Cockpit")
+                compose.onNodeWithTag("v4-drive").assertIsDisplayed()
+                compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
+                compose.onNodeWithTag("drive-speed").assertIsDisplayed()
+                snap("drive_$style")
+
+                compose.onNodeWithContentDescription("Home").performClick()
+                openHomeTile("home-Music")
+                compose.onNodeWithTag("full-music-panel").assertIsDisplayed()
+                snap("music_$style")
+
+                compose.onNodeWithContentDescription("Home").performClick()
+                openHomeTile("home-Map")
+                if (BuildConfig.MAPS_CONFIGURED) {
+                    compose.onNodeWithTag("live-map").assertIsDisplayed()
+                } else {
+                    compose.onNodeWithTag("google-map-unavailable").assertIsDisplayed()
+                }
+                snap("map_$style")
+
+                compose.onNodeWithContentDescription("Home").performClick()
+                openHomeTile("home-Vehicle")
+                compose.onNodeWithTag("v4-vehicle").assertIsDisplayed()
+                snap("vehicle_$style")
+
+                compose.onNodeWithContentDescription("Home").performClick()
+                openHomeTile("home-Apps")
+                compose.onNodeWithTag("apps-layout-$style").assertIsDisplayed()
+                snap("apps_$style")
+
+                compose.onNodeWithContentDescription("Home").performClick()
+                compose.onNodeWithTag("home-Settings").performClick()
+                compose.onNodeWithTag("page-Settings").assertIsDisplayed()
+                snap("settings_$style")
+
+                compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-section-APPEARANCE"))
+                compose.onNodeWithTag("settings-section-APPEARANCE").performClick()
+                compose.onNodeWithTag("settings-list").assertIsDisplayed()
+                snap("appearance_$style")
+
+                compose.onNodeWithText("‹ Back").performClick()
+                compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-section-CONNECTIVITY"))
+                compose.onNodeWithTag("settings-section-CONNECTIVITY").performClick()
+                compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Open control centre"))
+                compose.onNodeWithText("Open control centre").performClick()
+                compose.onNodeWithTag("control-layout-$style").assertIsDisplayed()
+                snap("control_$style")
+            }
+        }
+
+        applyStyle("EXPRESSIVE", "LIGHT")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            orient(scenario)
+            compose.onNodeWithTag("home-screen").assertIsDisplayed()
+            snap("home_EXPRESSIVE_LIGHT")
+        }
+    }
+}
