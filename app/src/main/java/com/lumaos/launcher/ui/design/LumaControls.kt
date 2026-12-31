@@ -1,5 +1,8 @@
 package com.lumaos.launcher.ui.design
 
+import androidx.compose.animation.core.animateFloatAsState
+import com.lumaos.launcher.ui.decorativeMotionAllowed
+import com.lumaos.launcher.ui.feedbackSpec
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,6 +85,8 @@ import androidx.compose.ui.unit.dp
     val track=if(t.materials.kind==MaterialKind.VFD)t.shapes.control else RoundedCornerShape(28.dp)
     val knob=if(t.materials.kind==MaterialKind.VFD)t.shapes.control else CircleShape
     val active=if(checked&&enabled)c.primary else c.outline
+    val target=if(checked)1f else 0f
+    val position=if(enabled&&decorativeMotionAllowed())animateFloatAsState(target,feedbackSpec(checked),label="Switch thumb").value.coerceIn(0f,1f) else target
     Row(modifier.heightIn(min=56.dp).toggleable(checked,enabled=enabled,role=Role.Switch,onValueChange=onCheckedChange),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
         Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge,color=if(enabled)c.onSurface else c.onSurfaceVariant)
@@ -89,7 +94,7 @@ import androidx.compose.ui.unit.dp
             .background(if(checked)lerp(c.surface,c.primary,.3f)else c.surfaceContainerLow)
             .border(1.dp,active.copy(alpha=if(enabled).75f else .3f),track)
             .padding(4.dp)){
-            Box(Modifier.align(if(checked)Alignment.CenterEnd else Alignment.CenterStart)
+            Box(Modifier.align(Alignment.CenterStart).offset(x=(40f*position).dp)
                 .size(30.dp).background(active,knob),contentAlignment=Alignment.Center){
                 if(t.materials.kind==MaterialKind.VFD)Text(if(checked)"I" else "O",color=if(checked)c.onPrimary else c.background,style=MaterialTheme.typography.labelLarge)
             }

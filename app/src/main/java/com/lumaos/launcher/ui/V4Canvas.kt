@@ -249,11 +249,10 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
                     Box(Modifier.offset(maxWidth*(1f-map.width)*map.horizontal,maxHeight*(1f-map.height)*map.vertical).size(maxWidth*map.width,maxHeight*map.height).background(c.surfaceContainerHighest).border(1.dp,c.secondary),contentAlignment=Alignment.Center){Text("Map",color=c.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)}
                 }
                 Canvas(Modifier.fillMaxSize()){for(i in 0..12)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(size.width*i/12,0f),androidx.compose.ui.geometry.Offset(size.width*i/12,size.height));for(i in 0..8)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(0f,size.height*i/8),androidx.compose.ui.geometry.Offset(size.width,size.height*i/8))}
-                val latest by rememberUpdatedState(draft)
                 val change by rememberUpdatedState<(CanvasWidget,CanvasRect)->Unit>({kind,rect->applyEdit(kind,rect)})
-                draft.widgets.filterKeys{draft.isVisible(it)}.forEach{(kind,r)->Box(Modifier.offset(mapX+w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(8.dp)).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(8.dp)).clickable{selected=kind;blocked=false}.pointerInput(kind,widthPx,heightPx){
-                    detectDragGestures(onDragStart={selected=kind;blocked=false},onDragEnd={change(kind,snapCanvasRect(latest.widgets.getValue(kind),kind,referenceWidth,referenceHeight))}){event,amount->
-                        event.consume();val start=latest.widgets.getValue(kind)
+                draft.widgets.filterKeys{draft.isVisible(it)}.forEach{(kind,r)->Box(Modifier.offset(mapX+w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(8.dp)).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(8.dp)).clickable{selected=kind;blocked=false}.pointerInput(kind,widthPx,heightPx,layout,surface,portrait){
+                    detectDragGestures(onDragStart={selected=kind;blocked=false},onDragEnd={change(kind,snapCanvasRect(draft.widgets.getValue(kind),kind,referenceWidth,referenceHeight))}){event,amount->
+                        event.consume();val start=draft.widgets.getValue(kind)
                         change(kind,moveCanvasRect(start,amount.x,amount.y,widthPx,heightPx))
                     }
                 }.testTag("canvas-widget-${kind.name}"),contentAlignment=Alignment.Center){

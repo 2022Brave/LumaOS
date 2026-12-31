@@ -1,6 +1,8 @@
 package com.lumaos.launcher.ui
 
 import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -247,10 +249,12 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(month.month.format(formatter),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,maxLines=1)
-                    Text(if(month.refuelCount>0)amount(month.spend) else "No records",style=MaterialTheme.typography.labelMedium,color=if(month.refuelCount>0)c.onSurface else c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(if(month.refuelCount>0)amount(month.spend) else "No records",style=MaterialTheme.typography.labelMedium.copy(fontFeatureSettings="tnum"),color=if(month.refuelCount>0)c.onSurface else c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
                 if(month.refuelCount>0)Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(c.surfaceContainerHighest)){
-                    if(month.spend>0.0)Box(Modifier.fillMaxWidth((month.spend/peak).toFloat().coerceIn(0f,1f)).fillMaxHeight().clip(shape).background(c.primary))
+                    val target=(month.spend/peak).toFloat().coerceIn(0f,1f)
+                    val fraction=if(decorativeMotionAllowed())animateFloatAsState(target,tween(240,easing=LumaContinuityEasing),label="Recorded fuel spend").value else target
+                    if(fraction>0f)Box(Modifier.fillMaxWidth(fraction.coerceIn(0f,1f)).fillMaxHeight().clip(shape).background(c.primary))
                 }else Spacer(Modifier.height(8.dp))
             }
         }
