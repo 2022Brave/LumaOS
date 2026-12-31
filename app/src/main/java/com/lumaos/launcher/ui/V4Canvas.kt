@@ -338,7 +338,7 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
             TextButton(onClick={draft=CanvasLayout.default(preset,surface,portrait);mediaDraft=DriveMediaLayout();blocked=false},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
             TextButton(onClick=onCancel,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}
-            Button(onClick={onChange(draft);if(surface==CanvasSurface.DRIVE)onMediaChange(mediaDraft);onSave()},modifier=Modifier.heightIn(min=48.dp)){Text("Save layout")}
+            LumaAction("Save layout",{onChange(draft);if(surface==CanvasSurface.DRIVE)onMediaChange(mediaDraft);onSave()},primary=true)
         }
         }
     }

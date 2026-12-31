@@ -118,24 +118,33 @@ class VisualAuditScreenshotTest {
                 }
                 snap("map_$style")
 
-                if (style == "EXPRESSIVE") {
-                    compose.onNodeWithContentDescription("Home").performClick()
-                    openHomeTile("home-Vehicle")
-                    compose.onNodeWithTag("v4-vehicle").assertIsDisplayed()
-                    snap("vehicle_$style")
+                compose.onNodeWithContentDescription("Home").performClick()
+                openHomeTile("home-Vehicle")
+                compose.onNodeWithTag("v4-vehicle").assertIsDisplayed()
+                snap("vehicle_$style")
 
-                    compose.onNodeWithContentDescription("Home").performClick()
-                    compose.onNodeWithTag("home-Settings").performClick()
-                    compose.onNodeWithTag("page-Settings").assertIsDisplayed()
-                    snap("settings_$style")
+                compose.onNodeWithContentDescription("Home").performClick()
+                openHomeTile("home-Apps")
+                compose.onNodeWithTag("apps-layout-$style").assertIsDisplayed()
+                snap("apps_$style")
 
-                    compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-section-CONNECTIVITY"))
-                    compose.onNodeWithTag("settings-section-CONNECTIVITY").performClick()
-                    compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Open control centre"))
-                    compose.onNodeWithText("Open control centre").performClick()
-                    compose.onNodeWithTag("control-layout-EXPRESSIVE").assertIsDisplayed()
-                    snap("control_$style")
-                }
+                compose.onNodeWithContentDescription("Home").performClick()
+                compose.onNodeWithTag("home-Settings").performClick()
+                compose.onNodeWithTag("page-Settings").assertIsDisplayed()
+                snap("settings_$style")
+
+                compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-section-APPEARANCE"))
+                compose.onNodeWithTag("settings-section-APPEARANCE").performClick()
+                compose.onNodeWithTag("settings-list").assertIsDisplayed()
+                snap("appearance_$style")
+
+                compose.onNodeWithText("‹ Back").performClick()
+                compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-section-CONNECTIVITY"))
+                compose.onNodeWithTag("settings-section-CONNECTIVITY").performClick()
+                compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Open control centre"))
+                compose.onNodeWithText("Open control centre").performClick()
+                compose.onNodeWithTag("control-layout-$style").assertIsDisplayed()
+                snap("control_$style")
             }
         }
 

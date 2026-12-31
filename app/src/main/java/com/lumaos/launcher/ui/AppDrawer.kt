@@ -57,7 +57,7 @@ import kotlinx.coroutines.CancellationException
         }
         if(customizing&&canEdit)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             FilterChip(showHidden,{showHidden=!showHidden},{Text("Hidden apps")})
-            OutlinedButton(onClick={showPacks=true}){Text("Icon pack")}
+            LumaAction("Icon pack",{showPacks=true})
         }
         OutlinedTextField(
             query,{query=it},Modifier.fillMaxWidth(),label={Text("Find installed app")},singleLine=true,
@@ -78,6 +78,7 @@ import kotlinx.coroutines.CancellationException
                     recentLaunchables.forEach{a->
                         FilledTonalButton(
                             onClick={if(catalog.launch(a.component))recent=catalog.recent() else error="App unavailable. Refresh the list."},
+                            shape=lumaTokens().shapes.control,
                             contentPadding=PaddingValues(horizontal=10.dp,vertical=6.dp)
                         ){
                             a.icon?.let{Image(it.asImageBitmap(),null,Modifier.size(22.dp));Spacer(Modifier.width(6.dp))}
@@ -142,7 +143,7 @@ import kotlinx.coroutines.CancellationException
     var pinned by remember{mutableStateOf<List<Launchable>>(emptyList())}
     LaunchedEffect(Unit){try{pinned=catalog.apps().filter{it.component in catalog.pinned()&&it.component !in catalog.hidden()}.take(8)}catch(e:CancellationException){throw e}catch(_:Exception){}}
     if(pinned.isNotEmpty())Row(modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-        pinned.forEach{app->OutlinedButton(onClick={catalog.launch(app.component)},contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){
+        pinned.forEach{app->OutlinedButton(onClick={catalog.launch(app.component)},shape=lumaTokens().shapes.control,contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){
             app.icon?.let{Image(it.asImageBitmap(),null,Modifier.size(24.dp));Spacer(Modifier.width(5.dp))}
             Text(app.label,maxLines=1,overflow=TextOverflow.Ellipsis)
         }}

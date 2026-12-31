@@ -89,7 +89,7 @@ private class GoogleRouteOverlay(
 }
 
 /** Google basemap only; the proven LumaOS route tracker remains authoritative.
- * The view owns lifecycle callbacks; no Google content is cached or sent to MapLibre.
+ * The view owns lifecycle callbacks; no Google content is cached or passed to another renderer.
  * A timeout is a load failure, not a definitive diagnosis of key authorization. */
 @Composable fun GoogleBaseMap(fix:Fix?,route:DrivingRoute?,progress:Progress?,modifier:Modifier,onPin:(Coordinates)->Unit,onLoaded:()->Unit,onFailure:(String)->Unit,destinationReview:Destination?=null){
     val context=LocalContext.current
@@ -273,7 +273,6 @@ private class GoogleRouteOverlay(
         if(!loaded)Column(Modifier.align(Alignment.Center).background(MaterialTheme.colorScheme.surface,MaterialTheme.shapes.large).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Loading Google Maps",style=MaterialTheme.typography.titleMedium)
             LinearProgressIndicator(Modifier.width(144.dp))
-            TextButton(onClick={latestFailure("Free map selected during Google load")}){Text("Use free map")}
         }
     }
 }

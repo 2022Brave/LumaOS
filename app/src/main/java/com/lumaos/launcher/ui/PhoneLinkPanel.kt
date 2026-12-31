@@ -74,16 +74,16 @@ import androidx.compose.ui.platform.testTag
         }
         LumaToggle("Retry selected device after link loss",reconnect,{reconnect=it;prefs.edit().putBoolean("reconnect",it).apply()},Modifier.fillMaxWidth(),enabled=!state.running)
         Text("Disconnect to stop automatic retries.",style=MaterialTheme.typography.bodySmall)
-        if(!PhoneLink.hasPermission(context))FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button(onClick={if(Build.VERSION.SDK_INT>=31)permission.launch(Manifest.permission.BLUETOOTH_CONNECT)},modifier=Modifier.heightIn(min=56.dp)){Text("Allow nearby devices")}
-            OutlinedButton(onClick={runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+context.packageName)))}.onFailure{error="Open LumaOS permissions in system settings."}},modifier=Modifier.heightIn(min=56.dp)){Text("App permissions")}
+        if(!PhoneLink.hasPermission(context))FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            LumaAction("Allow nearby devices",{if(Build.VERSION.SDK_INT>=31)permission.launch(Manifest.permission.BLUETOOTH_CONNECT)},primary=true)
+            LumaAction("App permissions",{runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+context.packageName)))}.onFailure{error="Open LumaOS permissions in system settings."}})
         }
         devices.forEach{(address,name)->
             LumaChoice(name,peer==address,{if(!state.running){peer=address;prefs.edit().putString("peer",address).apply()}},Modifier.fillMaxWidth(),enabled=!state.running)
         }
         if(devices.isEmpty())Text("No Android-visible paired devices. Pair first, then refresh.")
         else if(peer.isNotBlank()&&devices.none{it.first==peer})Text("Previously selected device is no longer paired. Choose an available device.")
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             LumaAction("Refresh devices",{revision++})
             LumaAction(if(state.running)"Disconnect" else "Connect",{if(state.running)PhoneLink.stop(context) else if(!PhoneLink.start(context,phone,peer,reconnect))error="Allow Nearby devices and choose a paired device first."},enabled=state.running||(PhoneLink.hasPermission(context)&&devices.any{it.first==peer}),primary=true)
             LumaAction("Notification access",{settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)})
@@ -92,10 +92,10 @@ import androidx.compose.ui.platform.testTag
         PhoneSection("Bluetooth audio"){
             Text("Select Blaupunkt as phone audio output. LumaOS shows track details and available controls.")
             val bindings=remember{FactoryApps(context)}
-            FilledTonalButton(onClick={
+            LumaAction("Open factory Bluetooth player",{
                 val id=bindings.get(FactoryRole.PHONE)
                 if(id==null||!catalog.launch(id))error="Assign Factory Bluetooth below, then select Bluetooth audio."
-            },modifier=Modifier.heightIn(min=56.dp)){Text("Open factory Bluetooth player")}
+            })
         }
         PhoneSection("Scanner through phone"){
             Text("Connect the scanner from Vehicle on the phone if the head unit cannot see it. Supported readings sync while linked.")
@@ -114,19 +114,19 @@ import androidx.compose.ui.platform.testTag
             Text("Projection receiver: "+(setup.label?:if(setup.factoryComponent!=null)"Assigned, but unavailable" else "Not detected · may be hidden by factory firmware"))
             Text("While parked, select LumaOS as the default launcher. On the phone and in the head-unit projection app, disable automatic Android Auto launch if the firmware offers that setting. Leave Bluetooth audio and calling enabled.")
             Text("LumaOS cannot block a system or factory projection receiver. It will not fight another app for screen focus, disable packages, or stop your Bluetooth audio.",style=MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                FilledTonalButton(onClick=chooseHome,enabled=!BuildConfig.DEBUG,modifier=Modifier.heightIn(min=56.dp)){Text("Default launcher")}
-                OutlinedButton(onClick={settings(Settings.ACTION_BLUETOOTH_SETTINGS)},modifier=Modifier.heightIn(min=56.dp)){Text("Bluetooth settings")}
-                OutlinedButton(onClick={
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                LumaAction("Default launcher",chooseHome,enabled=!BuildConfig.DEBUG)
+                LumaAction("Bluetooth settings",{settings(Settings.ACTION_BLUETOOTH_SETTINGS)})
+                LumaAction(if(setup.packageName!=null)"Projection app info" else "System settings",{
                     val pkg=setup.packageName
                     if(pkg==null)settings(Settings.ACTION_SETTINGS)
                     else runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:$pkg")))}
                         .onFailure{error="Open system Apps, then Android Auto or your projection receiver settings."}
-                },modifier=Modifier.heightIn(min=56.dp)){Text(if(setup.packageName!=null)"Projection app info" else "System settings")}
+                })
                 setup.factoryComponent?.let{component->
-                    OutlinedButton(onClick={if(!catalog.launch(component))error="Assigned projection app unavailable."},modifier=Modifier.heightIn(min=56.dp)){Text("Open projection manually")}
+                    LumaAction("Open projection manually",{if(!catalog.launch(component))error="Assigned projection app unavailable."})
                 }
-                OutlinedButton(onClick={revision++},modifier=Modifier.heightIn(min=56.dp)){Text("Refresh setup")}
+                LumaAction("Refresh setup",{revision++})
             }
             if(BuildConfig.DEBUG)Text("The test APK cannot register as your production default launcher.",style=MaterialTheme.typography.bodySmall)
         }

@@ -51,7 +51,7 @@ import kotlinx.coroutines.CancellationException
         BoxWithConstraints(Modifier.fillMaxSize()){
         val columns=when{maxWidth<390.dp->2;maxWidth>=780.dp->4;else->3}
         LazyColumn(Modifier.fillMaxSize().padding(horizontal=8.dp).testTag("vehicle-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(diagnostics)"Vehicle diagnostics" else "Engine",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)LumaAction("Diagnostics",onDiagnostics)}}
+            item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(when{diagnostics&&style==ShellStyle.RETRO->"VEHICLE DIAGNOSTICS";diagnostics->"Vehicle diagnostics";style==ShellStyle.RETRO->"ENGINE";else->"Engine"},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)LumaAction("Diagnostics",onDiagnostics)}}
             if(!diagnostics)item{LumaAction("Vehicle hub · fuel, parking & reminders",onAnalytics,Modifier.fillMaxWidth(),primary=true)}
             if(state.connected||state.connecting)item{
                 ObdLinkHealth(health,state.connected,state.fromPhone)
@@ -99,7 +99,7 @@ import kotlinx.coroutines.CancellationException
                     }
                 }
             }}
-            item{Text(if(diagnostics)"Supported parameters" else "Live readings",style=MaterialTheme.typography.titleLarge)}
+            item{Text(when{diagnostics&&style==ShellStyle.RETRO->"SUPPORTED PARAMETERS";diagnostics->"Supported parameters";style==ShellStyle.RETRO->"LIVE READINGS";else->"Live readings"},style=MaterialTheme.typography.titleLarge)}
             if(diagnostics){items(obdParameters,key={it.pid}){parameter->Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){Text(parameter.name,Modifier.weight(1f));val status=state.status(parameter.pid,now)
                 Text(when(status){
                     ObdReadingStatus.LIVE->value(parameter.pid)

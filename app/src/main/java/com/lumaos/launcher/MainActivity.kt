@@ -78,7 +78,7 @@ class MainActivity:ComponentActivity(){
     var touchInProgress by mutableStateOf(false)
         private set
     override fun dispatchTouchEvent(event:MotionEvent):Boolean{
-        // Observe without consuming: MapLibre AndroidView, sliders and Compose receive their original gestures.
+        // Observe without consuming: Google Maps AndroidView, sliders and Compose receive their original gestures.
         when(event.actionMasked){
             MotionEvent.ACTION_DOWN->{touchInProgress=true;touchEpoch++}
             MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{touchInProgress=false;touchEpoch++}

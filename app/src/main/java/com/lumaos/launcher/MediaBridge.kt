@@ -146,6 +146,7 @@ object MediaBridge{
     }
     private fun updateSessions(list:List<MediaController>){
         val controllers=list.filter{it.packageName!=context?.packageName}
+            .sortedByDescending{it.playbackState?.state==PlaybackState.STATE_PLAYING}
         availableSessions=controllers.distinctBy{it.packageName}.map{c->
             MediaSessionChoice(c.packageName,appLabel(c.packageName),c.playbackState?.state==PlaybackState.STATE_PLAYING)
         }

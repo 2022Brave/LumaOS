@@ -496,9 +496,9 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
             Text(destination.name,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
             if(destination.address.isNotBlank())Text(destination.address,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
             Text(if(!guidanceAvailable)"Google Navigation SDK is not available in this build" else if(gpsReady)"No route started" else "Waiting for reliable GPS to start a route",style=MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button(onClick=onStart,enabled=gpsReady&&guidanceAvailable,modifier=Modifier.heightIn(min=48.dp).testTag("review-start-route")){Text("Route")}
-                if(allowSave)FilledTonalButton(onClick=onSave,modifier=Modifier.heightIn(min=48.dp)){Text("Save")}
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                LumaAction("Route",onStart,Modifier.testTag("review-start-route"),enabled=gpsReady&&guidanceAvailable,primary=true)
+                if(allowSave)LumaAction("Save",onSave)
                 TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("Close")}
             }
         }
@@ -565,11 +565,11 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                 if(media.packageName!=null)V4Playback(media,Modifier.fillMaxWidth(),large=!short)
                 else LumaAction("Open music app",onLaunch,Modifier.fillMaxWidth().heightIn(min=56.dp),primary=true)
             }
-            val utilities:@Composable ()->Unit={FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            val utilities:@Composable ()->Unit={FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 if(!media.connected&&!media.fromPhone)TextButton(onClick=onAccess,modifier=Modifier.heightIn(min=48.dp)){Text("Allow media access")}
                 if(media.sessions.size>1)FlowSources(media)
-                if(media.queue.isNotEmpty())FilledTonalButton(onClick={queueOpen=true},modifier=Modifier.heightIn(min=48.dp)){Text("Queue")}
-                if(metrolist!=null&&media.packageName!="com.metrolist.music")FilledTonalButton(onClick={runCatching{context.startActivity(metrolist)}},modifier=Modifier.heightIn(min=48.dp)){Text("Metrolist")}
+                if(media.queue.isNotEmpty())LumaAction("Queue",{queueOpen=true})
+                if(metrolist!=null&&media.packageName!="com.metrolist.music")LumaAction("Metrolist",{runCatching{context.startActivity(metrolist)}})
                 if(media.packageName!=null)TextButton(onClick=onLaunch,modifier=Modifier.heightIn(min=48.dp)){Text("Music apps")}
             }}
             when(style){
@@ -628,7 +628,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
 }
 @Composable private fun FlowSources(media:MediaSnapshot){
     var open by remember{mutableStateOf(false)}
-    Box{FilledTonalButton(onClick={open=true}){Text("Source")};DropdownMenu(open,{open=false}){media.sessions.forEach{item->DropdownMenuItem(text={Text(item.appName)},onClick={MediaBridge.selectSession(item.packageName);open=false})}}}
+    Box{LumaAction("Source",{open=true});DropdownMenu(open,{open=false}){media.sessions.forEach{item->DropdownMenuItem(text={Text(item.appName)},onClick={MediaBridge.selectSession(item.packageName);open=false})}}}
 }
 private fun mediaTime(ms:Long)=String.format(java.util.Locale.ROOT,"%d:%02d",ms/60000,(ms/1000)%60)
 

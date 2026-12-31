@@ -183,14 +183,11 @@ import java.util.Locale
             }finally{if(running){benchmark.stop();running=false;message="Benchmark interrupted."}}
         }
     }
-    Card(Modifier.fillMaxWidth()){
-        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("Frame timing diagnostics",style=MaterialTheme.typography.titleLarge)
-            Text("Passenger diagnostic: interact with LumaOS for ten seconds.",style=MaterialTheme.typography.bodySmall)
-            Button(onClick={if(benchmark.start()){result=null;message=null;running=true}else message="Frame metrics unavailable."},enabled=canEdit&&!running){Text(if(running)"Recording: $seconds s" else "Record 10-second sample")}
-            result?.let{r->Text("Frames: ${r.count} · missed reports: ${r.droppedReports}");Text(String.format(Locale.getDefault(),"Median %.1f ms · p95 %.1f ms · worst %.1f ms",r.medianMs,r.p95Ms,r.worstMs))}
-            message?.let{Text(it)}
-            Text("Measures Android window frame durations, not Google Maps surface GPU FPS or power consumption.",style=MaterialTheme.typography.bodySmall)
-        }
+    ControlSection("Frame timing diagnostics",Modifier.fillMaxWidth()){
+        Text("Passenger diagnostic: interact with LumaOS for ten seconds.",style=MaterialTheme.typography.bodySmall)
+        LumaAction(if(running)"Recording: $seconds s" else "Record 10-second sample",{if(benchmark.start()){result=null;message=null;running=true}else message="Frame metrics unavailable."},enabled=canEdit&&!running,primary=true)
+        result?.let{r->Text("Frames: ${r.count} · missed reports: ${r.droppedReports}");Text(String.format(Locale.getDefault(),"Median %.1f ms · p95 %.1f ms · worst %.1f ms",r.medianMs,r.p95Ms,r.worstMs))}
+        message?.let{Text(it)}
+        Text("Measures Android window frame durations, not Google Maps surface GPU FPS or power consumption.",style=MaterialTheme.typography.bodySmall)
     }
 }
