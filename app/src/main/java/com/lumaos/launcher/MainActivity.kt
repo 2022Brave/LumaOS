@@ -706,6 +706,7 @@ class MainActivity:ComponentActivity(){
                                     }
                                     SettingsSection.CONNECTIVITY->{
                                         item{PhoneLinkPanel(launcherCatalog,chooseHome)}
+                                        item{LumaFinExportPanel()}
                                         item{OutlinedButton(onClick={page="Control"}){Text("Open control centre")}}
                                     }
                                     SettingsSection.PERFORMANCE->{
