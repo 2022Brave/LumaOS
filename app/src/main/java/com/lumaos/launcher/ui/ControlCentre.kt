@@ -190,7 +190,7 @@ import java.util.Locale
             Button(onClick={if(benchmark.start()){result=null;message=null;running=true}else message="Frame metrics unavailable."},enabled=canEdit&&!running){Text(if(running)"Recording: $seconds s" else "Record 10-second sample")}
             result?.let{r->Text("Frames: ${r.count} · missed reports: ${r.droppedReports}");Text(String.format(Locale.getDefault(),"Median %.1f ms · p95 %.1f ms · worst %.1f ms",r.medianMs,r.p95Ms,r.worstMs))}
             message?.let{Text(it)}
-            Text("Measures Android window frame durations, not MapLibre surface GPU FPS or power consumption.",style=MaterialTheme.typography.bodySmall)
+            Text("Measures Android window frame durations, not Google Maps surface GPU FPS or power consumption.",style=MaterialTheme.typography.bodySmall)
         }
     }
 }

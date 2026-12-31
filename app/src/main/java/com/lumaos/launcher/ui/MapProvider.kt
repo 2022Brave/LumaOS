@@ -25,6 +25,9 @@ import com.lumaos.launcher.ui.design.LumaAction
  * independent of whether a Google native map view or the keyless unavailable state is active. */
 val MapSlotIdentity=SemanticsPropertyKey<Int>("MapSlotIdentity")
 
+/** Identifies the underlying native map view when Google Maps is active. */
+val LiveMapIdentity=SemanticsPropertyKey<Int>("LiveMapIdentity")
+
 /** No automatic renderer substitution. The persisted legacy choice is ignored. */
 class BaseMapController(context:Context){
     private val app=context.applicationContext

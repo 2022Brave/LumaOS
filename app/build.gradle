@@ -95,8 +95,6 @@ dependencies {
     implementation 'androidx.activity:activity-ktx:1.10.1'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
-    // Keep the conservative OpenGL path for legacy Android head units; use the maintained native renderer.
-    implementation 'org.maplibre.gl:android-sdk-opengl:13.5.5'
     if (googleNavPreview) {
         implementation 'com.google.android.libraries.navigation:navigation:7.4.0'
         // Navigation SDK provides its own Maps API implementation.

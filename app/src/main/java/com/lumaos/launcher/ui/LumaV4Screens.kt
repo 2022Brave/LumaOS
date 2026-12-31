@@ -108,7 +108,15 @@ private fun clockText()=java.text.DateFormat.getTimeInstance(java.text.DateForma
 private val homeDestinations=listOf("Map" to "Navigation","Phone" to "Phone","Music" to "Music","Cockpit" to "Drive","Vehicle" to "Vehicle","Apps" to "All apps")
 @Composable private fun v4Accent(index:Int):Color{
     val c=MaterialTheme.colorScheme
-    return if(LocalMonochrome.current||LocalRetro.current) c.primary else listOf(c.primary,Color(0xff39a9ff),Color(0xffce7aff),Color(0xff00d9ec),Color(0xffffbc4b),Color(0xffff8050))[index%6]
+    if(LocalMonochrome.current||LocalRetro.current)return c.primary
+    // Keep Home coherent with the selected OEM palette rather than a fixed rainbow.
+    return when(index%6){
+        0,3->c.primary
+        1->lerp(c.primary,c.onSurface,.16f)
+        2->lerp(c.primary,c.surfaceContainerHighest,.24f)
+        4->lerp(c.primary,c.onSurface,.28f)
+        else->lerp(c.primary,c.secondary,.35f)
+    }
 }
 @Composable internal fun V4Glyph(page:String,modifier:Modifier=Modifier,color:Color=MaterialTheme.colorScheme.primary){
     val retro=LocalRetro.current
@@ -209,23 +217,43 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
 
 /** A read-only glance strip; icons represent actual reported connection state, not radio on/off. */
 @Composable fun V4DriveStatusBar(state:HomeQuickState,modifier:Modifier=Modifier){
-    val c=MaterialTheme.colorScheme
+    val t=lumaTokens()
+    val c=t.colors.scheme
+    val locale=java.util.Locale.getDefault()
+    val dateFormat=remember(locale){java.text.SimpleDateFormat("EEE, d MMM",locale)}
+    val timeFormat=remember(locale){java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT,locale)}
     val dateTime by produceState(initialValue=java.util.Date()){
         while(true){value=java.util.Date();delay(15000)}
     }
-    val date=java.text.SimpleDateFormat("EEE, d MMM",java.util.Locale.getDefault()).format(dateTime)
-    val time=java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(dateTime)
-    val weather=state.weather?.substringBefore(" · ")?.takeIf{it.contains("°")}?:if(state.weather==null)"Weather off" else "Weather unavailable"
+    val date=dateFormat.format(dateTime)
+    val time=timeFormat.format(dateTime)
+    val weatherFull=state.weather?.substringBefore(" · ")?.takeIf{it.contains("°")}?:if(state.weather==null)"Weather off" else "Weather unavailable"
+    val weatherLabel=state.weather?.substringBefore(" · ")?.takeIf{it.contains("°")}?:if(state.weather==null)"Off" else "—"
     val gpsEnabled=state.gps in setOf("Fix","Searching","Approximate","Permission")
-    Row(modifier.fillMaxWidth().height(40.dp).background(c.surface.copy(alpha=.96f)).padding(horizontal=8.dp)
+    val barBg=when(t.materials.kind){
+        MaterialKind.VFD->c.background
+        MaterialKind.GLASS->c.surface.copy(alpha=.86f)
+        MaterialKind.TONAL->c.surfaceContainerHigh
+    }
+    val barBorder=when(t.materials.kind){
+        MaterialKind.VFD->Modifier.border(1.dp,c.primary.copy(alpha=.55f),CutCornerShape(2.dp))
+        MaterialKind.GLASS->Modifier.border(1.dp,Brush.horizontalGradient(listOf(c.onSurface.copy(alpha=.28f),c.primary.copy(alpha=.22f),c.onSurface.copy(alpha=.16f))),RoundedCornerShape(14.dp))
+        MaterialKind.TONAL->Modifier
+    }
+    val barPad=if(t.materials.kind==MaterialKind.GLASS)4.dp else 0.dp
+    Row(modifier.fillMaxWidth().padding(horizontal=barPad).height(40.dp)
+        .clip(if(t.materials.kind==MaterialKind.GLASS)RoundedCornerShape(14.dp)else CutCornerShape(0.dp))
+        .background(barBg).then(barBorder).padding(horizontal=12.dp)
         .testTag("drive-status-bar"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        Text(time,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,maxLines=1)
-        Text(date,style=MaterialTheme.typography.labelMedium,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
-        if(state.wifi==true)HomeQuickGlyph("Wi-Fi",c.primary,Modifier.size(20.dp).semantics{contentDescription="Wi-Fi connected"})
-        if(state.bluetooth in setOf("A2DP connected","Connected"))HomeQuickGlyph("Bluetooth",c.primary,Modifier.size(20.dp).semantics{contentDescription="Bluetooth connected"})
-        if(gpsEnabled)HomeQuickGlyph("GPS",if(state.gps=="Fix")c.primary else c.onSurfaceVariant,Modifier.size(20.dp).semantics{contentDescription="GPS: ${state.gps}"})
-        HomeQuickGlyph("Weather",c.onSurfaceVariant,Modifier.size(20.dp).semantics{contentDescription=weather})
-        Text(weather,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=100.dp))
+        Text(time,style=MaterialTheme.typography.titleMedium,fontFamily=if(t.materials.kind==MaterialKind.VFD)LumaMono else LumaSans,fontWeight=FontWeight.Bold,color=if(t.materials.kind==MaterialKind.VFD)c.primary else c.onSurface,maxLines=1)
+        Text(date,style=MaterialTheme.typography.labelMedium,color=c.onSurfaceVariant,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
+        if(state.wifi==true)HomeQuickGlyph("Wi-Fi",c.primary,Modifier.size(18.dp).semantics{contentDescription="Wi-Fi connected"})
+        if(state.bluetooth in setOf("A2DP connected","Connected"))HomeQuickGlyph("Bluetooth",c.primary,Modifier.size(18.dp).semantics{contentDescription="Bluetooth connected"})
+        if(gpsEnabled)HomeQuickGlyph("GPS",if(state.gps=="Fix")c.primary else c.onSurfaceVariant,Modifier.size(18.dp).semantics{contentDescription="GPS: ${state.gps}"})
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp),modifier=Modifier.semantics(mergeDescendants=true){contentDescription=weatherFull}){
+            HomeQuickGlyph("Weather",if(state.weather?.contains("°")==true)c.primary else c.onSurfaceVariant,Modifier.size(18.dp))
+            Text(weatherLabel,style=MaterialTheme.typography.labelMedium,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.widthIn(max=72.dp))
+        }
     }
 }
 
@@ -255,7 +283,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     val c=MaterialTheme.colorScheme
     val destinations=remember(order){normalizeHomeOrder(order).map{key->homeDestinations.first{it.first==key}}}
     V4Backdrop(modifier.fillMaxSize().testTag("home-screen")){
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal=4.dp,vertical=4.dp)){
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal=8.dp,vertical=8.dp)){
             val style=LocalShellStyle.current
             val wide=maxWidth>=520.dp||maxWidth>=440.dp&&maxWidth>maxHeight*1.2f
             val glassSplit=style==ShellStyle.GLASS&&maxWidth>=720.dp&&maxHeight>=320.dp

@@ -68,7 +68,7 @@ internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache
                     if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
             }
-            if(height>=88.dp)Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(6.dp).background(accent,CircleShape))
+            if(height>=88.dp)Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(6.dp).background(accent,CutCornerShape(1.dp)))
         }else if(glass){
             BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)){
                 val vertical=height>=112.dp&&maxWidth>=128.dp

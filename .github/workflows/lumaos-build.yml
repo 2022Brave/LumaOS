@@ -255,6 +255,24 @@ jobs:
           PASSED=$(awk '/^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$/ {n++} END {print n+0}' "$REPORT")
           [[ "$PASSED" -ge 10 ]] || { echo "::error::Expected at least ten instrumentation tests, got $PASSED"; exit 1; }
           echo "Android API $TEST_API: $PASSED instrumentation tests passed" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/luma-visual-audit"
+          FILES=$(adb shell run-as com.lumaos.launcher.debug ls files/visual-audit 2>/dev/null | tr -d '\r' || true)
+          for f in $FILES; do
+            [[ "$f" == *.png ]] || continue
+            adb exec-out run-as com.lumaos.launcher.debug cat "files/visual-audit/$f" > "$RUNNER_TEMP/luma-visual-audit/$f" 2>/dev/null || rm -f "$RUNNER_TEMP/luma-visual-audit/$f"
+          done
+          SHOT_COUNT=$(find "$RUNNER_TEMP/luma-visual-audit" -maxdepth 1 -name '*.png' | wc -l)
+          echo "Android API $TEST_API: captured $SHOT_COUNT visual audit screenshots" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SHOT_COUNT" -eq 0 ]]; then
+            echo "::warning::No visual audit screenshots pulled on API $TEST_API"
+          fi
+      - name: Preserve visual audit screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-audit-api-${{ matrix.api }}
+          path: ${{ runner.temp }}/luma-visual-audit/*.png
+          if-no-files-found: warn
       - name: Preserve Android test reports
         if: always()
         uses: actions/upload-artifact@v7
