@@ -194,10 +194,18 @@ jobs:
           "$EMULATOR" -list-avds | tee -a "$RUNNER_TEMP/luma-emulator-preflight.log"
           grep -Fx "$AVD_NAME" "$RUNNER_TEMP/luma-emulator-preflight.log" || { echo "::error::Emulator cannot discover verified AVD"; exit 1; }
           "$EMULATOR" -accel-check 2>&1 | tee -a "$RUNNER_TEMP/luma-emulator-preflight.log"
+          # Configure the native panel before boot. A wm-size override on the
+          # default 320x640 panel produced a misleading quarter-screen capture.
+          PANEL_ARGS=()
+          if [[ "$TEST_API" == 28 ]]; then
+            sed -i -E '/^(hw\.lcd\.(width|height|density)|skin\.name|skin\.path)=/d' "$AVD_PATH/config.ini"
+            printf '\nhw.lcd.width=800\nhw.lcd.height=1280\nhw.lcd.density=288\nskin.name=800x1280\nskin.path=_no_skin\n' >> "$AVD_PATH/config.ini"
+            PANEL_ARGS=(-skin 800x1280 -dpi-device 288)
+          fi
           adb start-server
           export ANDROID_SERIAL=emulator-5554
           LOG="$RUNNER_TEMP/luma-emulator.log"
-          "$EMULATOR" -avd "$AVD_NAME" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -accel on -camera-front none -camera-back none -memory 2048 -cores 2 > "$LOG" 2>&1 &
+          "$EMULATOR" -avd "$AVD_NAME" "${PANEL_ARGS[@]}" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader -accel on -camera-front none -camera-back none -memory 2048 -cores 2 > "$LOG" 2>&1 &
           EMU_PID=$!
           cleanup(){
             rc=$?
@@ -247,11 +255,12 @@ jobs:
           adb shell settings put secure immersive_mode_confirmations confirmed || true
           # Reuse the exact APK pair compiled by verify; no second Gradle/plugin resolution.
           [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" == "$TEST_API" ]]
-          # API 28's portrait base rotates to the reported head-unit 1280x800,
-          # 288 dpi landscape viewport in the existing orientation tests.
+          # Do not apply a virtual size override on top of a smaller native panel.
+          # Audit actual display geometry; orientation tests rotate the portrait panel.
+          adb shell wm size | tee -a "$GITHUB_STEP_SUMMARY"
+          adb shell wm density | tee -a "$GITHUB_STEP_SUMMARY"
           if [[ "$TEST_API" == 28 ]]; then
-            adb shell wm size 800x1280
-            adb shell wm density 288
+            adb shell wm size | tr -d '\r' | grep -Fx 'Physical size: 800x1280'
           fi
           shopt -s nullglob
           APP_APKS=("$RUNNER_TEMP"/luma-runtime/app/*.apk)

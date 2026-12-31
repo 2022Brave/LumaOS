@@ -109,7 +109,7 @@ import java.util.Locale
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=8.dp).testTag("control-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text(if(style==ShellStyle.RETRO)"CONTROL CENTRE" else "Control centre",style=MaterialTheme.typography.headlineMedium)
         BoxWithConstraints(Modifier.fillMaxWidth()){
-            if(maxWidth>=720.dp)when(style){
+            if(maxWidth>=600.dp)when(style){
                 ShellStyle.RETRO->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
                     Column(Modifier.weight(.85f),verticalArrangement=Arrangement.spacedBy(8.dp)){audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth())}
                     Column(Modifier.weight(1.15f),verticalArrangement=Arrangement.spacedBy(8.dp)){connectivity(Modifier.fillMaxWidth());telemetry(Modifier.fillMaxWidth())}
@@ -120,13 +120,18 @@ import java.util.Locale
                 }
                 ShellStyle.GLASS->Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Column(Modifier.weight(.8f),verticalArrangement=Arrangement.spacedBy(8.dp)){audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth())}
-                        connectivity(Modifier.weight(1.2f))
+                        LumaSurface(Modifier.weight(.95f)){
+                            Column(Modifier.fillMaxWidth()){audio(Modifier.fillMaxWidth());HorizontalDivider();display(Modifier.fillMaxWidth())}
+                        }
+                        connectivity(Modifier.weight(1.05f))
                     }
                     telemetry(Modifier.fillMaxWidth())
                 }
             }else Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth());connectivity(Modifier.fillMaxWidth());telemetry(Modifier.fillMaxWidth())
+                if(style==ShellStyle.GLASS)LumaSurface(Modifier.fillMaxWidth()){
+                    Column(Modifier.fillMaxWidth()){audio(Modifier.fillMaxWidth());HorizontalDivider();display(Modifier.fillMaxWidth())}
+                }else {audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth())}
+                connectivity(Modifier.fillMaxWidth());telemetry(Modifier.fillMaxWidth())
             }
         }
         if(onMapNightDim!=null)ControlSection("Night map dimming",Modifier.fillMaxWidth()){
@@ -149,8 +154,11 @@ import java.util.Locale
         Text(if(t.materials.kind==MaterialKind.VFD)title.uppercase()else title,style=MaterialTheme.typography.titleLarge)
         content()
     }}
-    if(t.materials.kind!=MaterialKind.VFD&&hero)LumaSurface(modifier){body()}
-    else SignatureSurface(modifier){body()}
+    when{
+        t.materials.kind==MaterialKind.GLASS&&hero->Box(modifier){body()}
+        t.materials.kind==MaterialKind.TONAL&&hero->LumaSurface(modifier){body()}
+        else->SignatureSurface(modifier){body()}
+    }
 }
 @Composable private fun ControlStatusRow(label:String,value:String){
     Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){

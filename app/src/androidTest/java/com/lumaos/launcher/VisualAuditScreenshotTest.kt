@@ -64,6 +64,11 @@ class VisualAuditScreenshotTest {
     private fun orient(scenario: ActivityScenario<MainActivity>) {
         if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P) {
             scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            compose.waitUntil(timeoutMillis=10000) {
+                var landscape=false
+                scenario.onActivity{landscape=it.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE}
+                landscape
+            }
             compose.waitForIdle()
         }
     }
@@ -74,11 +79,15 @@ class VisualAuditScreenshotTest {
         android.os.SystemClock.sleep(300)
         val bmp = runCatching {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-        }.getOrNull() ?: return
+        }.getOrNull() ?: error("Visual audit screenshot unavailable: $name")
         val dir = File(context.filesDir, "visual-audit").apply { mkdirs() }
         try {
             FileOutputStream(File(dir, "$name.png")).use { out ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) { "Could not encode $name" }
+            }
+            if (Build.VERSION.SDK_INT == 28) {
+                org.junit.Assert.assertEquals("Native landscape screenshot width", 1280, bmp.width)
+                org.junit.Assert.assertEquals("Native landscape screenshot height", 800, bmp.height)
             }
         } finally {
             bmp.recycle()

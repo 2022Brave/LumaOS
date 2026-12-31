@@ -40,20 +40,21 @@ import androidx.compose.ui.unit.dp
 
 @Composable fun LumaChoice(label:String,selected:Boolean,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true){
     val t=lumaTokens();val c=t.colors.scheme
+    val target=if(selected)1f else 0f
+    val focus=if(enabled&&interactionMotionAllowed())animateFloatAsState(target,feedbackSpec(selected),label="Choice selection").value.coerceIn(0f,1f)else target
     val shape=when(t.materials.kind){
         MaterialKind.VFD->t.shapes.control
-        MaterialKind.TONAL->RoundedCornerShape(if(selected)24.dp else 12.dp)
+        MaterialKind.TONAL->RoundedCornerShape((12f+12f*focus).dp)
         MaterialKind.GLASS->RoundedCornerShape(28.dp)
     }
     val fill=when{
         !enabled->c.surfaceContainerLow
-        selected&&t.materials.kind==MaterialKind.TONAL->c.primary
-        selected->lerp(c.surface,c.primary,.20f)
-        else->c.surfaceContainerLow
+        t.materials.kind==MaterialKind.TONAL->lerp(c.surfaceContainerLow,c.primary,focus)
+        else->lerp(c.surfaceContainerLow,lerp(c.surface,c.primary,.20f),focus)
     }
     val ink=when{
         !enabled->c.onSurface.copy(alpha=.45f)
-        selected&&t.materials.kind==MaterialKind.TONAL->c.onPrimary
+        t.materials.kind==MaterialKind.TONAL&&focus>=.5f->c.onPrimary
         selected->c.primary
         else->c.onSurface
     }

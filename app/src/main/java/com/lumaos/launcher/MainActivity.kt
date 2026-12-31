@@ -711,14 +711,32 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                             }
-                            else->key(settingsSectionName){LazyColumn(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 0.dp).testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            else->key(settingsSectionName){val settingsWide=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=600;LazyColumn(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 0.dp).testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     if(settingsSection!=null)TextButton(onClick={settingsSectionName=""}){Text("‹ Back")}
                                     Text(settingsSection?.title?:"Settings",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f))
                                 }}
                                 when(settingsSection){
                                     null->{
-                                        items(SettingsSection.entries,key={it.name}){section->SettingsSectionTile(section){settingsSectionName=section.name}}
+                                        // Preserve exact setting identities and scroll semantics. Wide Expressive is a
+                                        // command grid, Glass is a grouped optical list, VFD is a receiver menu.
+                                        if(modernShell&&shellStyle==ShellStyle.GLASS){
+                                            val groups=listOf("Driving" to listOf(SettingsSection.COCKPIT,SettingsSection.NAVIGATION,SettingsSection.MUSIC),
+                                                "Personalise" to listOf(SettingsSection.APPEARANCE,SettingsSection.PERFORMANCE),
+                                                "System" to listOf(SettingsSection.CONNECTIVITY,SettingsSection.PERMISSIONS,SettingsSection.UPDATE,SettingsSection.ADVANCED))
+                                            groups.forEach{(label,sections)->
+                                                item(key="settings-group-$label"){Text(label,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(top=8.dp,start=8.dp))}
+                                                items(sections,key={it.name}){section->SettingsSectionTile(section){settingsSectionName=section.name}}
+                                            }
+                                        }else if(modernShell&&shellStyle==ShellStyle.EXPRESSIVE&&settingsWide){
+                                            item(key=SettingsSection.APPEARANCE.name){SettingsSectionTile(SettingsSection.APPEARANCE){settingsSectionName=SettingsSection.APPEARANCE.name}}
+                                            items(SettingsSection.entries.filter{it!=SettingsSection.APPEARANCE}.chunked(2),key={it.first().name}){pair->
+                                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                                    pair.forEach{section->SettingsSectionTile(section,Modifier.weight(1f)){settingsSectionName=section.name}}
+                                                    if(pair.size==1)Spacer(Modifier.weight(1f))
+                                                }
+                                            }
+                                        }else items(SettingsSection.entries,key={it.name}){section->SettingsSectionTile(section){settingsSectionName=section.name}}
                                         item{
                                             val gpsDiag by vm.gps.diagnostics.collectAsStateWithLifecycle()
                                             SignatureSurface(Modifier.fillMaxWidth().testTag("quick-vehicle-setup")){

@@ -28,9 +28,13 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
     UPDATE("Software update","Signed releases and downloads","↓"),
     ADVANCED("Advanced","Frame timing, energy and project information","⋯")
 }
-@Composable fun SettingsSectionTile(section:SettingsSection,onClick:()->Unit){
-    SignatureSurface(Modifier.fillMaxWidth().testTag("settings-section-${section.name}").clickable(onClick=onClick)){
-        Row(Modifier.fillMaxWidth().padding(14.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
+@Composable fun SettingsSectionTile(section:SettingsSection,onClick:()->Unit)=SettingsSectionTile(section,Modifier,onClick)
+@Composable fun SettingsSectionTile(section:SettingsSection,modifier:Modifier,onClick:()->Unit){
+    val t=lumaTokens()
+    val c=t.colors.scheme
+    val target=modifier.fillMaxWidth().testTag("settings-section-${section.name}").clickable(onClick=onClick)
+    val content:@Composable ()->Unit={
+        Row(Modifier.fillMaxWidth().heightIn(min=64.dp).padding(horizontal=if(t.materials.kind==MaterialKind.GLASS)8.dp else 12.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
             val colors=MaterialTheme.colorScheme
             val tokens=lumaTokens()
             val iconShape=tokens.shapes.control
@@ -39,7 +43,7 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
                 MaterialKind.TONAL->Modifier.background(colors.primaryContainer)
                 MaterialKind.GLASS->Modifier.background(Brush.linearGradient(listOf(colors.primary.copy(alpha=.28f),colors.surface.copy(alpha=.45f)))).border(1.dp,colors.primary.copy(alpha=.38f),iconShape)
             }
-            Box(Modifier.size(48.dp).clip(iconShape).then(iconFinish),contentAlignment=Alignment.Center){
+            Box(Modifier.size(if(tokens.materials.kind==MaterialKind.GLASS)40.dp else 44.dp).clip(iconShape).then(iconFinish),contentAlignment=Alignment.Center){
                 when(section){
                     SettingsSection.COCKPIT->DockGlyph("Cockpit",true,filled=false)
                     SettingsSection.NAVIGATION->DockGlyph("Map",true,filled=false)
@@ -55,4 +59,8 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
             Text("›",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary)
         }
     }
+    // Glass is an optical list over the common ambient field, not a stack of individual cards.
+    if(t.materials.kind==MaterialKind.GLASS){
+        Column(target){content();HorizontalDivider(color=c.onSurface.copy(alpha=.12f))}
+    }else SignatureSurface(target){content()}
 }

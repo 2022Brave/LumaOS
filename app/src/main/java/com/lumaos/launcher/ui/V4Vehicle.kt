@@ -51,8 +51,34 @@ import kotlinx.coroutines.CancellationException
         BoxWithConstraints(Modifier.fillMaxSize()){
         val columns=when{maxWidth<390.dp->2;maxWidth>=780.dp->4;else->3}
         LazyColumn(Modifier.fillMaxSize().padding(horizontal=8.dp).testTag("vehicle-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(when{diagnostics&&style==ShellStyle.RETRO->"VEHICLE DIAGNOSTICS";diagnostics->"Vehicle diagnostics";style==ShellStyle.RETRO->"ENGINE";else->"Engine"},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)LumaAction("Diagnostics",onDiagnostics)}}
-            if(!diagnostics)item{LumaAction("Vehicle hub · fuel, parking & reminders",onAnalytics,Modifier.fillMaxWidth(),primary=true)}
+            item{
+                val title=when{diagnostics&&style==ShellStyle.RETRO->"VEHICLE DIAGNOSTICS";diagnostics->"Vehicle diagnostics";style==ShellStyle.RETRO->"ENGINE";else->"Engine"}
+                val status:@Composable (Modifier)->Unit={m->Column(m,verticalArrangement=Arrangement.spacedBy(2.dp)){
+                    Text(title,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+                    Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)
+                }}
+                when(style){
+                    ShellStyle.GLASS->V4Glass(Modifier.fillMaxWidth()){
+                        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            status(Modifier.fillMaxWidth())
+                            if(!diagnostics){
+                                HorizontalDivider(color=c.onSurface.copy(alpha=.13f))
+                                LumaAction("Vehicle hub · fuel, parking & reminders",onAnalytics,Modifier.fillMaxWidth())
+                                LumaAction("Diagnostics",onDiagnostics,Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                    ShellStyle.RETRO->Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){status(Modifier.weight(1f));if(!diagnostics)LumaAction("Diagnostics",onDiagnostics)}
+                        HorizontalDivider(color=c.primary.copy(alpha=.35f))
+                        if(!diagnostics)LumaAction("Vehicle hub · fuel, parking & reminders",onAnalytics,Modifier.fillMaxWidth())
+                    }
+                    ShellStyle.EXPRESSIVE->Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){status(Modifier.weight(1f));if(!diagnostics)LumaAction("Diagnostics",onDiagnostics)}
+                        if(!diagnostics)LumaAction("Vehicle hub · fuel, parking & reminders",onAnalytics,Modifier.fillMaxWidth(),primary=true)
+                    }
+                }
+            }
             if(state.connected||state.connecting)item{
                 ObdLinkHealth(health,state.connected,state.fromPhone)
             }

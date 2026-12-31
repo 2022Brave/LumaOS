@@ -89,6 +89,11 @@ class V4LauncherRegressionTest {
                     }
                     for(quick in listOf("Bluetooth","Wi-Fi","GPS","Weather"))
                         compose.onNodeWithTag("home-quick-$quick").assertIsDisplayed().assertHasClickAction()
+                    compose.onNodeWithTag("home-Settings").performClick()
+                    for(section in listOf("APPEARANCE","COCKPIT","NAVIGATION","MUSIC","CONNECTIVITY","PERFORMANCE","PERMISSIONS","UPDATE","ADVANCED")){
+                        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-section-$section"))
+                        compose.onNodeWithTag("settings-section-$section").assertIsDisplayed().assertHasClickAction()
+                    }
                 }
             }
         } finally {prefs.edit().putString("shell_style",selected).putBoolean("v4_design_selected",explicit).commit()}
@@ -126,6 +131,8 @@ class V4LauncherRegressionTest {
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Map"))
             compose.onNodeWithTag("home-Map").performTouchInput{longClick()}
             compose.onNodeWithText("Home layout").assertIsDisplayed()
+            compose.onNodeWithTag("home-editor-list").performScrollToNode(hasTestTag("home-drag-Map"))
+            compose.onNodeWithTag("home-drag-Map").assertIsDisplayed()
             compose.onNodeWithText("Cancel").performClick()
             compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Vehicle"))
             compose.onNodeWithTag("home-Vehicle").performClick()
