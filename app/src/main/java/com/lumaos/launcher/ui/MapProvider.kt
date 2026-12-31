@@ -28,6 +28,13 @@ val MapSlotIdentity=SemanticsPropertyKey<Int>("MapSlotIdentity")
 /** Identifies the underlying native map view when Google Maps is active. */
 val LiveMapIdentity=SemanticsPropertyKey<Int>("LiveMapIdentity")
 
+val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
+val LocalImmersiveMap=compositionLocalOf{false}
+val LocalExperimentalMapEffects=compositionLocalOf{false}
+val LocalMapTextureSurface=compositionLocalOf{false}
+val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
+val LocalMapNightDim=compositionLocalOf{0}
+
 /** No automatic renderer substitution. The persisted legacy choice is ignored. */
 class BaseMapController(context:Context){
     private val app=context.applicationContext
