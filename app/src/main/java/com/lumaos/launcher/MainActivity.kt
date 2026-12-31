@@ -295,7 +295,7 @@ class MainActivity:ComponentActivity(){
         val f=presentation.valid.value
         f!=null&&f.accuracyM<=15f&&f.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
     }}
-    val mapOptics=experimentalOptics&&stoppedForOptics&&shellStyle==ShellStyle.GLASS&&editionMapOpticsAllowed(edition,android.os.Build.VERSION.SDK_INT,device,motionBudget)
+    val mapOptics=experimentalOptics&&stoppedForOptics&&!nativeActive&&!externalActive&&(page=="Map"||page=="Cockpit")&&shellStyle==ShellStyle.GLASS&&editionMapOpticsAllowed(edition,android.os.Build.VERSION.SDK_INT,device,motionBudget)
     val decorativeMotion=editionPolishAllowed(edition,device,motionBudget,stoppedForOptics,nativeActive||externalActive)
     // Never change layer topology simply because a GPS speed reading oscillates at rest.
     val uiMotion=when{
@@ -337,6 +337,7 @@ class MainActivity:ComponentActivity(){
     val rotationProgress=rememberOrientationProgress(motionBudget.copy(level=chromeLevel))
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
+    val mapBackdrop=remember{MapBackdropState()}
     val baseMaps=remember{BaseMapController(context,BaseMapPreference.entries.firstOrNull{it.name==prefs.getString("base_map",null)}?:BaseMapPreference.GOOGLE_PREFERRED){next->prefs.edit().putString("base_map",next.name).apply()}}
     // Single movable native map shared between the two visible map pages. Other pages
     // deliberately release the surface instead of running an invisible GPU renderer.
@@ -391,7 +392,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides false,LocalOpticalLevel provides motionBudget.level,LocalWaterDropMapOptics provides mapOptics,LocalMapOpticalPixels provides mapOpticalPixelBudget(device.memoryMb),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow,LocalV4DecorativeMotion provides decorativeMotion){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides false,LocalOpticalLevel provides motionBudget.level,LocalWaterDropMapOptics provides (mapOptics&&!fullScreen),LocalMapBackdropState provides mapBackdrop,LocalMapOpticalPixels provides mapOpticalPixelBudget(device.memoryMb),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow,LocalV4DecorativeMotion provides decorativeMotion){
     // The old per-second dashboard recomposition also happened to drive auto-night.
     // Keep that feature independent of GPS, media and the clock shown on Cockpit.
     var hour by remember(themeMode){mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))}
@@ -787,7 +788,7 @@ class MainActivity:ComponentActivity(){
                                         if(edition==BuildEdition.LITE)item{Text("Lite: optional motion disabled; shared navigation, media and OBD remain available.",style=MaterialTheme.typography.bodySmall)}
                                         else item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
                                         item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Water Drop map optics");Text("Free-map control rail uses a settled snapshot only with a precise near-stationary fix, outside active guidance, and with sufficient hardware headroom. Google maps and driving retain the normal renderer.",style=MaterialTheme.typography.bodySmall)}
+                                            Column(Modifier.weight(1f)){Text("Water Drop map optics");Text("Free-map control rail and fully overlapping glass widgets use the actual aligned pixels of a settled map. Only with a precise near-stationary fix, outside active guidance, and on capable hardware. Google Maps and driving retain normal static materials.",style=MaterialTheme.typography.bodySmall)}
                                             Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("water_drop_optics",it).apply()},enabled=edition!=BuildEdition.LITE&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=33)
                                         }}
                                         item{LumaToggle("Animated startup",startupEnabled&&edition!=BuildEdition.LITE,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()},Modifier.fillMaxWidth(),enabled=edition!=BuildEdition.LITE)}

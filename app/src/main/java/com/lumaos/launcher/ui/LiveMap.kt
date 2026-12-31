@@ -1,11 +1,7 @@
 package com.lumaos.launcher.ui
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -141,13 +139,26 @@ val LocalMapNightDim=compositionLocalOf{0}
     val latestLiveMesh by rememberUpdatedState(liveMesh)
     var cameraMoving by remember{mutableStateOf(false)}
     var idleRevision by remember{mutableIntStateOf(0)}
-    var mapGlass by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
+    val localBackdrop=remember{MapBackdropState()}
+    val backdrop=LocalMapBackdropState.current?:localBackdrop
+    val backdropOwner=remember(view){Any()}
+    DisposableEffect(backdrop,backdropOwner){
+        backdrop.claim(backdropOwner)
+        onDispose{backdrop.release(backdropOwner)}
+    }
+    var mapBounds by remember{mutableStateOf<BackdropBounds?>(null)}
+    var resumedForGlass by remember{mutableStateOf(false)}
     var capturePending by remember{mutableStateOf(false)}
     var lastCaptureAt by remember{mutableLongStateOf(-5000L)}
-    val glassAllowed=LocalWaterDropMapOptics.current&&route==null&&
-        mapGlassCaptureAllowed(Build.VERSION.SDK_INT,LocalOpticalLevel.current,viewportWidth,viewportHeight,hardware,cameraMoving,LocalMapOpticalPixels.current)
-    val latestGlassAllowed by rememberUpdatedState(glassAllowed)
     val immersive=LocalImmersiveMap.current
+    val opticalLevel=LocalOpticalLevel.current
+    val pixelBudget=LocalMapOpticalPixels.current
+    val nightDimAlpha=mapNightDimAlpha(LocalMapNightDim.current,dark)
+    val opticsRequested=LocalWaterDropMapOptics.current&&route==null&&destinationReview==null&&!immersive&&resumedForGlass
+    val latestOpticsRequested by rememberUpdatedState(opticsRequested)
+    val glassAllowed=opticsRequested&&mapBounds!=null&&
+        mapGlassCaptureAllowed(Build.VERSION.SDK_INT,opticalLevel,viewportWidth,viewportHeight,hardware,cameraMoving,pixelBudget)
+    val latestGlassAllowed by rememberUpdatedState(glassAllowed)
     val renderDistance=routeRenderDistance(route,progress)
     val density=context.resources.displayMetrics.density
     val marker=remember(density,routeColor){navigationArrowSprite(density,routeColor,true)}
@@ -176,8 +187,8 @@ val LocalMapNightDim=compositionLocalOf{0}
     DisposableEffect(view,owner){
         var started=false;var resumed=false
         fun start(){if(!closed&&!started){view.onStart();started=true}}
-        fun resume(){if(!closed){start();if(!resumed){view.onResume();resumed=true}}}
-        fun pause(){if(resumed){view.onPause();resumed=false}}
+        fun resume(){if(!closed){start();if(!resumed){view.onResume();resumed=true;resumedForGlass=true}}}
+        fun pause(){if(resumed){resumedForGlass=false;backdrop.invalidate(backdropOwner);view.onPause();resumed=false}}
         fun stop(){pause();if(started){view.onStop();started=false}}
         val observer=LifecycleEventObserver{_,event->when(event){
             Lifecycle.Event.ON_START->start()
@@ -204,9 +215,9 @@ val LocalMapNightDim=compositionLocalOf{0}
                 val restored=viewport.last?:if(lat!=null&&lon!=null&&savedZoom>=3.0)MapViewport(Coordinates(lat,lon),savedZoom,savedBearing,savedTilt) else viewport.initial(latestFix,latestRoute)
                 if(restored!=null){applyViewport(m,restored);firstCamera=false}
                 moveListener=MapLibreMap.OnCameraMoveListener{if(!closed&&latestLiveMesh)updateMeshPose(m)}.also{m.addOnCameraMoveListener(it)}
-                idleListener=MapLibreMap.OnCameraIdleListener{if(!closed){captureViewport(m);cameraMoving=false;if(latestGlassAllowed)idleRevision++;updateMeshPose(m)}}.also{m.addOnCameraIdleListener(it)}
+                idleListener=MapLibreMap.OnCameraIdleListener{if(!closed){captureViewport(m);cameraMoving=false;if(latestOpticsRequested)idleRevision++;updateMeshPose(m)}}.also{m.addOnCameraIdleListener(it)}
                 startedListener=MapLibreMap.OnCameraMoveStartedListener{reason->if(!closed){
-                    cameraMoving=true;mapGlass=null
+                    cameraMoving=true;backdrop.invalidate(backdropOwner)
                     if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){follow=false;autoZoom=false;cameraTracking.reset()}
                 }}.also{m.addOnCameraMoveStartedListener(it)}
                 pinListener=MapLibreMap.OnMapLongClickListener{position->if(closed)false else {latestPin(Coordinates(position.latitude,position.longitude));true}}.also{m.addOnMapLongClickListener(it)}
@@ -236,7 +247,7 @@ val LocalMapNightDim=compositionLocalOf{0}
         styleTimedOut=false
         sourceUpdates.clear()
         installedRoute=null
-        mapGlass=null
+        backdrop.invalidate(backdropOwner)
         val builder=if(localPath==null)Style.Builder().fromUri(onlineMapStyle(dark)) else Style.Builder().fromJson(localStyle(localPath,dark))
         m.setStyle(builder){style->
             if(!closed&&generation==styleGeneration){
@@ -352,16 +363,24 @@ val LocalMapNightDim=compositionLocalOf{0}
             map?.let(::updateMeshPose)
             val position=if(liveMesh&&meshPose.value!=null)null else shown
             val json=markerJson(position,displayBearing)
-            if(sourceUpdates.changed("position",json))map?.style?.getSourceAs<GeoJsonSource>("luma-position")?.setGeoJson(json)
+            if(sourceUpdates.changed("position",json)){
+                map?.style?.getSourceAs<GeoJsonSource>("luma-position")?.setGeoJson(json)
+                // Never keep an old captured marker through an actual position update.
+                if(latestGlassAllowed&&(backdrop.frame!=null||capturePending)){
+                    backdrop.invalidate(backdropOwner);idleRevision++
+                }
+            }
         }
     }
-    LaunchedEffect(ready,glassAllowed,idleRevision,viewportWidth,viewportHeight,immersive){
-        mapGlass=null
-        if(!ready||!glassAllowed||immersive)return@LaunchedEffect
-        // Debounce readback until the camera has stopped. At most one outstanding snapshot.
+    LaunchedEffect(ready,glassAllowed,idleRevision,mapBounds,viewportWidth,viewportHeight,nightDimAlpha,styleGeneration){
+        backdrop.invalidate(backdropOwner)
+        if(!ready||!glassAllowed)return@LaunchedEffect
+        // One debounced, transient snapshot; no readback during guidance or motion.
         delay(maxOf(1000L,5000L-(android.os.SystemClock.elapsedRealtime()-lastCaptureAt)))
         val m=map?:return@LaunchedEffect
         if(capturePending||closed||!latestGlassAllowed)return@LaunchedEffect
+        val bounds=mapBounds?:return@LaunchedEffect
+        val ticket=backdrop.ticket(backdropOwner)?:return@LaunchedEffect
         lastCaptureAt=android.os.SystemClock.elapsedRealtime()
         val revision=idleRevision
         val generation=styleGeneration
@@ -369,8 +388,16 @@ val LocalMapNightDim=compositionLocalOf{0}
         runCatching{
             m.snapshot{bitmap->
                 capturePending=false
-                if(!closed&&ready&&latestGlassAllowed&&revision==idleRevision&&generation==styleGeneration&&!cameraMoving){
-                    mapGlass=bitmap
+                val current=!closed&&ready&&latestGlassAllowed&&resumedForGlass&&
+                    revision==idleRevision&&generation==styleGeneration&&!cameraMoving&&bounds==mapBounds
+                if(current&&bitmap!=null&&!bitmap.isRecycled&&
+                    mapGlassCaptureAllowed(Build.VERSION.SDK_INT,opticalLevel,bitmap.width,bitmap.height,hardware,false,pixelBudget)){
+                    val accepted=backdrop.publish(backdropOwner,ticket,MapBackdropFrame(bitmap,bounds,nightDimAlpha))
+                    if(!accepted&&latestGlassAllowed&&!closed)idleRevision++
+                }else if(!closed&&ready&&latestGlassAllowed&&!cameraMoving&&!current){
+                    // An obsolete in-flight callback must not leave an eligible
+                    // settled renderer permanently without a fresh capture.
+                    idleRevision++
                 }
             }
         }.onFailure{capturePending=false}
@@ -406,25 +433,26 @@ val LocalMapNightDim=compositionLocalOf{0}
     BoxWithConstraints(modifier.testTag("live-map").semantics{this[LiveMapIdentity]=identity}){
         val showZoom=maxHeight>=if(modern)400.dp else 340.dp
         val controlAnimMs=if(motion.level<=0)0 else 180
-        val nightDimAlpha=mapNightDimAlpha(LocalMapNightDim.current,dark)
-        AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width},onReset=null,onRelease={retirement.release()})
+        AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{
+            if(viewportHeight!=it.height||viewportWidth!=it.width){
+                backdrop.invalidate(backdropOwner)
+                viewportHeight=it.height;viewportWidth=it.width
+            }
+        }.onGloballyPositioned{coordinates->
+            val origin=coordinates.positionInRoot()
+            val bounds=BackdropBounds(origin.x,origin.y,coordinates.size.width,coordinates.size.height)
+            if(bounds!=mapBounds){backdrop.invalidate(backdropOwner);mapBounds=bounds}
+        },onReset=null,onRelease={retirement.release()})
         // Pure visual dimming scrim; no pointer input modifier so pan/zoom/pin pass through intact.
         if(ready&&nightDimAlpha>0f)Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=nightDimAlpha)))
         if(ready&&liveMesh&&vehicleMarkerHeading(fix)!=null)LiveVehicleMesh(meshPose,Color(routeColor),Modifier.matchParentSize())
         AnimatedVisibility(!immersive,modifier=Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)),
             enter=fadeIn(tween(controlAnimMs)),exit=fadeOut(tween(controlAnimMs))){
         Box(Modifier.padding(top=6.dp,end=6.dp).clip(RoundedCornerShape(22.dp))){
-        val backdrop=mapGlass
-        if(backdrop!=null&&glassAllowed){
-            Canvas(Modifier.matchParentSize().artworkRefraction()){
-                val w=(size.width*backdrop.width/viewportWidth.coerceAtLeast(1)).toInt().coerceIn(1,backdrop.width)
-                val h=(size.height*backdrop.height/viewportHeight.coerceAtLeast(1)).toInt().coerceIn(1,backdrop.height)
-                drawImage(backdrop.asImageBitmap(),srcOffset=IntOffset(backdrop.width-w,0),srcSize=IntSize(w,h),dstSize=IntSize(size.width.toInt().coerceAtLeast(1),size.height.toInt().coerceAtLeast(1)))
-                drawRect(Color.Black.copy(alpha=.24f))
-            }
-        }
+        val frame=backdrop.frame.takeIf{glassAllowed}
+        MapBackdropLens(frame,MaterialTheme.colorScheme.surface.copy(alpha=.36f),Modifier.matchParentSize())
         val buttonColors=IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor=MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha=if(backdrop!=null&&glassAllowed).78f else if(dark).88f else .94f),
+            containerColor=MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha=if(frame!=null).78f else if(dark).88f else .94f),
             contentColor=MaterialTheme.colorScheme.onSurface
         )
         Column(Modifier.padding(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){

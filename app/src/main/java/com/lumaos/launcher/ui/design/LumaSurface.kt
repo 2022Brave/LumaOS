@@ -22,11 +22,14 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.lumaos.launcher.ui.LocalMapBackdropState
+import com.lumaos.launcher.ui.LocalWaterDropMapOptics
+import com.lumaos.launcher.ui.MapBackdropLens
 import com.lumaos.launcher.ui.LocalV4Glow
 import com.lumaos.launcher.ui.LocalV4Opacity
 import com.lumaos.launcher.ui.waterDropFinish
 
-/** Static bounded material, with no map framebuffer capture or unsupported GPU effects. */
+/** Static material by default; an eligible parked free-map frame can supply a bounded backdrop crop. */
 @Composable
 fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel,useOptics:Boolean=true,content:@Composable BoxScope.()->Unit){
     val t=lumaTokens()
@@ -48,6 +51,9 @@ fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel
     }
     val optics=if(m.kind==MaterialKind.GLASS&&useOptics)Modifier.glassFieldOptics(LocalGlassField.current,true)else Modifier
     Box(modifier.clip(shape).background(fill).then(optics).then(rim)){
+        if(m.kind==MaterialKind.GLASS&&useOptics&&LocalWaterDropMapOptics.current){
+            MapBackdropLens(LocalMapBackdropState.current?.frame,c.surface.copy(alpha=(alpha-.12f).coerceIn(.66f,.83f)),Modifier.matchParentSize())
+        }
         CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
     }
 }

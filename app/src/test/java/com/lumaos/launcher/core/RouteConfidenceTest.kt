@@ -142,4 +142,35 @@ class RouteConfidenceTest{
         assertNull(planner.prompt(p))
         assertNotNull(planner.prompt(p.copy(matchAmbiguous=false)))
     }
+
+    @Test fun implausibleForwardTurnJumpNeedsDistinctCorroboration(){
+        val corner=offsetPoint(start,0.0,30.0)
+        val end=offsetPoint(corner,90.0,100.0)
+        val r=DrivingRoute(Destination("End","",end),listOf(start,corner,end),
+            listOf(RouteStep(0,"Depart",5.0),RouteStep(1,"Turn right",10.0,manoeuvre=ManoeuvreGlyph.RIGHT),
+                RouteStep(2,"Arrive",0.0,manoeuvre=ManoeuvreGlyph.ARRIVAL)),130.0,15.0,"fixture")
+        val tracker=RouteTracker(r)
+        val before=tracker.update(fix(1000,5.0),1000)
+        val jump=Fix(offsetPoint(corner,90.0,30.0),5f,20f,2000,90f)
+        val held=tracker.update(jump,2000)
+        assertTrue(held.matchAmbiguous);assertFalse(held.offRoute)
+        assertEquals(before.alongM,held.alongM,.01);assertNull(held.turnDistanceM)
+        assertEquals(held,tracker.update(jump,2100))
+        val confirmed=tracker.update(Fix(offsetPoint(corner,90.0,35.0),5f,20f,3000,90f),3000)
+        assertFalse(confirmed.matchAmbiguous);assertTrue(confirmed.alongM>50.0)
+        assertEquals(ManoeuvreGlyph.ARRIVAL,confirmed.nextManoeuvre)
+    }
+
+    @Test fun farOutgoingProjectionWithContraryCourseCannotConsumeTurn(){
+        val corner=offsetPoint(start,0.0,60.0)
+        val end=offsetPoint(corner,90.0,120.0)
+        val r=DrivingRoute(Destination("End","",end),listOf(start,corner,end),
+            listOf(RouteStep(0,"Depart",5.0),RouteStep(1,"Turn right",10.0,manoeuvre=ManoeuvreGlyph.RIGHT),
+                RouteStep(2,"Arrive",0.0,manoeuvre=ManoeuvreGlyph.ARRIVAL)),180.0,15.0,"fixture")
+        val tracker=RouteTracker(r)
+        val before=tracker.update(fix(1000,55.0,speed=25f),1000)
+        val held=tracker.update(Fix(offsetPoint(corner,90.0,50.0),5f,25f,5000,0f),5000)
+        assertEquals(before.alongM,held.alongM,.01);assertNull(held.turnDistanceM)
+        assertFalse(held.offRoute)
+    }
 }

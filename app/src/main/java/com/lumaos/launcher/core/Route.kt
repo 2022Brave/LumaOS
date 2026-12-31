@@ -43,6 +43,8 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
     private var lastTime:Long?=null
     private var lastObservedStopped=false
     private var lastMatchedTime:Long?=null
+    private data class TurnLeap(val step:Int,val along:Double?,val time:Long)
+    private var turnLeap:TurnLeap?=null
     private var recoveryCandidate:Match?=null
     private var recoveryCandidateTime:Long?=null
     private var offSince:Long?=null
@@ -104,8 +106,10 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         return selected.copy(ambiguous=ambiguous)
     }
     // Keep the last position for rejoining, but never carry a turn into an unconfirmed fix.
-    private fun unmatched(gpsLost:Boolean,offRoute:Boolean,ambiguous:Boolean)=
-        Progress(alongM=progress.alongM,gpsLost=gpsLost,offRoute=offRoute,matchAmbiguous=ambiguous)
+    private fun unmatched(gpsLost:Boolean,offRoute:Boolean,ambiguous:Boolean,preserveTurnLeap:Boolean=false):Progress{
+        if(!preserveTurnLeap)turnLeap=null
+        return Progress(alongM=progress.alongM,gpsLost=gpsLost,offRoute=offRoute,matchAmbiguous=ambiguous)
+    }
 
     fun update(fix:Fix?,now:Long):Progress{
         if(done)return progress
@@ -119,7 +123,7 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val t=fix.receivedAtMs;val prev=lastTime
         if(prev!=null&&t<=prev)return progress
         val dt=if(prev==null)1.0 else ((t-prev)/1000.0).coerceIn(0.1,10.0)
-        if(prev!=null&&t-prev>10000){resetDepartureEvidence();arrivalSince=null;arrivalCount=0}
+        if(prev!=null&&t-prev>10000){resetDepartureEvidence();arrivalSince=null;arrivalCount=0;turnLeap=null}
         val stopped=fix.speedKmh?.let{it.isFinite()&&it in 0f..0.5f}==true
         val continuouslyStopped=stopped&&lastObservedStopped&&prev!=null&&t-prev<=10000L
         lastObservedStopped=stopped
@@ -192,12 +196,32 @@ class RouteTracker(private val route:DrivingRoute,initialForwardM:Double=70.0){
         val boundary=stepStarts.getOrNull(pending)
         val glyph=route.steps.getOrNull(pending)?.manoeuvre
         val isTurn=glyph!=null&&glyph !in setOf(ManoeuvreGlyph.UNKNOWN,ManoeuvreGlyph.STRAIGHT,ManoeuvreGlyph.ARRIVAL)
-        if(lastMatchedTime!=null&&isTurn&&boundary!=null&&match.along-boundary in 5.0..45.0&&
-            along<=boundary+5.0&&(match.headingError?:0.0)>65.0){
+        val crossesTurn=lastMatchedTime!=null&&isTurn&&boundary!=null&&match.along>boundary+5.0&&along<=boundary+5.0
+        if(crossesTurn&&(match.headingError?:0.0)>65.0){
             arrivalSince=null;arrivalCount=0
             progress=unmatched(gpsLost=false,offRoute=false,ambiguous=true)
             return progress
         }
+        // A single physically implausible forward projection at a mapped turn
+        // is not proof of taking the correct ramp. Hold until a distinct nearby
+        // measurement corroborates the outgoing leg; never count duplicate fixes.
+        val leapLimit=max(35.0,sinceMatch*max(12.0,speed+8.0)+fix.accuracyM*2.0)
+        val candidate=turnLeap
+        if(crossesTurn&&((sinceMatch<=6.0&&match.along-along>leapLimit)||candidate?.step==pending)){
+            val gap=candidate?.let{(t-it.time)/1000.0}
+            val candidateAlong=candidate?.along
+            val confirmed=candidate?.step==pending&&candidateAlong!=null&&gap!=null&&gap in 0.5..6.0&&
+                fix.accuracyM<=25f&&match.along>=candidateAlong-8.0&&
+                match.along-candidateAlong<=gap*max(18.0,speed+10.0)+25.0
+            if(!confirmed){
+                // A weak fix cannot seed a candidate that a later single fix confirms.
+                turnLeap=TurnLeap(pending,match.along.takeIf{fix.accuracyM<=25f},t)
+                arrivalSince=null;arrivalCount=0
+                progress=unmatched(gpsLost=false,offRoute=false,ambiguous=true,preserveTurnLeap=true)
+                return progress
+            }
+        }
+        turnLeap=null
         val stationary=fix.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
         val driftTolerance=(fix.accuracyM*2.0).coerceIn(8.0,22.0)
         // A pair of measured near-zero-speed samples cannot establish a sudden move
