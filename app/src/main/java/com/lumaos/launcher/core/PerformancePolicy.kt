@@ -67,3 +67,7 @@ class ThermalRecovery(private val recoveryMs:Long=30000L){
 /** Keep camera easing separate from shell transitions. Active navigation can use
  * one short native camera animation without re-enabling expensive UI effects. */
 fun mapCameraMotionLevel(budget:MotionBudget):Int=budget.level.coerceIn(0,1)
+
+/** Fast input feedback, slower restrained release; constrained paths snap. */
+fun controlFeedbackDuration(decorativeAllowed:Boolean,pressed:Boolean):Int =
+    if(!decorativeAllowed)0 else if(pressed)90 else 180

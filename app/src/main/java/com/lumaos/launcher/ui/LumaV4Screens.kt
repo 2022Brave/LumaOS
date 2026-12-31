@@ -417,7 +417,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                 if(style==ShellStyle.EXPRESSIVE)ticks.forEach{(a,b)->drawLine(tickColor,a,b,tickWidth)}
             }
         })
-        Column(horizontalAlignment=Alignment.CenterHorizontally){Text(valid?.roundToInt()?.toString()?:"—",fontSize=(gaugeSize.value*.25f).coerceIn(32f,86f).sp,lineHeight=(gaugeSize.value*.27f).coerceIn(36f,92f).sp,fontFamily=if(LocalRetro.current)LumaMono else LumaSans,fontWeight=FontWeight.Bold,maxLines=1,color=c.onBackground);Text(label,style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)}
+        Column(horizontalAlignment=Alignment.CenterHorizontally){Text(valid?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings="tnum"),fontSize=(gaugeSize.value*.25f).coerceIn(32f,86f).sp,lineHeight=(gaugeSize.value*.27f).coerceIn(36f,92f).sp,fontFamily=if(LocalRetro.current)LumaMono else LumaSans,fontWeight=FontWeight.Bold,maxLines=1,color=c.onBackground);Text(label,style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)}
     }
 }
 @Composable internal fun V4Metric(value:String,label:String,modifier:Modifier=Modifier){
@@ -427,7 +427,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
         // Put units on a separate line on narrow displays rather than cutting off a distance.
         val parts=value.split(" ",limit=2)
         Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
-            Text(parts.first(),fontFamily=if(LocalRetro.current)LumaMono else LumaSans,fontSize=fs,lineHeight=(fs.value+3).sp,fontWeight=FontWeight.Bold,maxLines=1,color=c.onSurface)
+            Text(parts.first(),style=MaterialTheme.typography.titleLarge.copy(fontFeatureSettings="tnum"),fontFamily=if(LocalRetro.current)LumaMono else LumaSans,fontSize=fs,lineHeight=(fs.value+3).sp,fontWeight=FontWeight.Bold,maxLines=1,color=c.onSurface)
             Text(if(parts.size==2)"${parts[1]} · $label" else label,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=2)
         }
     }
