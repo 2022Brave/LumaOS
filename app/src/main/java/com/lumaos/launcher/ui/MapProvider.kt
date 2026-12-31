@@ -11,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
@@ -18,6 +20,10 @@ import com.lumaos.launcher.BuildConfig
 import com.lumaos.launcher.GooglePlacesCheckActivity
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.ui.design.LumaAction
+
+/** Identifies the retained ProviderMap composition slot across movableContentOf reparenting,
+ * independent of whether a Google native map view or the keyless unavailable state is active. */
+val MapSlotIdentity=SemanticsPropertyKey<Int>("MapSlotIdentity")
 
 /** No automatic renderer substitution. The persisted legacy choice is ignored. */
 class BaseMapController(context:Context){
@@ -50,16 +56,18 @@ class BaseMapController(context:Context){
 
 @Composable fun ProviderMap(controller:BaseMapController,fix:Fix?,route:DrivingRoute?,modifier:Modifier,progress:Progress?,onPin:(Coordinates)->Unit,destinationReview:Destination?=null){
     val attempt=controller.attempt
+    val slotToken=remember{Any()}
+    val slotModifier=modifier.semantics{this[MapSlotIdentity]=System.identityHashCode(slotToken)}
     if(controller.availability==GoogleMapAvailability.READY){
         key(attempt){
             // Google Maps is the only displayed map. The SDK supplies its own
             // route and navigation UI in GoogleNavPreviewActivity; never overlay
             // old third-party route geometry on this renderer.
-            GoogleBaseMap(fix,null,null,modifier,onPin,{if(controller.attempt==attempt)controller.markLoaded()},
+            GoogleBaseMap(fix,null,null,slotModifier,onPin,{if(controller.attempt==attempt)controller.markLoaded()},
                 {reason->if(controller.attempt==attempt)controller.fail(reason)},destinationReview)
         }
     }else{
-        BoxWithConstraints(modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)
+        BoxWithConstraints(slotModifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .testTag("google-map-unavailable"),contentAlignment=Alignment.Center){
             val compact=maxHeight<300.dp
             Column(Modifier.widthIn(max=360.dp).padding(16.dp),
