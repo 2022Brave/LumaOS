@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -409,25 +410,48 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
         val pages=if(maxWidth<376.dp)listOf("Home","Map","Music","Vehicle","Apps")else all
         val driving=page=="Cockpit"||page=="Map"
         val dockWidth=if(style==ShellStyle.GLASS&&!driving)Modifier.widthIn(max=840.dp).fillMaxWidth()else Modifier.fillMaxWidth()
+        val targetIndex=pages.indexOf(selected)
+        // One lens travels under the stationary tabs. Selection is immediate, even
+        // when the visual indicator is interrupted, and unavailable tabs get no lens.
+        val lensPosition=if(style==ShellStyle.GLASS&&animateFocus&&targetIndex>=0)
+            animateFloatAsState(targetIndex.toFloat(),tween(240,easing=LumaContinuityEasing),label="Dock lens")
+        else rememberUpdatedState(targetIndex.toFloat())
         V4Glass(dockWidth.padding(horizontal=4.dp,vertical=if(driving)0.dp else 4.dp)){
-            Row(Modifier.fillMaxWidth().padding(if(driving)2.dp else 4.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)){
+            Row(Modifier.fillMaxWidth().padding(if(driving)2.dp else 4.dp)
+                .then(if(style==ShellStyle.GLASS)Modifier.drawWithCache{
+                    val gap=2.dp.toPx()
+                    val cell=((size.width-gap*(pages.size-1))/pages.size).coerceAtLeast(1f)
+                    val inset=2.dp.toPx()
+                    val h=(size.height-2*inset).coerceAtLeast(1f)
+                    val lensWidth=(cell-2*inset).coerceAtLeast(1f)
+                    val radius=CornerRadius(minOf(h,lensWidth)*.42f)
+                    val body=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.20f),c.primary.copy(alpha=.15f),c.surface.copy(alpha=.40f)))
+                    val edge=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.58f),c.primary.copy(alpha=.13f),c.primary.copy(alpha=.54f)))
+                    onDrawBehind{
+                        if(targetIndex>=0){
+                            val index=lensPosition.value.coerceIn(0f,(pages.size-1).toFloat())
+                            val x=if(layoutDirection==androidx.compose.ui.unit.LayoutDirection.Rtl)size.width-cell-(cell+gap)*index else (cell+gap)*index
+                            val origin=Offset(x+inset,inset)
+                            val extent=Size(lensWidth,h)
+                            drawRoundRect(body,origin,extent,radius)
+                            drawRoundRect(edge,origin,extent,radius,style=Stroke(1.dp.toPx()))
+                        }
+                    }
+                }else Modifier),horizontalArrangement=Arrangement.spacedBy(2.dp)){
                 pages.forEach{p->
                     val active=selected==p
                     val target=if(active)1f else 0f
-                    val focus=if(animateFocus)animateFloatAsState(target,motionSpec<Float>(),label="Dock focus").value else target
+                    val focus=if(animateFocus&&style!=ShellStyle.GLASS)animateFloatAsState(target,motionSpec<Float>(),label="Dock focus").value else target
                     val tintAlpha=when(style){ShellStyle.RETRO->.08f;ShellStyle.EXPRESSIVE->.90f;ShellStyle.GLASS->.20f}
                     val ink=if(active&&style==ShellStyle.EXPRESSIVE)c.onPrimary else if(active)c.primary else c.onSurfaceVariant
                     Column(Modifier.weight(1f).height(if(driving)48.dp else 52.dp).clip(focusShape)
                         .drawWithCache{
                             val center=size.width*.5f;val half=minOf(size.width*.19f,12.dp.toPx())
-                            val radius=2.dp.toPx();val markerY=size.height-3.dp.toPx()
-                            val sheen=Brush.verticalGradient(listOf(c.primary.copy(alpha=tintAlpha*focus),c.primary.copy(alpha=tintAlpha*focus*.48f)))
+                            val markerY=size.height-3.dp.toPx()
                             onDrawBehind{
                                 if(focus>0f){
-                                    if(style==ShellStyle.GLASS){drawRect(sheen);drawCircle(c.primary.copy(alpha=.16f*focus),size.height*.42f,Offset(center,size.height*.40f))}
-                                    else drawRect(c.primary.copy(alpha=tintAlpha*focus))
+                                    if(style!=ShellStyle.GLASS)drawRect(c.primary.copy(alpha=tintAlpha*focus))
                                     if(style==ShellStyle.RETRO)drawLine(c.primary.copy(alpha=focus),Offset(center-half,markerY),Offset(center+half,markerY),2.dp.toPx())
-                                    else if(style==ShellStyle.GLASS)drawLine(c.primary.copy(alpha=focus),Offset(center-half,markerY),Offset(center+half,markerY),radius,cap=StrokeCap.Round)
                                 }
                             }
                         }

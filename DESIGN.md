@@ -24,3 +24,8 @@ For each significant change, audit existing symptoms and source, choose an origi
 
 ## Composition rule refinement (4.4.21)
 Retro is a receiver console: shared instrument plane, functional divider keys and segmented media readout. Expressive is an asymmetric command surface: one priority action (first in user order), tonal secondary actions and artwork/transport side-by-side. Water Drop is an artwork-led stage: lens shortcuts, optical foreground transport with real owned artwork sampled only where quality/parked gates permit. Keep these compositional differences as features evolve; changing only shape, tint or font is not sufficient. Drive always paints the map to its configured viewport edge, with a compact readable status overlay and foreground safe insets; no hidden decorative map snapshots.
+
+## Water Drop 4.4.21 optical-control contract
+- A single moving selection lens communicates dock location; actual selection and hit bounds never wait. No copied Apple screen, icon set, colours or composition. Controls are Luma-specific, and navigation-critical input remains sharp and stable.
+- Optical source priority: explicitly owned media bitmap in stage coordinates; otherwise the owned ambient field, or static material. Refraction bends the rounded boundary along its normal with restrained dispersion. Never snapshot Google Maps, other applications, or foreground text. Keep primary actions opaque.
+- Switch glass magnifies its own track inside a clipped lens; the slider uses a shaded contact surface. Both retain native input, 56dp row targets, immediate semantic state, disabled styling and right-to-left track direction. Lite has no animated optics, GPU readback or new dependencies.

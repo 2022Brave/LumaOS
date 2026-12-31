@@ -90,7 +90,14 @@ fun LumaButton(onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:
     val target=if(pressed&&enabled)1f else 0f
     val animate=enabled&&interactionMotionAllowed()
     val press=if(animate)animateFloatAsState(target,feedbackSpec(pressed),label="Button material").value.coerceIn(0f,1f)else target
-    Box(modifier.clip(shape).background(lerp(fill,ink,press*.12f)).then(finish)
+    // The artwork scope is explicit: only an owned media stage can supply a real bitmap.
+    // Keep primary actions solid, never sample a map or text, and don't add a shader on Lite.
+    val artwork=LocalOwnedArtwork.current
+    val optical=if(m.kind==MaterialKind.GLASS&&enabled&&!primary&&artwork!=null&&t.dark)
+        Modifier.ownedArtworkOptics(artwork,fill) else Modifier
+    Box(modifier.clip(shape).background(lerp(fill,ink,press*.12f)).then(optical)
+        .then(if(m.kind==MaterialKind.GLASS)Modifier.waterDropFinish(c.primary,LocalV4Glow.current*(.65f+.35f*press))else Modifier)
+        .then(finish)
         .clickable(interactionSource=interaction,indication=null,enabled=enabled,role=Role.Button,onClick=onClick)
         .semantics{contentDescription=label},contentAlignment=Alignment.Center){
         CompositionLocalProvider(LocalContentColor provides ink){content()}

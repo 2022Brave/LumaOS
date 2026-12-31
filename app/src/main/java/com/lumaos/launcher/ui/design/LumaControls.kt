@@ -3,10 +3,14 @@ package com.lumaos.launcher.ui.design
 import androidx.compose.animation.core.animateFloatAsState
 import com.lumaos.launcher.ui.interactionMotionAllowed
 import com.lumaos.launcher.ui.feedbackSpec
+import com.lumaos.launcher.ui.waterDropFinish
+import com.lumaos.launcher.ui.LocalV4Glow
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -23,6 +27,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +64,7 @@ import androidx.compose.ui.unit.dp
     }
     val ink=when{
         !enabled->c.onSurface.copy(alpha=.45f)
-        t.materials.kind==MaterialKind.TONAL&&focus>=.5f->c.onPrimary
+        t.materials.kind==MaterialKind.TONAL->if(fill.luminance()>.179f)Color.Black else Color.White
         selected->c.primary
         else->c.onSurface
     }
@@ -86,12 +96,49 @@ import androidx.compose.ui.unit.dp
     val track=if(t.materials.kind==MaterialKind.VFD)t.shapes.control else RoundedCornerShape(28.dp)
     val knob=if(t.materials.kind==MaterialKind.VFD)t.shapes.control else CircleShape
     val active=if(checked&&enabled)c.primary else c.outline
+    val interaction=remember{MutableInteractionSource()}
+    val pressed by interaction.collectIsPressedAsState()
+    val motion=enabled&&interactionMotionAllowed()
     val target=if(checked)1f else 0f
-    val position=if(enabled&&interactionMotionAllowed())animateFloatAsState(target,feedbackSpec(checked),label="Switch thumb").value.coerceIn(0f,1f) else target
-    Row(modifier.heightIn(min=56.dp).toggleable(checked,enabled=enabled,role=Role.Switch,onValueChange=onCheckedChange),
+    val position=if(motion)animateFloatAsState(target,feedbackSpec(checked),label="Switch thumb").value.coerceIn(0f,1f) else target
+    val pressure=if(motion)animateFloatAsState(if(pressed)1f else 0f,feedbackSpec(pressed),label="Switch lens contact").value.coerceIn(0f,1f) else 0f
+    val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
+    Row(modifier.heightIn(min=56.dp).toggleable(checked,interactionSource=interaction,indication=if(t.materials.kind==MaterialKind.GLASS)null else LocalIndication.current,enabled=enabled,role=Role.Switch,onValueChange=onCheckedChange),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
         Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge,color=if(enabled)c.onSurface else c.onSurfaceVariant)
-        Box(Modifier.size(width=78.dp,height=38.dp).clip(track)
+        if(t.materials.kind==MaterialKind.GLASS){
+            // Draw the actual local track twice: the lens magnifies that same underlying
+            // geometry, clipped to the thumb. This is bounded Canvas optics, not a screen capture.
+            Canvas(Modifier.size(78.dp,38.dp)){
+                val h=size.height;val w=size.width
+                val r=h/2f;val pad=4.dp.toPx()
+                val logical=if(rtl)1f-position else position
+                val center=Offset(r+(w-2*r)*logical,r)
+                val thumb=(r-pad)*(1f+.05f*pressure)
+                val trackBase=lerp(c.surfaceContainerLow,lerp(c.surface,c.primary,.55f),position)
+                val edge=active.copy(alpha=if(enabled).80f else .30f)
+                fun paintTrack(){
+                    drawRoundRect(trackBase,cornerRadius=CornerRadius(r))
+                    val fill=w*position
+                    if(fill>0f)drawRoundRect(c.primary.copy(alpha=if(enabled).50f else .12f),
+                        topLeft=Offset(if(rtl)w-fill else 0f,0f),size=Size(fill,h),
+                        cornerRadius=CornerRadius(minOf(r,fill/2f)))
+                }
+                paintTrack()
+                drawRoundRect(edge,cornerRadius=CornerRadius(r),style=Stroke(1.dp.toPx()))
+                val lensPath=Path().apply{addOval(Rect(center.x-thumb,center.y-thumb,center.x+thumb,center.y+thumb))}
+                clipPath(lensPath){
+                    scale(1.23f+.12f*pressure,1.20f+.08f*pressure,pivot=center){paintTrack()}
+                    drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha=.38f),c.surface.copy(alpha=.12f),c.surface.copy(alpha=.38f)),
+                        startY=center.y-thumb,endY=center.y+thumb),thumb,center)
+                }
+                drawCircle(if(t.dark)Color.White.copy(alpha=if(enabled).82f else .35f) else c.onSurface.copy(alpha=.55f),
+                    thumb,center,style=Stroke(1.4.dp.toPx()))
+                // A solid interior indicator maintains on/off contrast irrespective of the lens.
+                if(checked)drawCircle(c.onSurface.copy(alpha=if(enabled).95f else .40f),3.dp.toPx(),center)
+                else drawCircle(c.onSurfaceVariant,3.dp.toPx(),center,style=Stroke(1.dp.toPx()))
+            }
+        }else Box(Modifier.size(width=78.dp,height=38.dp).clip(track)
             .background(if(checked)lerp(c.surface,c.primary,.3f)else c.surfaceContainerLow)
             .border(1.dp,active.copy(alpha=if(enabled).75f else .3f),track)
             .padding(4.dp)){
@@ -113,14 +160,20 @@ import androidx.compose.ui.unit.dp
     val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
     val active=if(enabled)c.primary else c.onSurfaceVariant.copy(alpha=.45f)
     val inactive=c.outlineVariant
+    val pressed by interactionSource.collectIsPressedAsState()
+    val animate=enabled&&interactionMotionAllowed()
+    val contact=if(animate)animateFloatAsState(if(pressed)1f else 0f,feedbackSpec(pressed),label="Slider lens contact").value.coerceIn(0f,1f)else 0f
     Slider(value=value,onValueChange=onValueChange,valueRange=valueRange,enabled=enabled,
         interactionSource=interactionSource,modifier=modifier.heightIn(min=56.dp).semantics{contentDescription=label},
         thumb={
             val shape=if(t.materials.kind==MaterialKind.VFD)t.shapes.control else RoundedCornerShape(20.dp)
             val width=when(t.materials.kind){MaterialKind.VFD->14.dp;MaterialKind.TONAL->18.dp;MaterialKind.GLASS->28.dp}
             val height=when(t.materials.kind){MaterialKind.VFD->30.dp;MaterialKind.TONAL->40.dp;MaterialKind.GLASS->28.dp}
-            Box(Modifier.size(width,height).clip(shape).background(active)
-                .then(if(t.materials.kind==MaterialKind.GLASS)Modifier.border(1.dp,c.onSurface.copy(alpha=.7f),shape)else Modifier))
+            Box(Modifier.size(width,height).clip(shape).background(
+                if(t.materials.kind==MaterialKind.GLASS)lerp(c.surface,active,.62f+.16f*contact)else active)
+                .then(if(t.materials.kind==MaterialKind.GLASS)Modifier
+                    .waterDropFinish(active,LocalV4Glow.current*(.70f+.30f*contact))
+                    .border(1.dp,Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.84f),active.copy(alpha=.42f))),shape)else Modifier))
         },
         track={state->
             val span=(valueRange.endInclusive-valueRange.start).takeIf{it>0f}?:1f

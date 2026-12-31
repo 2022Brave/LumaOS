@@ -27,7 +27,7 @@ internal data class OwnedArtworkField(val artwork:Bitmap,val origin:Offset,val s
 internal val LocalOwnedArtwork=staticCompositionLocalOf<OwnedArtworkField?>{null}
 
 @Composable internal fun ArtworkGlassStage(artwork:Bitmap?,modifier:Modifier,content:@Composable BoxScope.()->Unit){
-    val enabled=artwork!=null&&LocalLumaDark.current&&glassQualityEnabled()
+    val enabled=artwork!=null&&!artwork.isRecycled&&artwork.width>0&&artwork.height>0&&LocalLumaDark.current&&glassQualityEnabled()
     var origin by remember{mutableStateOf(Offset.Zero)}
     var size by remember{mutableStateOf(IntSize.Zero)}
     val field=if(enabled&&artwork!=null&&size.width>0&&size.height>0)OwnedArtworkField(artwork,origin,size)else null
@@ -46,20 +46,29 @@ uniform float3 baseTone;
 half4 main(float2 p) {
     float scale = max(viewport.x / bitmapExtent.x, viewport.y / bitmapExtent.y);
     float2 crop = (viewport - bitmapExtent * scale) * 0.5;
-    float2 q = p / extent * 2.0 - 1.0;
-    float edge = smoothstep(0.60, 1.04, max(abs(q.x),abs(q.y)));
-    float2 ripple = q * min(extent.x,extent.y) * (0.008 + 0.070*edge);
+    // Rounded lens profile: bend mainly along the edge normal, not the whole image.
+    float2 halfSize = extent * 0.5;
+    float span = min(extent.x,extent.y);
+    float radius = span * 0.28;
+    float2 q = p - halfSize;
+    float2 d = abs(q) - halfSize + radius;
+    float2 outside = max(d,float2(0.0));
+    float sd = length(outside) + min(max(d.x,d.y),0.0) - radius;
+    float edge = smoothstep(-span*0.19,0.0,sd);
+    float2 normal = length(outside)>0.001 ? sign(q)*outside/length(outside) :
+        (d.x>d.y ? float2(sign(q.x),0.0) : float2(0.0,sign(q.y)));
+    float2 ripple = normal*span*0.085*edge*edge;
     float2 uv = (panelOffset + p - ripple - crop) / scale;
     float2 lo = float2(0.5);
     float2 hi = bitmapExtent - lo;
-    float2 dispersion = q * edge * 2.0 / scale;
+    float2 dispersion = normal * edge * min(2.0,span*0.025) / scale;
     half4 center = image.eval(clamp(uv,lo,hi));
     half4 first = image.eval(clamp(uv+dispersion,lo,hi));
     half4 last = image.eval(clamp(uv-dispersion,lo,hi));
-    half3 sampled = mix(center.rgb,half3(first.r,center.g,last.b),half(edge*0.5));
+    half3 sampled = mix(center.rgb,half3(first.r,center.g,last.b),half(edge*0.45));
     // Dark stabilizing tint keeps the transport labels readable over bright art.
     half3 lens = mix(sampled,half3(baseTone),half(0.72));
-    float gleam = (1.0-smoothstep(0.0,0.16,p.y/extent.y))*0.060 + edge*0.015;
+    float gleam = edge*(0.018+max(0.0,dot(normal,float2(-0.35,-0.80)))*0.075);
     return half4(min(lens+half3(half(gleam)),half3(1.0)),1.0);
 }
 """

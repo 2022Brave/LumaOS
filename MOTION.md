@@ -12,3 +12,6 @@ Before calling motion finished, record on actual HU and supported phones, test 6
 
 ## 4.4.21 interaction refinement
 Separate cheap semantic interaction feedback from optical/decorative eligibility. VFD: linear 70ms press/100ms release; Expressive: 90ms press and 0.84 damping/500 stiffness release when the tier allows, 180ms tween otherwise; Water Drop: 110ms press/240ms controlled release. Dock transition is 100/180/240ms respectively on supported non-driving devices; snap on Lite, moving/active guidance, reduced motion and accessibility touch exploration. Playback progress interpolates paint only; actual media clock/seek semantics remain authoritative, elapsed digit animation only at the verified parked high tier. Actual speed and manoeuvres never wait. Layout edit cancellation uses detected motion or guidance; absence of GPS doesn't establish that a car is parked. No web animation package bundled.
+
+## Moving optical focus
+Water Drop dock has one paint-only lens, 240ms continuity easing; tab geometry/semantic selection does not animate. No animated lens in Map/Drive or restricted motion. Switch/slider lens contact uses the existing 110ms press/240ms release, clamps progress and preserves native target bounds; stationary fallback on Lite/reduced-motion. Avoid moving the entire button or the control's actual gesture region.
