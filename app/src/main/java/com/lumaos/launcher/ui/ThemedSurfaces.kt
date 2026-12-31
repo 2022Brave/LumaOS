@@ -61,11 +61,19 @@ internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache
         .combinedClickable(role=Role.Button,onClick=onClick,onLongClick=onEdit,onLongClickLabel="Customize Home")
         .testTag("home-$page").semantics{contentDescription=page}){
         if(retro){
-            Row(Modifier.fillMaxSize().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                V4Glyph(page,Modifier.size(if(height>=100.dp)44.dp else 32.dp),ink)
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text(label.uppercase(),fontFamily=LumaMono,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+            BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)){
+                if(maxWidth<180.dp){
+                    Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,
+                        verticalArrangement=Arrangement.spacedBy(6.dp,Alignment.CenterVertically)){
+                        V4Glyph(page,Modifier.size(if(height>=112.dp)38.dp else 30.dp),ink)
+                        Text(label.uppercase(),fontFamily=LumaMono,style=MaterialTheme.typography.labelLarge,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }else Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    V4Glyph(page,Modifier.size(if(height>=100.dp)44.dp else 32.dp),ink)
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Text(label.uppercase(),fontFamily=LumaMono,style=MaterialTheme.typography.titleMedium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        if(height>=88.dp)Text(detail,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
                 }
             }
             if(height>=88.dp)Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(6.dp).background(accent,CutCornerShape(1.dp)))

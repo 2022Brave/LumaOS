@@ -170,10 +170,20 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                     Text(name,style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                     Text(value,style=MaterialTheme.typography.labelSmall,color=tint,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
-            }else Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
-                HomeQuickGlyph(name,tint,Modifier.size(20.dp))
-                Text(name,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(value,style=MaterialTheme.typography.labelSmall,color=tint,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }else{
+                val compactName=if(maxWidth<78.dp&&name=="Bluetooth")"BT" else name
+                val compactValue=if(maxWidth<86.dp)when(value){
+                    "Permission","Permission required"->"Allow"
+                    "Connected","A2DP connected"->"Linked"
+                    "Not connected"->"Off"
+                    "Unavailable"->"N/A"
+                    else->value
+                } else value
+                Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
+                    HomeQuickGlyph(name,tint,Modifier.size(20.dp))
+                    Text(compactName,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(compactValue,style=MaterialTheme.typography.labelSmall,color=tint,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
             }
         }
     }

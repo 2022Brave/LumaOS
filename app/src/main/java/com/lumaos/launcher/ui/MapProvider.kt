@@ -78,12 +78,16 @@ class BaseMapController(context:Context){
         }
     }else{
         BoxWithConstraints(slotModifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .testTag("google-map-unavailable"),contentAlignment=Alignment.Center){
-            val compact=maxHeight<300.dp
-            Column(Modifier.widthIn(max=360.dp).padding(16.dp),
-                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+            .testTag("google-map-unavailable")){
+            val portraitStack=maxWidth<520.dp&&maxHeight>=340.dp
+            val compact=maxHeight<300.dp||portraitStack
+            Column(Modifier.align(if(portraitStack)Alignment.TopCenter else Alignment.Center)
+                .widthIn(max=360.dp)
+                .padding(start=16.dp,end=16.dp,top=if(portraitStack)132.dp else 16.dp,bottom=16.dp),
+                horizontalAlignment=Alignment.CenterHorizontally,
+                verticalArrangement=Arrangement.spacedBy(if(compact)6.dp else 8.dp)){
                 Text("Google Maps unavailable",style=if(compact)MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
-                Text(controller.availability.message,style=MaterialTheme.typography.bodyMedium)
+                Text(controller.availability.message,style=if(compact)MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)
                 LumaAction("Retry Google Maps",controller::retry,modifier=Modifier.testTag("google-map-retry"))
             }
         }

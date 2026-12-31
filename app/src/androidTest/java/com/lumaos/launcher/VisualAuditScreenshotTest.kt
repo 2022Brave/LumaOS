@@ -71,6 +71,7 @@ class VisualAuditScreenshotTest {
     private fun snap(name: String) {
         compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        android.os.SystemClock.sleep(300)
         val bmp = runCatching {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         }.getOrNull() ?: return
@@ -128,6 +129,7 @@ class VisualAuditScreenshotTest {
                     compose.onNodeWithTag("page-Settings").assertIsDisplayed()
                     snap("settings_$style")
 
+                    compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-section-CONNECTIVITY"))
                     compose.onNodeWithTag("settings-section-CONNECTIVITY").performClick()
                     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Open control centre"))
                     compose.onNodeWithText("Open control centre").performClick()

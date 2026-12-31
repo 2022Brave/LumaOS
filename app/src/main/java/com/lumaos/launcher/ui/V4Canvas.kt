@@ -127,10 +127,10 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
             else V4Turn(native,guidance,onSearch,onStop,Modifier.offset(canvasW*turn.x,canvasH*turn.y).width(canvasW*turn.width).height(canvasH*turn.height),externalActive,onRetry)
         }else if(controlsVisible){
             Row(Modifier.align(Alignment.TopStart).padding(start=8.dp,end=64.dp,top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button(onClick=onSearch,modifier=Modifier.heightIn(min=56.dp).testTag("v4-find-destination")){Text("Find destination")}
-                if(canvasW>=320.dp)FilledTonalButton(onClick=onSaved,modifier=Modifier.heightIn(min=56.dp)){Text("Saved places")}
+                LumaAction("Find destination",onSearch,Modifier.heightIn(min=56.dp).testTag("v4-find-destination"),primary=true)
+                if(canvasW>=320.dp)LumaAction("Saved places",onSaved,Modifier.heightIn(min=56.dp))
             }
-            if(canvasW<320.dp)FilledTonalButton(onClick=onSaved,modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=72.dp).heightIn(min=48.dp)){Text("Saved places")}
+            if(canvasW<320.dp)LumaAction("Saved places",onSaved,Modifier.align(Alignment.TopStart).padding(start=8.dp,top=72.dp).heightIn(min=48.dp))
         }
         if(compact){
             if(showJourney)V4Journey(native,Modifier.align(Alignment.BottomStart).padding(start=8.dp,end=rail+8.dp,bottom=8.dp).widthIn(max=560.dp).fillMaxWidth(),showSpeed=integratedSpeed,speed=speed,driveMode=driveMode)
