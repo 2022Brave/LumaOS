@@ -1,7 +1,7 @@
 package com.lumaos.launcher.ui.design
 
 import androidx.compose.animation.core.animateFloatAsState
-import com.lumaos.launcher.ui.decorativeMotionAllowed
+import com.lumaos.launcher.ui.interactionMotionAllowed
 import com.lumaos.launcher.ui.feedbackSpec
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -86,7 +86,7 @@ import androidx.compose.ui.unit.dp
     val knob=if(t.materials.kind==MaterialKind.VFD)t.shapes.control else CircleShape
     val active=if(checked&&enabled)c.primary else c.outline
     val target=if(checked)1f else 0f
-    val position=if(enabled&&decorativeMotionAllowed())animateFloatAsState(target,feedbackSpec(checked),label="Switch thumb").value.coerceIn(0f,1f) else target
+    val position=if(enabled&&interactionMotionAllowed())animateFloatAsState(target,feedbackSpec(checked),label="Switch thumb").value.coerceIn(0f,1f) else target
     Row(modifier.heightIn(min=56.dp).toggleable(checked,enabled=enabled,role=Role.Switch,onValueChange=onCheckedChange),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
         Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyLarge,color=if(enabled)c.onSurface else c.onSurfaceVariant)

@@ -21,3 +21,6 @@ An original premium instrument panel, not a generic SaaS dashboard: a coherent r
 
 ## Review
 For each significant change, audit existing symptoms and source, choose an original design direction and appropriate native reference, implement, capture actual rendered screenshots on representative sizes and themes, inspect hierarchy/spacing/typography/geometry, motion, accessibility, and performance. Correct defects; record actual evidence and missing validation in DESIGN_AUDIT.md. No invented screenshots, no declarations of visual completeness from CI. Prefer native Compose, Canvas, Path, AGSL, platform widgets rather than imported web components.
+
+## Composition rule refinement (4.4.21)
+Retro is a receiver console: shared instrument plane, functional divider keys and segmented media readout. Expressive is an asymmetric command surface: one priority action (first in user order), tonal secondary actions and artwork/transport side-by-side. Water Drop is an artwork-led stage: lens shortcuts, optical foreground transport with real owned artwork sampled only where quality/parked gates permit. Keep these compositional differences as features evolve; changing only shape, tint or font is not sufficient. Drive always paints the map to its configured viewport edge, with a compact readable status overlay and foreground safe insets; no hidden decorative map snapshots.

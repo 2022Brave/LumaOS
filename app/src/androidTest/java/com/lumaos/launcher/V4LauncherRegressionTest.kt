@@ -19,6 +19,33 @@ class V4LauncherRegressionTest {
     @get:Rule val compose=createEmptyComposeRule()
     private val prefs get()=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("luma_ui",0)
     @Before fun setup(){prefs.edit().putBoolean("legacy_shell",false).putBoolean("startup_animation",false).putBoolean("auto_immersive",false).putBoolean("immersive_restored_208",true).commit()}
+    @Test fun driveStatusIsOverlayOnFullViewportInEveryTheme(){
+        val chosen=prefs.getString("shell_style",null)
+        val explicit=prefs.getBoolean("v4_design_selected",false)
+        try {
+            for(style in listOf("RETRO","EXPRESSIVE","GLASS")){
+                prefs.edit().putString("shell_style",style).putBoolean("v4_design_selected",true).commit()
+                ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                    scenario.onActivity{it.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE}
+                    compose.waitUntil(timeoutMillis=10000){
+                        var actual=Configuration.ORIENTATION_UNDEFINED
+                        scenario.onActivity{actual=it.resources.configuration.orientation}
+                        actual==Configuration.ORIENTATION_LANDSCAPE
+                    }
+                    compose.onNodeWithTag("home-grid").performScrollToNode(hasTestTag("home-Cockpit"))
+                    compose.onNodeWithTag("home-Cockpit").performClick()
+                    val drive=compose.onNodeWithTag("v4-drive").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    val viewport=compose.onNodeWithTag("drive-map-viewport").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    val status=compose.onNodeWithTag("drive-status-bar").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    assertTrue("$style map viewport must begin at the display edge",kotlin.math.abs(drive.top-viewport.top)<2f&&kotlin.math.abs(drive.left-viewport.left)<2f)
+                    assertTrue("$style map viewport must fill the display",kotlin.math.abs(drive.width-viewport.width)<2f&&kotlin.math.abs(drive.height-viewport.height)<2f)
+                    assertTrue("$style status strip must overlay the map",status.top>=viewport.top-1f&&status.bottom<=viewport.bottom+1f)
+                    compose.onNodeWithTag("drive-media-player").assertIsDisplayed()
+                }
+            }
+        }finally{prefs.edit().putString("shell_style",chosen).putBoolean("v4_design_selected",explicit).commit()}
+    }
+
     @Test fun modernHomeShowsSixActionsWithoutDuplicateDockAcrossRotation(){
         ActivityScenario.launch(MainActivity::class.java).use{scenario->
             for(o in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)){

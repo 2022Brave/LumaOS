@@ -26,6 +26,19 @@ class GlassShaderRegressionTest {
         assertNotNull(other)
         assertNotSame(brush,other)
     }
+    @Test fun ownedArtworkShaderCompilesAndAcceptsRealBitmapInput(){
+        val bitmap=android.graphics.Bitmap.createBitmap(12,8,android.graphics.Bitmap.Config.ARGB_8888)
+        try{
+            val shader=RuntimeShader(com.lumaos.launcher.ui.design.ARTWORK_PANEL_LENS)
+            shader.setInputShader("image",android.graphics.BitmapShader(bitmap,android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP))
+            shader.setFloatUniform("viewport",1280f,800f)
+            shader.setFloatUniform("panelOffset",800f,80f)
+            shader.setFloatUniform("extent",420f,640f)
+            shader.setFloatUniform("bitmapExtent",12f,8f)
+            shader.setFloatUniform("baseTone",0.02f,0.02f,0.02f)
+            assertNotNull(shader)
+        }finally{bitmap.recycle()}
+    }
     @Test fun ambientAndPanelShaderCompileAndAcceptUniforms(){
         for(panel in listOf(0f,1f)){
             val shader=RuntimeShader(LUMA_GLASS_FIELD_SHADER)

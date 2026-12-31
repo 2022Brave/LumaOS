@@ -2,7 +2,7 @@ package com.lumaos.launcher.ui.design
 
 import androidx.compose.animation.core.animateFloatAsState
 import com.lumaos.launcher.ui.feedbackSpec
-import com.lumaos.launcher.ui.decorativeMotionAllowed
+import com.lumaos.launcher.ui.interactionMotionAllowed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,7 +46,12 @@ fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel
         MaterialKind.GLASS->Modifier.waterDropFinish(c.primary,LocalV4Glow.current)
             .border(t.borders.width,Brush.linearGradient(listOf(c.onSurface.copy(alpha=.62f),c.primary.copy(alpha=.25f),Color.Transparent,c.primary.copy(alpha=.45f))),shape)
     }
-    val optics=if(m.kind==MaterialKind.GLASS&&useOptics)Modifier.glassFieldOptics(LocalGlassField.current,true)else Modifier
+    val artwork=LocalOwnedArtwork.current
+    val optics=when{
+        m.kind!=MaterialKind.GLASS||!useOptics->Modifier
+        artwork!=null->Modifier.ownedArtworkOptics(artwork,c.surface)
+        else->Modifier.glassFieldOptics(LocalGlassField.current,true)
+    }
     Box(modifier.clip(shape).background(fill).then(optics).then(rim)){
         CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
     }
@@ -81,9 +86,9 @@ fun LumaButton(onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     // Only the material tint moves: hit targets and button layout never move.
-    // Retro, Lite, active driving and reduced-motion paths keep immediate feedback.
+    // Lite, active driving and reduced-motion paths keep immediate feedback.
     val target=if(pressed&&enabled)1f else 0f
-    val animate=enabled&&decorativeMotionAllowed()
+    val animate=enabled&&interactionMotionAllowed()
     val press=if(animate)animateFloatAsState(target,feedbackSpec(pressed),label="Button material").value.coerceIn(0f,1f)else target
     Box(modifier.clip(shape).background(lerp(fill,ink,press*.12f)).then(finish)
         .clickable(interactionSource=interaction,indication=null,enabled=enabled,role=Role.Button,onClick=onClick)

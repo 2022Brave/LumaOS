@@ -34,9 +34,19 @@ internal val LumaPressEasing=CubicBezierEasing(.2f,0f,0f,1f)
     LocalV4DecorativeMotion.current && LocalMotionBudget.current.level>=2 &&
         LocalShellStyle.current!=ShellStyle.RETRO
 
+/** Local budget already excludes Lite, driving surfaces and active guidance in the launcher.
+ * Touch feedback does not require GPS confirmation or authorization for optical effects. */
+@Composable internal fun interactionMotionAllowed():Boolean=LocalMotionBudget.current.level>0
+
 @Composable internal fun feedbackSpec(pressed:Boolean):FiniteAnimationSpec<Float>{
-    val duration=controlFeedbackDuration(decorativeMotionAllowed(),pressed)
-    return if(duration==0)snap() else tween(duration,easing=if(pressed)LumaPressEasing else LumaContinuityEasing)
+    if(!interactionMotionAllowed())return snap()
+    return when(LocalShellStyle.current){
+        ShellStyle.RETRO->tween(if(pressed)70 else 100,easing=LinearEasing)
+        ShellStyle.EXPRESSIVE->if(pressed)tween(90,easing=LumaPressEasing)
+            else if(LocalMotionBudget.current.level>=2)spring(dampingRatio=.84f,stiffness=500f)
+            else tween(180,easing=LumaContinuityEasing)
+        ShellStyle.GLASS->tween(if(pressed)110 else 240,easing=if(pressed)LumaPressEasing else LumaContinuityEasing)
+    }
 }
 /** Theme physics with a hard performance gate. Thermal/Eco/reduced motion always win. */
 @Composable fun <T> motionSpec():FiniteAnimationSpec<T>{

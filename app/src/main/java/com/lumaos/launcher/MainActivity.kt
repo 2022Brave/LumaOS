@@ -98,7 +98,7 @@ class MainActivity:ComponentActivity(){
             navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         window.attributes=window.attributes.apply{
-            layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            layoutInDisplayCutoutMode=if(android.os.Build.VERSION.SDK_INT>=30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         val devicePerformance=DevicePerformance(this)
         setContent{LumaApp(this,vm,devicePerformance,{permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},{startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},{chooseHome()})}
@@ -205,7 +205,6 @@ class MainActivity:ComponentActivity(){
     var canvasTargetName by rememberSaveable{mutableStateOf(CanvasSurface.MAP.name)}
     val canvasTarget=CanvasSurface.entries.firstOrNull{it.name==canvasTargetName}?:CanvasSurface.MAP
     var canvasBack by rememberSaveable{mutableStateOf("Settings")}
-    fun editCanvas(surface:CanvasSurface){canvasTargetName=surface.name;canvasBack=page;page="Canvas"}
     val oldHomeKey=if(portrait)"home_portrait" else "home_landscape"
     val homeKey=oldHomeKey+"_"+shellStyle.name
     var homeOrder by remember(homeKey){mutableStateOf(normalizeHomeOrder(prefs.getString(homeKey+"_order",prefs.getString(oldHomeKey+"_order","")).orEmpty().split(",")))}
@@ -297,11 +296,30 @@ class MainActivity:ComponentActivity(){
     val mapOptics=false
     val decorativeMotion=editionPolishAllowed(edition,device,motionBudget,stoppedForOptics,nativeActive||externalActive)
     // Never change layer topology simply because a GPS speed reading oscillates at rest.
+    // Interaction feedback is cheap and independent of the parked optical-effects gate.
+    // Moving/active guidance, reduced motion and Lite still take the conservative path.
+    val movingForInteraction by remember(presentation.valid){derivedStateOf{
+        presentation.valid.value?.speedKmh?.let{it.isFinite()&&it>3f}==true
+    }}
+    val layoutEditingBlocked=movingForInteraction||nativeActive||externalActive
+    fun parkedEditWarning(){android.widget.Toast.makeText(context,"Park before changing the layout",android.widget.Toast.LENGTH_SHORT).show()}
+    fun editHome(){if(layoutEditingBlocked)parkedEditWarning()else page="HomeEditor"}
+    fun editCanvas(surface:CanvasSurface){
+        if(layoutEditingBlocked){parkedEditWarning();return}
+        canvasTargetName=surface.name;canvasBack=page;page="Canvas"
+    }
+    LaunchedEffect(layoutEditingBlocked,page){
+        if(layoutEditingBlocked&&page in setOf("Canvas","HomeEditor")){
+            page=if(page=="Canvas")canvasBack else "Home"
+            parkedEditWarning()
+        }
+    }
+    val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
+    val interactionLevel=if(edition==BuildEdition.LITE||nativeActive||externalActive||movingForInteraction||accessibleTouch)0
+        else if(stoppedForOptics)motionBudget.level else minOf(1,motionBudget.level)
     val uiMotion=when{
-        page=="Music" -> motionBudget
-        page=="Map" && motionBudget.level>=2 -> motionBudget.copy(level=1)
-        page=="Cockpit"||page=="Map"||page=="Settings"||page=="Search"||page=="Saved"||page=="Control"||page=="Apps"->motionBudget.copy(level=0)
-        else->motionBudget.copy(level=minOf(1,motionBudget.level))
+        page=="Map"||page=="Cockpit" -> motionBudget.copy(level=0)
+        else -> motionBudget.copy(level=interactionLevel)
     }
     // Keep resolution and mode selection with Android. Release the hint on pause.
     val mapCameraLevel=mapCameraMotionLevel(motionBudget)
@@ -384,7 +402,6 @@ class MainActivity:ComponentActivity(){
         val route=live.native.value
         ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin,destinationReview=reviewForMap)
     }}
-    val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&visibleReview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
     // Reset synchronously only on actual page/eligibility changes, never on touch or GPS updates.
@@ -427,7 +444,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides false,LocalOpticalLevel provides motionBudget.level,LocalWaterDropMapOptics provides false,LocalMapOpticalPixels provides mapOpticalPixelBudget(device.memoryMb),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow,LocalV4DecorativeMotion provides decorativeMotion){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalDriveChromeInset provides (if(modernShell&&page=="Cockpit")44.dp else 0.dp),LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides false,LocalOpticalLevel provides motionBudget.level,LocalWaterDropMapOptics provides false,LocalMapOpticalPixels provides mapOpticalPixelBudget(device.memoryMb),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow,LocalV4DecorativeMotion provides decorativeMotion){
     // The old per-second dashboard recomposition also happened to drive auto-night.
     // Keep that feature independent of GPS, media and the clock shown on Cockpit.
     var hour by remember(themeMode){mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))}
@@ -466,9 +483,11 @@ class MainActivity:ComponentActivity(){
                         else->if(modernShell)Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Vertical))
                     }
                     val edgeSafe=if(safeSides==null)Modifier else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(safeSides))
-                    V4PageCanvas(modifier.then(verticalSafe).then(edgeSafe).testTag("page-$page"),modernShell&&page !in setOf("Map","Cockpit","Home","Music","Canvas","HomeEditor","Vehicle","VehicleDiagnostics","VehicleAnalytics")){
+                    V4PageCanvas(modifier.testTag("page-$page"),modernShell&&page !in setOf("Map","Cockpit","Home","Music","Canvas","HomeEditor","Vehicle","VehicleDiagnostics","VehicleAnalytics")){
+                        // Safe cutout padding belongs to foreground controls, not the page material.
+                        Box(Modifier.fillMaxSize().then(verticalSafe).then(edgeSafe)){
                         pageState.SaveableStateProvider(page){when(page){
-                            "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={page="HomeEditor"},
+                            "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={editHome()},
                                 quickState=HomeQuickState(btStatus,wifiActive,when{locationEnabled==false->"Off";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
                                 onQuick={key->when(key){
                                     "Bluetooth"->if(android.os.Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -488,10 +507,8 @@ class MainActivity:ComponentActivity(){
                                 {next->if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout=next else canvasLayout=next
                                     saveCanvas(prefs,portrait,next,shellStyle,canvasTarget)},
                                 {page=canvasBack},onCancel={page=canvasBack},surface=canvasTarget,portrait=portrait,mediaLayout=driveMediaLayout,onMediaChange={next->driveMediaLayout=next;saveDriveMedia(prefs,portrait,shellStyle,next)},rightHandDrive=cockpit.mapFirst)
-                            "Cockpit"->if(modernShell)Column(Modifier.fillMaxSize().testTag("v4-drive")
-                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))){
+                            "Cockpit"->if(modernShell)Box(Modifier.fillMaxSize().testTag("v4-drive")){
                                 val gpsStatus=when{locationEnabled==false->"Off";locationEnabled!=true->"Unknown";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";else->"Searching"}
-                                V4DriveStatusBar(HomeQuickState(if(obd.connected)"Connected" else btStatus,wifiActive,gpsStatus,dashboardInfo.weather))
                                 val showTrip=driveCanvasLayout.isVisible(CanvasWidget.TRIP)
                                 val costPerKm by produceState<Double?>(null,showTrip){
                                     value=if(showTrip)kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
@@ -500,15 +517,18 @@ class MainActivity:ComponentActivity(){
                                         if(totalKm>0)intervals.sumOf{it.cost}/totalKm else null
                                     }else null
                                 }
-                                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+                                BoxWithConstraints(Modifier.fillMaxSize().testTag("drive-map-viewport")){
                                     val viewport=driveCanvasLayout.mapViewport.sanitized()
                                     val (mapW,mapH)=viewport.fit(maxWidth.value,maxHeight.value)
                                     sharedMap(Modifier.offset((maxWidth-mapW.dp)*viewport.horizontal,(maxHeight-mapH.dp)*viewport.vertical).size(mapW.dp,mapH.dp))
                                     // The map keeps its size when the dock hides, rather than
                                     // recreating the native renderer; widgets gain the freed space.
                                     val overlayPadding=if(fullScreen)8.dp else 64.dp
-                                    val referenceHeight=maxHeight.value
-                                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(bottom=overlayPadding)){
+                                    val referenceHeight=(maxHeight-44.dp).coerceAtLeast(1.dp).value
+                                    Box(Modifier.fillMaxSize()
+                                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))
+                                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                                        .padding(top=44.dp,bottom=overlayPadding)){
                                         CompositionLocalProvider(LocalV4Opacity provides driveCanvasLayout.glassOpacity){
                                         V4DriveOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,media,{page="Music"},externalActive=externalActive,
                                             rightHandDrive=cockpit.mapFirst,mediaLayout=driveMediaLayout,
@@ -517,6 +537,12 @@ class MainActivity:ComponentActivity(){
                                         }
                                     }
                                 }
+                                // Keep status icons on the map in both dock-visible and idle modes.
+                                // The map itself never consumes this strip or display-cutout padding.
+                                V4DriveStatusBar(HomeQuickState(btStatus,wifiActive,gpsStatus,dashboardInfo.weather),
+                                    Modifier.align(Alignment.TopCenter)
+                                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))
+                                        .padding(horizontal=4.dp),overlay=true)
                             }else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 CockpitScreen(
                                 config=cockpit,fix=valid,native=native,guidance=guidance,media=media,dashboard=dashboard,dashboardInfo=dashboardInfo,
@@ -742,7 +768,7 @@ class MainActivity:ComponentActivity(){
                                             Text("Reduces glare from dark-mode map tiles on night highways while keeping markers and controls bright.",style=MaterialTheme.typography.bodySmall)
                                         }}
 
-                                        if(modernShell)item{LumaAction("Customize Home layout",{page="HomeEditor"},Modifier.fillMaxWidth(),primary=true)}
+                                        if(modernShell)item{LumaAction("Customize Home layout",{editHome()},Modifier.fillMaxWidth(),primary=true)}
                                         if(modernShell)item{
                                             LumaAction("Customize Navigation layout",{editCanvas(CanvasSurface.MAP)},Modifier.fillMaxWidth(),primary=true)
                                             LumaAction("Customize Drive layout",{editCanvas(CanvasSurface.DRIVE)},Modifier.fillMaxWidth())
@@ -881,6 +907,7 @@ class MainActivity:ComponentActivity(){
                                 }
                             }}
                         }}
+                        }
                     }
                 }
                 // One stable page slot; dock changes do not move AndroidView or stale theme providers.
@@ -891,7 +918,9 @@ class MainActivity:ComponentActivity(){
                 val dockHeight=(9+50*launcherDockRows(dockSafeWidth.value,pages.size).size).dp
                 // Animate the dock smoothly only when it overlays a full-bleed canvas or on motion-enabled tiers.
                 val easing=CubicBezierEasing(.22f,1f,.36f,1f)
-                val duration=if(overlayMap&&motionBudget.level>0)200 else 0
+                val duration=if(motionBudget.level>0&&edition!=BuildEdition.LITE&&!accessibleTouch&&!movingForInteraction&&!nativeActive&&!externalActive) {
+                    when(shellStyle){ShellStyle.RETRO->100;ShellStyle.EXPRESSIVE->180;ShellStyle.GLASS->240}
+                } else 0
                 val dockReserve=if(fullScreen||overlayMap||searchKeyboard||modernShell&&page in setOf("Home","Map","Cockpit","Canvas","HomeEditor"))0.dp else if(modernShell)68.dp else if(side)68.dp else dockHeight
                 val selectPage:(String)->Unit={p->immersive=false;revealEpoch++;if(p=="Settings"&&page=="Settings")settingsSectionName="";page=p}
                 // Reserve visible bars once for both the dock and page. Descendants inherit

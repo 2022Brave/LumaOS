@@ -10,6 +10,15 @@ on:
         description: Publish verified APK to GitHub Releases (unchecked = signing verification only)
         type: boolean
         default: false
+      navigation_field_test:
+        description: Owner-authorized Navigation SDK signed field artifact only (never OTA)
+        type: boolean
+        default: false
+      field_edition:
+        description: Edition for authorized Navigation field test
+        type: choice
+        options: [lite, ultra]
+        default: lite
 
 permissions:
   contents: read
@@ -292,7 +301,7 @@ jobs:
           if-no-files-found: warn
   signed-release:
     needs: [verify, android-runtime]
-    if: github.repository == '2022Brave/LumaOS' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.repository == '2022Brave/LumaOS' && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'workflow_dispatch' && inputs.navigation_field_test && github.ref == 'refs/heads/feature/fullbleed-native-theme-motion'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -309,9 +318,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ github.event_name == 'push' && 'auto' || (inputs.publish && 'publish' || 'verify') }}
+          NAV_FIELD_TEST: ${{ inputs.navigation_field_test && 'true' || 'false' }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$NAV_FIELD_TEST" == true ]]; then
+            [[ "$MODE" == verify ]] || { echo "::error::Navigation field test and OTA publication are mutually exclusive"; exit 1; }
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           VERSION=$(sed -n "s/^[[:space:]]*versionName '\\([0-9.]*\\)'[[:space:]]*$/\\1/p" app/build.gradle)
           CODE=$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\)[[:space:]]*$/\1/p' app/build.gradle)
           if [[ "$MODE" == verify ]]; then
@@ -346,6 +362,9 @@ jobs:
         if: steps.release_gate.outputs.build == 'true'
         env:
           RELEASE_PUBLISH: ${{ steps.release_gate.outputs.publish }}
+          NAV_FIELD_TEST: ${{ inputs.navigation_field_test && 'true' || 'false' }}
+          FIELD_EDITION: ${{ inputs.field_edition || 'lite' }}
+          NAV_ENTITLEMENT_CONFIRMED: ${{ vars.LUMAOS_NAVIGATION_ENTITLEMENT_CONFIRMED }}
           LUMAOS_MAPS_API_KEY: ${{ secrets.LUMAOS_MAPS_API_KEY }}
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
@@ -378,12 +397,23 @@ jobs:
               echo "::error::Refusing to publish Google-only OTA without a configured API key"; exit 1
             fi
           fi
-          bash gradlew --no-daemon :app:assembleRelease
+          if [[ "$NAV_FIELD_TEST" == true ]]; then
+            [[ "$RELEASE_PUBLISH" == false && "$NAV_ENTITLEMENT_CONFIRMED" == true ]] || { echo "::error::Owner must verify Google Navigation entitlement, billing and signing restrictions"; exit 1; }
+            [[ "$FIELD_EDITION" == lite || "$FIELD_EDITION" == ultra ]]
+            [[ -n "${LUMAOS_MAPS_API_KEY:-}${MAPS_API_KEY:-}${GOOGLE_MAPS_API_KEY:-}" ]] || { echo "::error::Google key missing"; exit 1; }
+            for n in NOTICE.txt LICENSES.txt; do
+              test -s "app/src/googleNavigation/assets/google-nav/$n" || { echo "::error::Official Google legal notices must be provided"; exit 1; }
+            done
+            bash gradlew --no-daemon -PlumaEdition="$FIELD_EDITION" -PlumaGoogleNavigation=true -PlumaGoogleNavigationAuthorized=true :app:assembleRelease
+          else
+            bash gradlew --no-daemon :app:assembleRelease
+          fi
           VERSION=$(sed -n "s/^[[:space:]]*versionName '\\([0-9.]*\\)'[[:space:]]*$/\\1/p" app/build.gradle)
           CODE=$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\)[[:space:]]*$/\1/p' app/build.gradle)
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$CODE" =~ ^[1-9][0-9]*$ ]]
           APK="app/build/outputs/apk/release/LumaOS-$VERSION.apk"
+          if [[ "$NAV_FIELD_TEST" == true ]]; then APK="app/build/outputs/apk/release/LumaOS-$VERSION-$FIELD_EDITION.apk"; fi
           test -s "$APK"
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           TOOLS=$(dirname "$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)")
@@ -397,6 +427,11 @@ jobs:
           MIN_SDK=$(sed -n 's/^[[:space:]]*minSdk \([0-9]*\)[[:space:]]*$/\1/p' app/build.gradle)
           [[ "$MIN_SDK" == 28 ]]
           grep -Fx "sdkVersion:'$MIN_SDK'" <<< "$BADGING"
+          if [[ "$NAV_FIELD_TEST" == true ]]; then
+            grep -Fx "targetSdkVersion:'36'" <<< "$BADGING"
+            bash scripts/check-edition-apk.sh "$TOOLS/aapt" "$FIELD_EDITION" "$APK"
+            echo "Owner-authorized signed Navigation field artifact; never published as OTA. Live service and device testing still required." >> "$GITHUB_STEP_SUMMARY"
+          fi
           printf 'VERSION=%s\nCODE=%s\nAPK=%s\n' "$VERSION" "$CODE" "$APK" >> "$GITHUB_ENV"
           (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")") > "$APK.sha256"
           echo "Verified LumaOS $VERSION (versionCode $CODE), signer $ACTUAL" >> "$GITHUB_STEP_SUMMARY"
@@ -404,7 +439,7 @@ jobs:
         if: steps.release_gate.outputs.build == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: LumaOS-signed-verification
+          name: ${{ inputs.navigation_field_test && format('LumaOS-navigation-field-{0}', inputs.field_edition) || 'LumaOS-signed-verification' }}
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/apk/release/*.sha256

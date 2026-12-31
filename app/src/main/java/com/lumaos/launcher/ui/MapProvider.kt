@@ -30,6 +30,8 @@ val LiveMapIdentity=SemanticsPropertyKey<Int>("LiveMapIdentity")
 
 val LocalMapViewport=staticCompositionLocalOf<MapViewportMemory?>{null}
 val LocalImmersiveMap=compositionLocalOf{false}
+// Overlay chrome reserves interactive map controls, never the renderer viewport.
+val LocalDriveChromeInset=compositionLocalOf{0.dp}
 val LocalExperimentalMapEffects=compositionLocalOf{false}
 val LocalMapTextureSurface=compositionLocalOf{false}
 val LocalMapCameraMotionLevel=compositionLocalOf<Int?>{null}
@@ -89,7 +91,7 @@ class BaseMapController(context:Context){
             }
             Column(Modifier.align(alignment)
                 .widthIn(max=if(landscapeWide)300.dp else 360.dp)
-                .padding(start=16.dp,end=if(landscapeWide)24.dp else 16.dp,top=if(portraitStack)132.dp else 16.dp,bottom=16.dp),
+                .padding(start=16.dp,end=if(landscapeWide)24.dp else 16.dp,top=(if(portraitStack)132.dp else 16.dp)+LocalDriveChromeInset.current,bottom=16.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,
                 verticalArrangement=Arrangement.spacedBy(if(compact)6.dp else 8.dp)){
                 Text("Google Maps unavailable",style=if(compact)MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
