@@ -88,9 +88,10 @@ class V4LauncherRegressionTest {
             compose.onNodeWithText("No scanner connected").assertIsDisplayed()
             compose.onNodeWithContentDescription("Home").performClick()
             compose.onNodeWithTag("home-Map").performClick()
-            compose.onNodeWithTag("live-map").assertIsDisplayed()
+            compose.onNodeWithTag("google-map-unavailable").assertIsDisplayed()
+            compose.onNodeWithTag("live-map").assertDoesNotExist()
             compose.onNodeWithTag("v4-find-destination").performClick()
-            compose.onNodeWithTag("destination-query").assertIsDisplayed()
+            compose.onNodeWithTag("destination-query").assertIsDisplayed().assertIsNotEnabled()
         }
     }
     @Test fun homeLongPressOpensEditorAndVehicleHubOpens(){
@@ -147,7 +148,8 @@ class V4LauncherRegressionTest {
             compose.onNodeWithTag("v4-drive").assertIsDisplayed()
             compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
             compose.onNodeWithTag("drive-media-player").assertIsDisplayed()
-            compose.onNodeWithTag("live-map").assertIsDisplayed()
+            compose.onNodeWithTag("google-map-unavailable").assertIsDisplayed()
+            compose.onNodeWithTag("live-map").assertDoesNotExist()
             compose.onNodeWithTag("drive-speed").assertIsDisplayed()
         }
     }

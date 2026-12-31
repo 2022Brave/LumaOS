@@ -82,6 +82,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         // A sticky service recreated with the process has no in-memory request flag.
         // Its persisted journey record is the authority; ordinary unsolicited starts
         // are still rejected.
+        if(!legacyNavigationPermitted())return false
         if(!serviceRequested&&(!recreated||recoveryRecord==null))return false
         if(recreated)serviceRequested=true
         serviceActive=true;gps.start()
@@ -114,6 +115,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         _pit.value=current.copy(candidates=updated,error=if(updated.isEmpty())"These results are now behind you. Search again." else null)
     }
     fun searchPit(kind:PitKind){
+        if(!legacyNavigationPermitted()){_pit.value=PitState(error="Use Google Places to search for a destination.");return}
         val state=_native.value;val route=state.route?:return
         val progress=pitProgress(state)
         if(progress==null){_pit.value=PitState(error="Reliable route guidance is required for pit stops.");return}
@@ -187,6 +189,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
      * The old geometry and GPS are never restored; a fresh route is rebuilt from a
      * current measured fix with bounded network retries. */
     fun resumeRecoveredJourneyInBackground(){
+        if(!legacyNavigationPermitted())return
         if(recoveryRecord!=null&&_native.value.route==null)journeyRecoveryGate.request()
     }
 
@@ -250,6 +253,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     fun startNative(d:Destination){prepare(d,false)}
     fun retryFailedRoute(){_native.value.failedDestination?.let{prepare(it,false)}}
     private fun maybeResumeRecoveredJourney(fix:Fix?,now:Long){
+        if(!legacyNavigationPermitted())return
         val record=recoveryRecord
         if(preparingPreview||_preview.value!=null||routeJob?.isActive==true)return
         if(!journeyRecoveryGate.shouldAttempt(record!=null,_native.value.route!=null,serviceActive,
@@ -295,6 +299,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
     }
     private fun prepare(d:Destination,pit:Boolean,optionsOverride:RouteOptions?=null){
+        if(!legacyNavigationPermitted()){_message.value="Start guidance through Google Navigation. Legacy routing is disabled.";return}
         if(externalNavigation.value.active){_message.value="Stop external navigation before starting a native route.";return}
         val fix=gps.fixes.value?.takeIf{it.usable(SystemClock.elapsedRealtime())}
         if(fix==null){_message.value="A reliable GPS fix is required to start navigation.";return}
@@ -332,6 +337,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
     }
     fun chooseRoute(index:Int){
+        if(!legacyNavigationPermitted()){dismissPreview();return}
         val preview=_preview.value?:return
         val selected=preview.routes.getOrNull(index)?:return
         if(externalNavigation.value.active){_message.value="Stop external navigation first.";return}
@@ -374,6 +380,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }while(true)
     }
     private fun requestReroute(origin:Fix,d:Destination,preemptPreview:Boolean){
+        if(!legacyNavigationPermitted())return
         val token=++generation
         if(preemptPreview){
             // Invalidate speculative results before cancellation. They must not
@@ -464,6 +471,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private var searchGeneration=0L
     fun cancelSearch(){searchGeneration++;job?.cancel();requestedSearch="";requestedCountry=null;_search.value=_search.value.copy(busy=false)}
     fun search(query:String,automatic:Boolean=false,country:String?=null){
+        if(!legacyNavigationPermitted()){cancelSearch();_search.value=SearchState(resultQuery=query.trim(),resultCountry=country);return}
         val normalized=query.trim()
         if(normalized==requestedSearch&&country==requestedCountry&&(job?.isActive==true||automatic&&_search.value.matches(normalized,country)))return
         job?.cancel()
@@ -502,6 +510,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
         }
     }
     fun searchPoi(poi:QuickPoi,country:String?=null){
+        if(!legacyNavigationPermitted()){cancelSearch();_search.value=SearchState(resultQuery=poi.label,resultCountry=country);return}
         job?.cancel()
         val generation=++searchGeneration
         requestedSearch=poi.label;requestedCountry=country

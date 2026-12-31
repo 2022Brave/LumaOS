@@ -82,6 +82,10 @@ jobs:
     if: github.repository == '2022Brave/LumaOS'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [lite, ultra]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -91,10 +95,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Compile keyless SDK preview (no navigation service calls)
-        run: bash gradlew --no-daemon -PlumaGoogleNavigation=true :app:testDebugUnitTest :app:assembleDebug
+        run: bash gradlew --no-daemon -PlumaGoogleNavigation=true -PlumaEdition=${{ matrix.edition }} :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v7
         with:
-          name: LumaOS-google-navigation-preview-keyless
+          name: LumaOS-google-navigation-preview-${{ matrix.edition }}-keyless
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   android-runtime:
@@ -322,6 +326,7 @@ jobs:
       - name: Build signed release and verify package, version and pinned certificate
         if: steps.release_gate.outputs.build == 'true'
         env:
+          RELEASE_PUBLISH: ${{ steps.release_gate.outputs.publish }}
           LUMAOS_MAPS_API_KEY: ${{ secrets.LUMAOS_MAPS_API_KEY }}
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
@@ -348,8 +353,11 @@ jobs:
           if [[ -n "${LUMAOS_MAPS_API_KEY:-}${MAPS_API_KEY:-}${GOOGLE_MAPS_API_KEY:-}" ]]; then
             echo "Google Maps Android key provided for release (value not logged)." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::Google Maps Android key not configured; release uses free maps by default"
-            echo "Google Maps Android key missing; free map fallback remains available." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Google Maps Android key not configured; maps and search are unavailable"
+            echo "Google Maps Android key missing; Google-only candidate has no fallback." >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$RELEASE_PUBLISH" == "true" ]]; then
+              echo "::error::Refusing to publish Google-only OTA without a configured API key"; exit 1
+            fi
           fi
           bash gradlew --no-daemon :app:assembleRelease
           VERSION=$(sed -n "s/^[[:space:]]*versionName '\\([0-9.]*\\)'[[:space:]]*$/\\1/p" app/build.gradle)

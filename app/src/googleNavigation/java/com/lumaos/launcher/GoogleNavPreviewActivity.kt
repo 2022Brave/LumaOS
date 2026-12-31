@@ -45,6 +45,7 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     private var navigator:Navigator?=null
     private var status by mutableStateOf("Google navigation preview")
     private var placeId by mutableStateOf<String?>(null)
+    private var selectedPoint by mutableStateOf<Coordinates?>(null)
     private var destination by mutableStateOf("")
     private var ready by mutableStateOf(false)
     private var placesVerified by mutableStateOf(false)
@@ -69,7 +70,7 @@ class GoogleNavPreviewActivity:ComponentActivity(){
             val request=FetchPlaceRequest.builder(prediction.placeId,listOf(Place.Field.ID,Place.Field.LOCATION))
             if(token!=null)request.setSessionToken(token)
             val id=++searchGeneration
-            busy=true;placeId=null;destination="";placesVerified=false;routeVerified=false;status="Checking selected destination"
+            busy=true;placeId=null;selectedPoint=null;destination="";placesVerified=false;routeVerified=false;status="Checking selected destination"
             Places.createClient(this).fetchPlace(request.build()).addOnSuccessListener{
                 if(!closed&&id==searchGeneration){
                     busy=false
@@ -103,6 +104,19 @@ class GoogleNavPreviewActivity:ComponentActivity(){
             navView=NavigationView(this).apply{onCreate(savedInstanceState?.getBundle("google_nav_view"))}
             status="Local checks passed. Search for a destination to verify Places."
             ready=true
+            val lat=intent.getDoubleExtra("latitude",Double.NaN)
+            val lon=intent.getDoubleExtra("longitude",Double.NaN)
+            val selection=googlePlaceSelection(intent.getStringExtra("place_id"),lat,lon)
+            if(selection!=null){
+                placeId=selection.placeId;placesVerified=true
+                destination="Selected Google place";status="Destination checked by Places. Ready to start guidance."
+            }else if(intent.getStringExtra("place_id")==null){
+                selectedPoint=runCatching{Coordinates(lat,lon)}.getOrNull()
+                if(selectedPoint!=null){
+                    destination=intent.getStringExtra("destination_name")?.take(100).orEmpty().ifBlank{"Selected location"}
+                    status="Location selected. Ready to start Google guidance."
+                }
+            }
         }catch(_:Exception){status="Google SDK initialization failed. Check the device and API configuration."}
         setContent{
             val prefs=remember{getSharedPreferences("luma_ui",0)}
@@ -143,7 +157,7 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                                 Modifier.weight(1f),enabled=!busy&&!guiding)
                             LumaAction(if(guiding)"End guidance" else if(busy)"Cancel" else "Start guidance",{
                                 if(guiding||busy)stop()else start()
-                            },Modifier.weight(1f),enabled=guiding||busy||placeId!=null,primary=true)
+                            },Modifier.weight(1f),enabled=guiding||busy||placeId!=null||selectedPoint!=null,primary=true)
                         }
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
                             val region=resolveDriveMediaRegion(maxWidth.value,maxHeight.value,playerLayout,rightHandDrive)
@@ -200,7 +214,7 @@ class GoogleNavPreviewActivity:ComponentActivity(){
         val arrival=Navigator.ArrivalListener{event->
             if(!closed&&guiding&&event.isFinalDestination){
                 stop()
-                placeId=null
+                placeId=null;selectedPoint=null
                 status="Arrived at destination"
             }
         }
@@ -219,8 +233,9 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     }
 
     private fun start(){
-        val id=placeId?:return
-        if(!ready||busy||guiding||!placesVerified)return
+        val id=placeId
+        val point=selectedPoint
+        if(!ready||busy||guiding||(id==null&&point==null)||(id!=null&&!placesVerified))return
         if(!getSharedPreferences("google_nav_acceptance",0).getBoolean("safety_notice_v1",false)){safetyNotice=true;return}
         if(!hasFineLocation()){
             permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION));return
@@ -230,7 +245,9 @@ class GoogleNavPreviewActivity:ComponentActivity(){
         fun route(n:Navigator){
             if(closed||request!=generation)return
             val waypoint=try {
-                Waypoint.builder().setPlaceIdString(id).build()
+                val builder=Waypoint.builder()
+                if(id!=null)builder.setPlaceIdString(id) else if(point!=null)builder.setLatLng(point.lat,point.lon)
+                builder.build()
             } catch(_:Waypoint.UnsupportedPlaceIdException) {
                 busy=false;status="Google Navigation does not support this place. Select another destination."
                 return

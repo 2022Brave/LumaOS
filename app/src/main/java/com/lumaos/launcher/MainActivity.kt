@@ -155,7 +155,6 @@ class MainActivity:ComponentActivity(){
         }
         true
     }
-    var experimentalOptics by remember{mutableStateOf(prefs.getBoolean("water_drop_optics",edition==BuildEdition.ULTRA))}
     val ota=remember{OtaController.get(context)}
     LaunchedEffect(lifecycle,autoDownload){
         var attempted=false
@@ -272,7 +271,6 @@ class MainActivity:ComponentActivity(){
             }
         }
     }
-    val search by vm.search.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val now=remember{mutableLongStateOf(SystemClock.elapsedRealtime())}
     LaunchedEffect(lifecycle){lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){while(true){now.longValue=SystemClock.elapsedRealtime();delay(1000)}}}
@@ -295,7 +293,8 @@ class MainActivity:ComponentActivity(){
         val f=presentation.valid.value
         f!=null&&f.accuracyM<=15f&&f.speedKmh?.let{it.isFinite()&&it in 0f..3f}==true
     }}
-    val mapOptics=experimentalOptics&&stoppedForOptics&&!nativeActive&&!externalActive&&(page=="Map"||page=="Cockpit")&&shellStyle==ShellStyle.GLASS&&editionMapOpticsAllowed(edition,android.os.Build.VERSION.SDK_INT,device,motionBudget)
+    // Google imagery is never captured or distorted; artwork optics remain independently gated.
+    val mapOptics=false
     val decorativeMotion=editionPolishAllowed(edition,device,motionBudget,stoppedForOptics,nativeActive||externalActive)
     // Never change layer topology simply because a GPS speed reading oscillates at rest.
     val uiMotion=when{
@@ -319,14 +318,15 @@ class MainActivity:ComponentActivity(){
     // GPS-biased search; only an explicit region selection restricts results.
     var searchRegion by rememberSaveable{mutableStateOf(prefs.getString("search_region_v2","AUTO")?:"AUTO")}
     val country=explicitSearchCountry(searchRegion)
-    LaunchedEffect(page,query,country){if(page=="Search")vm.search(query,automatic=true,country=country)else vm.cancelSearch()}
+    LaunchedEffect(page){vm.cancelSearch()}
     var savedQuery by rememberSaveable{mutableStateOf("")}
     var savedCategory by rememberSaveable{mutableStateOf("All")}
     var target by remember{mutableStateOf<Destination?>(null)}
     var mapReview by remember{mutableStateOf<Destination?>(null)}
     val reviewAllowed=destinationReviewAllowed(nativeHasRoute,nativeBusy,externalActive)
-    val visibleReview=mapReview.takeIf{page=="Map"&&modernShell&&reviewAllowed}
-    LaunchedEffect(page,reviewAllowed,modernShell){if(page!="Map"||!reviewAllowed||!modernShell)mapReview=null}
+    val visibleReview=mapReview.takeIf{page=="Map"&&reviewAllowed}
+    var googleReviewId by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(page,reviewAllowed){if(page!="Map"||!reviewAllowed){mapReview=null;googleReviewId=null}}
     var editing by remember{mutableStateOf<SavedPlace?>(null)}
     var saving by remember{mutableStateOf<Destination?>(null)}
     var deleting by remember{mutableStateOf<SavedPlace?>(null)}
@@ -338,7 +338,43 @@ class MainActivity:ComponentActivity(){
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
     val mapBackdrop=remember{MapBackdropState()}
-    val baseMaps=remember{BaseMapController(context,BaseMapPreference.entries.firstOrNull{it.name==prefs.getString("base_map",null)}?:BaseMapPreference.GOOGLE_PREFERRED){next->prefs.edit().putString("base_map",next.name).apply()}}
+    val baseMaps=remember(context){BaseMapController(context)}
+    fun openGoogleGuidance(d:Destination,placeId:String?=null):Boolean{
+        if(externalActive){localMessage="End other active guidance before starting Google Navigation.";return false}
+        if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY){
+            localMessage=baseMaps.guidanceAvailability.message;return false
+        }
+        val intent=Intent(activity,GoogleNavPreviewActivity::class.java)
+            .putExtra("right_hand_drive",cockpit.mapFirst)
+            .putExtra("latitude",d.point.lat).putExtra("longitude",d.point.lon)
+            .putExtra("destination_name",if(placeId==null)d.name else "Selected Google place")
+        placeId?.let{intent.putExtra("place_id",it)}
+        return runCatching{activity.startActivity(intent);true}.getOrElse{localMessage="Google Navigation could not open.";false}
+    }
+    val destinationSearch=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        if(result.resultCode==android.app.Activity.RESULT_OK){
+            val data=result.data
+            val place=googlePlaceSelection(data?.getStringExtra("place_id"),
+                data?.getDoubleExtra("latitude",Double.NaN)?:Double.NaN,
+                data?.getDoubleExtra("longitude",Double.NaN)?:Double.NaN)
+            if(place!=null){
+                // Only transient selection data; no Places result is passed to the old
+                // recent/saved-destination store or third-party routing engine.
+                val d=Destination("Selected Google place","",place.point)
+                query=""
+                if(!openGoogleGuidance(d,place.placeId)){
+                    mapReview=d;googleReviewId=place.placeId;page="Map"
+                }
+            }
+        }
+    }
+    fun openGoogleSearch(initial:String=""){
+        if(externalActive){localMessage="End existing guidance before searching for a new destination.";return}
+        if(!baseMaps.googleKeyReady||!baseMaps.playServices){localMessage=baseMaps.availability.message;return}
+        val intent=Intent(activity,GoogleDestinationSearchActivity::class.java).putExtra("initial_query",initial).putExtra("country",country)
+        runCatching{destinationSearch.launch(intent)}.onFailure{localMessage="Google Places could not open."}
+    }
+    fun resumeGoogleRecovery(){recovery?.let{openGoogleGuidance(it)}}
     // Single movable native map shared between the two visible map pages. Other pages
     // deliberately release the surface instead of running an invisible GPU renderer.
     val mapPresentation by rememberUpdatedState(presentation)
@@ -379,7 +415,7 @@ class MainActivity:ComponentActivity(){
     androidx.activity.compose.BackHandler(!fullScreen&&page!="Home"&&!(page=="Settings"&&settingsSection!=null)&&target==null&&preview==null&&!editCockpit&&!showPit&&saving==null&&editing==null&&deleting==null){page="Home"}
     androidx.activity.compose.BackHandler(page=="Canvas"){page=canvasBack}
     androidx.activity.compose.BackHandler(fullScreen){immersive=false;revealEpoch++}
-    androidx.activity.compose.BackHandler(visibleReview!=null){mapReview=null}
+    androidx.activity.compose.BackHandler(visibleReview!=null){mapReview=null;googleReviewId=null}
     val barController=remember(activity){androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView)}
     // Home is an edge-to-edge launcher, not an idle content page. The physical
     // cutout is still protected inside V4Home; system bars can be reached by swipe.
@@ -492,7 +528,7 @@ class MainActivity:ComponentActivity(){
                                 onPermission=allowNotifications,onLocation=allowLocation,
                                 onPin={point->saving=Destination("Map pin","",point)},onPit={showPit=true},
                                 original=original,onResume=vm::resumeAfterPit,recovery=if(externalActive)null else recovery,
-                                onRecover={vm.resumeRecoveredJourney();page="Map"},onDiscard=vm::discardRecovery,
+                                onRecover={resumeGoogleRecovery()},onDiscard=vm::discardRecovery,
                                 externalActive=externalActive,onVisualSetup={requestVisualSetup(SettingsSection.COCKPIT)},onControls={page="Control"},pinnedName=saved.firstOrNull{it.pinned}?.name,onPinned={saved.firstOrNull{it.pinned}?.let{target=it.destination()}},modifier=Modifier.weight(1f),sharedMap=sharedMap,
                                 activeProviders=activeProviders,onSelectProvider=vm::preferExternal,
                                 wifiActive=wifiActive,btConnected=btConnected,
@@ -526,21 +562,22 @@ class MainActivity:ComponentActivity(){
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
                                     val review=visibleReview
                                     if(review!=null)DestinationReviewPanel(review,valid!=null,
-                                        onStart={vm.recordRecent(review);mapReview=null;vm.startNative(review)},
-                                        onSave={saving=review},onClose={mapReview=null},
-                                        modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth())
+                                        onStart={if(openGoogleGuidance(review,googleReviewId)){mapReview=null;googleReviewId=null}},
+                                        onSave={if(googleReviewId==null)saving=review},onClose={mapReview=null;googleReviewId=null},
+                                        modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth(),
+                                        allowSave=googleReviewId==null,guidanceAvailable=baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY)
                                     else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive,onRetry=vm::retryFailedRoute)
                                 }
                                 if(recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen&&visibleReview==null){
                                     V4Glass(Modifier.align(Alignment.Center).padding(16.dp)){
-                                        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Resume "+recovery?.name.orEmpty(),Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick=vm::resumeRecoveredJourney,enabled=valid!=null){Text("Resume")};TextButton(onClick=vm::discardRecovery){Text("Discard")}}
+                                        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Resume "+recovery?.name.orEmpty(),Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick={resumeGoogleRecovery()},enabled=valid!=null){Text("Resume")};TextButton(onClick=vm::discardRecovery){Text("Discard")}}
                                     }
                                 }
                             }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(recovery!=null&&native.route==null&&!native.busy&&!externalActive){
                                     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),verticalAlignment=Alignment.CenterVertically){
                                         Text("Resume "+recovery?.name.orEmpty(),modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
-                                        TextButton(onClick=vm::resumeRecoveredJourney,enabled=valid!=null){Text("Resume")}
+                                        TextButton(onClick={resumeGoogleRecovery()},enabled=valid!=null){Text("Resume")}
                                         TextButton(onClick=vm::discardRecovery){Text("Discard")}
                                     }
                                 }
@@ -551,7 +588,10 @@ class MainActivity:ComponentActivity(){
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()){
                                     sharedMap(Modifier.fillMaxSize())
-                                    if(!fullScreen&&native.route==null&&!native.busy&&!externalActive&&native.error==null){
+                                    val review=visibleReview
+                                    if(review!=null){
+                                        DestinationReviewPanel(review,valid!=null,onStart={if(openGoogleGuidance(review,googleReviewId)){mapReview=null;googleReviewId=null}},onSave={if(googleReviewId==null)saving=review},onClose={mapReview=null;googleReviewId=null},modifier=Modifier.align(Alignment.TopStart).padding(8.dp).widthIn(max=420.dp).fillMaxWidth(),allowSave=googleReviewId==null,guidanceAvailable=baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY)
+                                    }else if(!fullScreen&&native.route==null&&!native.busy&&!externalActive&&native.error==null){
                                         Column(Modifier.align(Alignment.TopCenter)
                                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                                             .padding(horizontal=12.dp,vertical=10.dp).widthIn(max=440.dp),
@@ -579,92 +619,51 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                              }
-                            "Search"->Column(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                                if(modernShell&&!searchKeyboard)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Find a destination",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f));TextButton(onClick={page="Saved"}){Text("Saved places")}}
-                                if(BuildConfig.GOOGLE_NAVIGATION_PREVIEW&&!searchKeyboard){
-                                    val googleLabel=if(BuildConfig.GOOGLE_NAVIGATION_AUTHORIZED)"Search with Google Places" else "Google Navigation SDK preview"
-                                    LumaAction(googleLabel,{
-                                        keyboard?.hide()
-                                        activity.startActivity(android.content.Intent(activity,GoogleNavPreviewActivity::class.java).putExtra("right_hand_drive",cockpit.mapFirst))
-                                    },Modifier.fillMaxWidth().testTag("google-navigation-entry"),enabled=!nativeActive&&!externalActive,primary=true)
-                                }
-                                val compact=wide||searchKeyboard
-                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    OutlinedTextField(
-                                        query,{query=it},Modifier.weight(1f).testTag("destination-query"),placeholder={Text("Find a place")},singleLine=true,
-                                        trailingIcon=if(query.isNotEmpty()){{IconButton(onClick={query="";vm.cancelSearch()},modifier=Modifier.size(48.dp)){Text("×",style=MaterialTheme.typography.titleLarge)}}}else null,
-                                        keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
-                                        keyboardActions=KeyboardActions(onSearch={keyboard?.hide();vm.search(query,country=country)})
-                                    )
-                                    Button(onClick={keyboard?.hide();vm.search(query,country=country)},enabled=query.trim().length>=3){Text("Search")}
-                                }
-                                if(!searchKeyboard)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                    listOf("AUTO" to "Worldwide · nearby first","IN" to "India").forEach{(key,label)->
-                                        FilterChip(searchRegion==key,{searchRegion=key;prefs.edit().putString("search_region_v2",key).apply()},{Text(label)})
+                            "Search"->LazyColumn(Modifier.fillMaxSize().padding(horizontal=if(modernShell)16.dp else 8.dp).testTag("destination-results"),
+                                verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(top=8.dp,bottom=84.dp)){
+                                item{
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                        Text("Find destination",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f))
+                                        TextButton(onClick={page="Saved"},modifier=Modifier.heightIn(min=48.dp)){Text("Saved places")}
                                     }
+                                    LumaAction(if(query.isBlank())"Search Google Places" else "Search shared destination",
+                                        {openGoogleSearch(query)},Modifier.fillMaxWidth().heightIn(min=56.dp).testTag("destination-query"),
+                                        enabled=baseMaps.googleKeyReady&&baseMaps.playServices&&!externalActive,primary=true)
+                                    if(!baseMaps.googleKeyReady||!baseMaps.playServices)Text(baseMaps.availability.message,style=MaterialTheme.typography.bodyMedium)
+                                    if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY)
+                                        Text(baseMaps.guidanceAvailability.message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                val poiMode=query.trim().length<3&&search.resultQuery in QUICK_POIS.map{it.label}
-                                val currentResults=if(poiMode)search.results.isNotEmpty() else search.matches(query,country)
-                                if(search.busy)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-                                if(!compact||search.error!=null||search.resultHint!=null)Text(search.error?:if(search.busy)"Updating results…" else if(poiMode)listOfNotNull("Showing nearby ${search.resultQuery.lowercase()}",search.resultHint).joinToString(" · ") else if(!currentResults&&query.trim().length>=3)"Previous results — updating" else "Suggestions appear as you type (3+ characters).",style=MaterialTheme.typography.labelSmall,maxLines=2)
-                                if(query.trim().length<3&&!searchKeyboard){
-                                    if(homeDestination!=null||workDestination!=null){
-                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                            homeDestination?.let{d->FilledTonalButton(onClick={keyboard?.hide();target=d},modifier=Modifier.weight(1f)){Text("Home · ${d.name}",maxLines=1,overflow=TextOverflow.Ellipsis)}}
-                                            workDestination?.let{d->FilledTonalButton(onClick={keyboard?.hide();target=d},modifier=Modifier.weight(1f)){Text("Work · ${d.name}",maxLines=1,overflow=TextOverflow.Ellipsis)}}
-                                        }
-                                    }
-                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                        QUICK_POIS.forEach{poi->
-                                            AssistChip(onClick={keyboard?.hide();vm.searchPoi(poi,country=country)},label={Text(poi.label)})
+                                item{
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        listOf("AUTO" to "Worldwide","IN" to "India").forEach{(key,label)->
+                                            FilterChip(searchRegion==key,{searchRegion=key;prefs.edit().putString("search_region_v2",key).apply()},{Text(label)})
                                         }
                                     }
                                 }
-                                LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("destination-results"),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                                    if(query.trim().length<3&&!poiMode&&!search.busy&&recents.isNotEmpty()){
-                                        item{
-                                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                                Text("Recent destinations",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.weight(1f))
-                                                TextButton(onClick=vm::clearRecents){Text("Clear")}
+                                item{
+                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        homeDestination?.let{d->FilledTonalButton(onClick={target=d},modifier=Modifier.heightIn(min=48.dp)){Text("Home")}}
+                                        workDestination?.let{d->FilledTonalButton(onClick={target=d},modifier=Modifier.heightIn(min=48.dp)){Text("Work")}}
+                                        QUICK_POIS.forEach{poi->FilledTonalButton(onClick={openGoogleSearch(poi.query)},enabled=baseMaps.googleKeyReady&&baseMaps.playServices&&!externalActive,modifier=Modifier.heightIn(min=48.dp)){Text(poi.label)}}
+                                    }
+                                }
+                                if(recents.isNotEmpty()){
+                                    item{
+                                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                            Text("Previous destinations",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                                            TextButton(onClick=vm::clearRecents,modifier=Modifier.heightIn(min=48.dp)){Text("Clear")}
+                                        }
+                                    }
+                                    items(recents,key={d->"recent:" + d.point.lat + "," + d.point.lon}){d->
+                                        Row(Modifier.fillMaxWidth().clickable{target=d}.heightIn(min=56.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                                            Column(Modifier.weight(1f)){
+                                                Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                                if(d.address.isNotBlank())Text(d.address,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                                             }
+                                            TextButton(onClick={target=d},modifier=Modifier.heightIn(min=48.dp)){Text("Review")}
                                         }
-                                        items(recents,key={d->"recent:${d.point.lat},${d.point.lon}"}){d->
-                                            SignatureSurface(Modifier.fillMaxWidth()){
-                                                Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                                    Column(Modifier.weight(1f).clickable{keyboard?.hide();target=d}){
-                                                        Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                                        if(d.address.isNotBlank())Text(d.address,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                                    }
-                                                    TextButton(onClick={keyboard?.hide();target=d}){Text("Go")}
-                                                }
-                                            }
-                                        }
+                                        HorizontalDivider()
                                     }
-                                    items(search.results.distinctBy{it.point},key={d->"${d.point.lat},${d.point.lon}"}){d->
-                                        SignatureSurface(Modifier.fillMaxWidth()){
-                                            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                                Column(Modifier.weight(1f).clickable(enabled=currentResults){keyboard?.hide();target=d}){
-                                                    Text(d.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                                    Text(d.address,style=MaterialTheme.typography.labelSmall,maxLines=if(compact)1 else 2,overflow=TextOverflow.Ellipsis)
-                                                    search.corridorDistances[d.point]?.let{hit->
-                                                        Text(
-                                                            "${formatDistance(hit.aheadM)} ahead · ${formatDistance(hit.straightLineFromRouteM)} off route",
-                                                            style=MaterialTheme.typography.labelSmall,
-                                                            color=MaterialTheme.colorScheme.primary,
-                                                            maxLines=1,
-                                                            overflow=TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
-                                                TextButton(onClick={keyboard?.hide();target=d},enabled=currentResults){Text("Go")}
-                                                if(!searchKeyboard)TextButton(onClick={saving=d},enabled=currentResults){Text("Save")}
-                                            }
-                                        }
-                                    }
-                                    if(search.results.isNotEmpty()&&!searchKeyboard)item{Text(
-                                        if(search.source==SearchSource.PHOTON)"Search data © OpenStreetMap contributors · Photon" else "Saved on this device",
-                                        style=MaterialTheme.typography.labelSmall
-                                    )}
                                 }
                             }
                             "Saved"->LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -768,11 +767,7 @@ class MainActivity:ComponentActivity(){
                                         }
                                         item{MapProviderSettings(baseMaps,native.route?.source)}
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
-                                        item{OfflinePanel(!nativeActive)}
-                                        item{RoutePreferenceControls(options,vm::setOptions)}
-                                        item{ExternalProviderControls(preferred,vm::preferExternal,listenerConnected=connected,onEnableAccess=allowNotifications)}
-                                        item{LumaToggle("Native voice guidance",voiceEnabled,vm::setVoiceEnabled,Modifier.fillMaxWidth())}
-                                        item{Text("English instructions use installed Android text-to-speech. External navigation speaks independently.",style=MaterialTheme.typography.bodySmall)}
+                                        item{Text("Routes, voice guidance and rerouting are managed by Google Navigation SDK when authorized. No alternate online or offline router is used.",style=MaterialTheme.typography.bodyMedium)}
                                     }
                                     SettingsSection.MUSIC->{
                                         
@@ -787,10 +782,7 @@ class MainActivity:ComponentActivity(){
                                         item{Text("LumaOS ${edition.label}",style=MaterialTheme.typography.titleMedium)}
                                         if(edition==BuildEdition.LITE)item{Text("Lite: optional motion disabled; shared navigation, media and OBD remain available.",style=MaterialTheme.typography.bodySmall)}
                                         else item{PerformanceControls(performanceMode,device,motionBudget){mode->performanceMode=mode;prefs.edit().putString("performance",mode.name).apply()}}
-                                        item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                                            Column(Modifier.weight(1f)){Text("Water Drop map optics");Text("Free-map control rail and fully overlapping glass widgets use the actual aligned pixels of a settled map. Only with a precise near-stationary fix, outside active guidance, and on capable hardware. Google Maps and driving retain normal static materials.",style=MaterialTheme.typography.bodySmall)}
-                                            Switch(experimentalOptics,{experimentalOptics=it;prefs.edit().putBoolean("water_drop_optics",it).apply()},enabled=edition!=BuildEdition.LITE&&device.memoryMb>4096&&!device.lowRam&&android.os.Build.VERSION.SDK_INT>=33)
-                                        }}
+                                        item{Text("Google map imagery remains unmodified. Water Drop optics apply to eligible launcher surfaces and artwork.",style=MaterialTheme.typography.bodySmall)}
                                         item{LumaToggle("Animated startup",startupEnabled&&edition!=BuildEdition.LITE,{startupEnabled=it;prefs.edit().putBoolean("startup_animation",it).apply()},Modifier.fillMaxWidth(),enabled=edition!=BuildEdition.LITE)}
                                     }
                                     SettingsSection.PERMISSIONS->{
@@ -981,19 +973,12 @@ class MainActivity:ComponentActivity(){
             }){Text(if(explicitSharedCoordinates(place)!=null)"Review location" else "Search on LumaOS")}},
             dismissButton={TextButton(onClick={PhoneLink.dismissDestination()}){Text("Dismiss")}})}
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
-            Text(if(modernShell)"Route to destination" else "Choose navigation provider")
-            if(modernShell&&reviewAllowed)TextButton(onClick={mapReview=d;target=null;page="Map";immersive=false;revealEpoch++},modifier=Modifier.heightIn(min=48.dp).testTag("review-destination")){Text("Show on map")}
+            Text("Google destination")
+            if(reviewAllowed)TextButton(onClick={googleReviewId=null;mapReview=d;target=null;page="Map";immersive=false;revealEpoch++},modifier=Modifier.heightIn(min=48.dp).testTag("review-destination")){Text("Show on map")}
             TextButton(onClick={target=null;saving=d},modifier=Modifier.heightIn(min=48.dp)){Text("Save destination")}
-            TextButton(onClick={vm.recordRecent(d);vm.startNative(d);target=null;page="Map"},enabled=valid!=null&&!nativeBusy&&!externalActive){Text(if(modernShell)"Start LumaOS navigation" else "LumaOS · native route")}
-            if(valid==null)Text("Native navigation requires reliable GPS.",style=MaterialTheme.typography.bodySmall)
-            listOf(Provider.GOOGLE,Provider.WAZE,Provider.MAPPLS).forEach{p->
-                TextButton(onClick={
-                    val lat=d.point.lat;val lon=d.point.lon
-                    val uri=when(p){Provider.GOOGLE->Uri.parse("google.navigation:q=$lat,$lon");Provider.WAZE->Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes");else->Uri.parse("geo:$lat,$lon?q=$lat,$lon")}
-                    try{context.startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(p.packageName));vm.recordRecent(d);vm.pauseNativeForExternal();vm.preferExternal(p);target=null}catch(e:Exception){localMessage="${p.label} is unavailable or does not accept this link."}
-                }){Text(p.label)}
-            }
-            if(externalActive)Text("Stop other active navigation apps before starting native guidance.",style=MaterialTheme.typography.bodySmall)
+            TextButton(onClick={if(openGoogleGuidance(d))target=null},modifier=Modifier.heightIn(min=48.dp),enabled=!externalActive&&baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY){Text("Start Google guidance")}
+            if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY)Text(baseMaps.guidanceAvailability.message,style=MaterialTheme.typography.bodySmall)
+            if(externalActive)Text("End other active guidance first.",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick={target=null}){Text("Close")}})}
         if(editCockpit)CockpitEditor(cockpit,::saveCockpit,{preset->
             saveCockpit(if(preset==CockpitPreset.PERSONAL&&cockpitStore.hasPersonal())cockpitStore.load("personal_")else presetConfig(preset,cockpit))

@@ -449,16 +449,16 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     }}
 }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun DestinationReviewPanel(destination:Destination,gpsReady:Boolean,onStart:()->Unit,onSave:()->Unit,onClose:()->Unit,modifier:Modifier=Modifier){
+@Composable fun DestinationReviewPanel(destination:Destination,gpsReady:Boolean,onStart:()->Unit,onSave:()->Unit,onClose:()->Unit,modifier:Modifier=Modifier,allowSave:Boolean=true,guidanceAvailable:Boolean=true){
     V4Glass(modifier.testTag("destination-review")){
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             Text("Destination preview",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
             Text(destination.name,style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
             if(destination.address.isNotBlank())Text(destination.address,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
-            Text(if(gpsReady)"No route started" else "Waiting for reliable GPS to start a route",style=MaterialTheme.typography.bodySmall)
+            Text(if(!guidanceAvailable)"Google Navigation SDK is not available in this build" else if(gpsReady)"No route started" else "Waiting for reliable GPS to start a route",style=MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button(onClick=onStart,enabled=gpsReady,modifier=Modifier.heightIn(min=48.dp).testTag("review-start-route")){Text("Route")}
-                FilledTonalButton(onClick=onSave,modifier=Modifier.heightIn(min=48.dp)){Text("Save")}
+                Button(onClick=onStart,enabled=gpsReady&&guidanceAvailable,modifier=Modifier.heightIn(min=48.dp).testTag("review-start-route")){Text("Route")}
+                if(allowSave)FilledTonalButton(onClick=onSave,modifier=Modifier.heightIn(min=48.dp)){Text("Save")}
                 TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("Close")}
             }
         }

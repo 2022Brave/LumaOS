@@ -35,6 +35,16 @@ class V442RegressionTest {
         compose.runOnIdle{assertEquals(1,starts)}
     }
 
+    @Test fun googleSelectionCannotPersistOrStartWhenSdkUnavailable(){
+        compose.setContent{
+            DestinationReviewPanel(Destination("Selected Google place","",Coordinates(28.5,77.3)),true,
+                {error("Guidance must not start")},{error("Place content must not be saved")},{},
+                allowSave=false,guidanceAvailable=false)
+        }
+        compose.onNodeWithTag("review-start-route").assertIsNotEnabled()
+        compose.onNodeWithText("Save").assertDoesNotExist()
+    }
+
     @Test fun expressiveCanvasResetIsDraftUntilExplicitSave()=checkCanvasReset(ShellStyle.EXPRESSIVE)
     @Test fun retroCanvasResetIsDraftUntilExplicitSave()=checkCanvasReset(ShellStyle.RETRO)
     @Test fun glassCanvasResetIsDraftUntilExplicitSave()=checkCanvasReset(ShellStyle.GLASS)
