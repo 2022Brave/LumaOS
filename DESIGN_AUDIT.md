@@ -171,3 +171,6 @@ Verified #419/#420 success for 665507bb. Reviewed actual #420 artifacts 18400924
 
 ## F2.1 compilation correction
 #425/#426 failed during Kotlin compilation in all editions/SDK previews; the runtime gate was skipped. One shared implicit BoxWithConstraintsScope receiver error in the parked editor compact preview. Capture the height in the outer scope. No visual or functional behavior changed; await the new CI and actual editor screenshots.
+
+## F2.2 head-unit gesture correction
+#427 green; #428 compiled all variants and passed API30/35 runtime, but API28 failed one real pointer reorder assertion (77/78). Actual first Expressive editor screenshot from 18412055229 reviewed: adequate visible Navigation/Cockpit rows, wide inspector/preview and reachable footer; the old draft gesture did not reorder. Preserve stationary handle geometry with non-interactive ghost, explicit dedicated pointer ownership and measured test endpoints; keep the actual drag/no-commit assertion. New runtime and complete API28 editor screenshots pending.

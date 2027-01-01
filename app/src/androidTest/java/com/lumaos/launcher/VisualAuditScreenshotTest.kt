@@ -160,8 +160,13 @@ class VisualAuditScreenshotTest {
                 if(Build.VERSION.SDK_INT==28){
                     // Real pointer drag across a visible neighbor. It only changes the draft.
                     compose.onNodeWithTag("space-order-list").performScrollToNode(hasTestTag("space-order-drag-COCKPIT"))
+                    // Real measured centers, not a fixed pixel distance tied to one density/font.
+                    val cockpitBefore=compose.onNodeWithTag("space-order-row-COCKPIT").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    val navigationBefore=compose.onNodeWithTag("space-order-row-NAVIGATION").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    val dy=navigationBefore.center.y-cockpitBefore.center.y
+                    check(dy<0){"Expected Navigation immediately above Cockpit before drag"}
                     compose.onNodeWithTag("space-order-drag-COCKPIT").performTouchInput{
-                        swipe(start=center,end=Offset(center.x,center.y-126f),durationMillis=500)
+                        swipe(start=center,end=Offset(center.x,center.y+dy),durationMillis=650)
                     }
                     compose.waitForIdle()
                     val first=compose.onNodeWithTag("space-order-row-COCKPIT").fetchSemanticsNode().boundsInRoot

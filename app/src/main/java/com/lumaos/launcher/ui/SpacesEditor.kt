@@ -2,7 +2,9 @@ package com.lumaos.launcher.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,11 +16,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -27,7 +31,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.zIndex
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.ui.design.LocalGlassField
 import com.lumaos.launcher.ui.design.LocalOwnedGlassBackdrop
@@ -177,15 +180,21 @@ import kotlin.math.roundToInt
     var lastDropped by remember{mutableStateOf<LumaSpace?>(null)}
     var origin by remember{mutableFloatStateOf(0f)}
     var dragOffset by remember{mutableFloatStateOf(0f)}
+    var ghostHeight by remember{mutableIntStateOf(0)}
+    val density=LocalDensity.current
     val c=MaterialTheme.colorScheme
     val placement=motionSpec<IntOffset>()
     fun centers():Map<LumaSpace,Float> = listState.layoutInfo.visibleItemsInfo.mapNotNull{item->
         val space=LumaSpace.entries.firstOrNull{it.name==item.key}?:return@mapNotNull null
         if(space !in latestOrder)null else space to (item.offset+item.size*.5f)
     }.toMap()
-    fun clearDrag(){dragging=null;target=null;dragOffset=0f}
+    fun clearDrag(){dragging=null;target=null;dragOffset=0f;ghostHeight=0}
     val shown=order+LumaSpace.entries.filterNot{it in order}
-    LazyColumn(modifier.testTag("space-order-list"),state=listState,verticalArrangement=Arrangement.spacedBy(4.dp)){
+    // Keep the gesture target at its original layout coordinates. Only the non-interactive
+    // ghost is translated, so successive pointer deltas are measured in one coordinate space.
+    Box(modifier.clipToBounds()){
+    LazyColumn(Modifier.fillMaxSize().testTag("space-order-list"),state=listState,
+        verticalArrangement=Arrangement.spacedBy(4.dp)){
         items(shown,key={it.name}){space->
             val enabled=space in order
             val index=order.indexOf(space)
@@ -196,27 +205,36 @@ import kotlin.math.roundToInt
                     Box(Modifier.size(48.dp).testTag("space-order-drag-${space.name}")
                         .semantics{contentDescription="Drag ${space.label} to reorder"}
                         .pointerInput(space){
-                            detectDragGestures(onDragStart={
-                                val start=centers()[space]
-                                if(start!=null){
-                                    lastDropped=null;origin=start;dragOffset=0f;dragging=space;target=space;latestChoose(space)
-                                }
-                            },onDragEnd={
-                                if(dragging==space){
-                                    val drop=target
-                                    if(drop!=null&&drop!=space){lastDropped=space;latestChange(moveSpaceTo(latestOrder,space,drop))}
-                                }
-                                clearDrag()
-                            },onDragCancel={clearDrag()},onDrag={change,delta->
-                                if(dragging==space){
-                                    change.consume()
-                                    val visible=centers()
-                                    if(visible.isNotEmpty()){
-                                        dragOffset=(dragOffset+delta.y).coerceIn(visible.values.minOrNull()!!-origin,visible.values.maxOrNull()!!-origin)
-                                        target=spaceDropTarget(latestOrder,visible,origin+dragOffset,space)
+                            awaitEachGesture{
+                                // This dedicated handle owns its stream from the first down;
+                                // list scrolling remains available everywhere outside it.
+                                val down=awaitFirstDown(requireUnconsumed=false)
+                                if(dragging!=null||space !in latestOrder)return@awaitEachGesture
+                                val row=listState.layoutInfo.visibleItemsInfo.firstOrNull{it.key==space.name}
+                                    ?:return@awaitEachGesture
+                                down.consume()
+                                lastDropped=null;origin=row.offset+row.size*.5f
+                                ghostHeight=row.size;dragOffset=0f;dragging=space;target=space
+                                // Do not change the outside preview while the pointer is down.
+                                try{
+                                    val completed=drag(down.id){change->
+                                        val dy=change.positionChange().y
+                                        change.consume()
+                                        val visible=centers()
+                                        if(visible.isNotEmpty()){
+                                            dragOffset=(dragOffset+dy).coerceIn(visible.values.minOrNull()!!-origin,visible.values.maxOrNull()!!-origin)
+                                            target=spaceDropTarget(latestOrder,visible,origin+dragOffset,space)
+                                        }
                                     }
-                                }
-                            })
+                                    // A consumed/cancelled stream must not edit the draft.
+                                    val drop=target
+                                    if(completed&&drop!=null&&drop!=space&&dragging==space){
+                                        lastDropped=space
+                                        latestChange(moveSpaceTo(latestOrder,space,drop))
+                                    }
+                                    if(completed)latestChoose(space)
+                                }finally{clearDrag()}
+                            }
                         },contentAlignment=Alignment.Center){
                         Text("≡",style=MaterialTheme.typography.headlineSmall,color=if(isDragged)c.primary else c.onSurfaceVariant)
                     }
@@ -227,9 +245,8 @@ import kotlin.math.roundToInt
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth().animateItem(fadeInSpec=null,fadeOutSpec=null,
-                placementSpec=if(lastDropped==space||isDragged)null else placement)
-                .zIndex(if(isDragged)1f else 0f).graphicsLayer{translationY=if(isDragged)dragOffset else 0f}
-                .background(if(isDragged)c.surfaceContainerHigh else Color.Transparent)
+                placementSpec=if(lastDropped==space)null else placement)
+                .background(if(isDragged)c.surfaceContainerLow else Color.Transparent)
                 .then(if(highlighted)Modifier.border(1.dp,c.primary)else Modifier)
                 .testTag("space-order-row-${space.name}")){
                 if(maxWidth>=330.dp){
@@ -243,5 +260,19 @@ import kotlin.math.roundToInt
                 }
             }
         }
+    }
+    // Non-interactive paint-only ghost; the actual row keeps its measured slot and hit targets.
+    val moving=dragging
+    if(moving!=null&&ghostHeight>0){
+        val ghostY=(origin+dragOffset-ghostHeight*.5f).roundToInt()
+        Row(Modifier.fillMaxWidth().offset{IntOffset(0,ghostY)}
+            .height(with(density){ghostHeight.toDp()})
+            .background(c.surfaceContainerHigh).border(1.dp,c.primary)
+            .clearAndSetSemantics{}.padding(horizontal=12.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            Text(moving.label,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text("≡",style=MaterialTheme.typography.headlineSmall,color=c.primary)
+        }
+    }
     }
 }
