@@ -4,7 +4,7 @@ import java.util.UUID
 
 /** GPS speed-derived, not an odometer or verified vehicle identity. No coordinates retained. */
 data class LocalTrip(val id:String,val startedAtMs:Long,val movingMs:Long,val crawlingMs:Long,
-    val stoppedMs:Long,val unknownMs:Long,val estimatedMetres:Double,val trace:TripTrace?=null){
+    val stoppedMs:Long,val unknownMs:Long,val estimatedMetres:Double,val trace:TripTrace?=null,val motion:RoadMotionSummary?=null){
     val durationMs get()=movingMs+crawlingMs+stoppedMs+unknownMs
     fun valid()=id.isNotBlank()&&startedAtMs>0&&listOf(movingMs,crawlingMs,stoppedMs,unknownMs).all{it in 0..43_200_000L}&&
         durationMs in 1..43_200_000L&&estimatedMetres.isFinite()&&estimatedMetres in 0.0..2_640_000.0

@@ -51,7 +51,7 @@ import java.util.Locale
 
 private fun number(value:Double?)=value?.let{String.format(Locale.getDefault(),"%.1f",it)}?:"—"
 private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",value)
-@Composable fun V4VehicleAnalytics(trips:LocalTripState,onArmTrips:(Boolean)->Unit,onClearTrips:()->Unit,canArmTrips:Boolean,onTraceTrips:(Boolean)->Unit,canReviewTrips:Boolean,onBack:()->Unit){
+@Composable fun V4VehicleAnalytics(trips:LocalTripState,onArmTrips:(Boolean)->Unit,onClearTrips:()->Unit,canArmTrips:Boolean,onTraceTrips:(Boolean)->Unit,canReviewTrips:Boolean,motionStatus:RoadMotionState,onCalibrateMotion:()->Unit,onDisableMotion:()->Unit,onBack:()->Unit){
     val ctx=LocalContext.current
     val store=remember(ctx){VehicleLedgerStore(ctx)}
     var entries by remember{mutableStateOf(store.entries())}
@@ -86,7 +86,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Vehicle hub",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f));TextButton(onClick=onBack,modifier=Modifier.heightIn(min=48.dp)){Text("Engine")}}}
             item{VehicleEconomyHero(number(stats.kmPerL),range?.let{"$it km"}?:"—",amount(stats.monthlySpend),stats.costPerKm?.let{amount(it)}?:"—")}
             item{Text("Live economy: "+(economy?.let{"${number(it)} km/L"}?:"Unavailable")+" · requires fresh speed and fuel-rate PIDs.");Text("Recorded economy needs two full fills; range also needs tank capacity and live fuel level.",style=MaterialTheme.typography.bodySmall)}
-            item{LocalTripHistory(trips,onArmTrips,onClearTrips,canArmTrips,onTraceTrips,canReviewTrips)}
+            item{LocalTripHistory(trips,onArmTrips,onClearTrips,canArmTrips,onTraceTrips,canReviewTrips,motionStatus,onCalibrateMotion,onDisableMotion)}
             item{FinanceLinkPanel{payment->
                 val linked=entries.firstOrNull{it.id==linkedFuelId(payment)}
                 if(linked!=null)status=if(linkedFuelAmountChanged(linked,payment))"Linked refuel amount differs from current net payment (refund or adjustment). Saved measurement unchanged." else "This fuel payment is already linked to a refuel."
@@ -311,7 +311,7 @@ private fun tripDuration(ms:Long):String{
     val seconds=ms/1000
     return if(seconds>=3600)"${seconds/3600}h ${(seconds%3600)/60}m" else "${seconds/60}m ${seconds%60}s"
 }
-@Composable private fun LocalTripHistory(state:LocalTripState,onArm:(Boolean)->Unit,onClear:()->Unit,canArm:Boolean,onTrace:(Boolean)->Unit,canReview:Boolean){
+@Composable private fun LocalTripHistory(state:LocalTripState,onArm:(Boolean)->Unit,onClear:()->Unit,canArm:Boolean,onTrace:(Boolean)->Unit,canReview:Boolean,motionStatus:RoadMotionState,onCalibrate:()->Unit,onDisable:()->Unit){
     val c=MaterialTheme.colorScheme
     val retro=LocalShellStyle.current==ShellStyle.RETRO
     var confirmClear by remember{mutableStateOf(false)}
@@ -327,6 +327,7 @@ private fun tripDuration(ms:Long):String{
         }else if(state.traceEnabled)Text("Relative path recording enabled for this session.",style=MaterialTheme.typography.bodySmall)
         LumaAction(if(state.armed)"Stop recording" else "Enable trip recording",{onArm(!state.armed)},Modifier.fillMaxWidth().testTag("trip-recording-toggle"),enabled=state.armed||canArm,primary=state.armed)
         if(!canArm&&!state.armed)Text("Park and restore precise GPS access before enabling.",style=MaterialTheme.typography.bodySmall)
+        TripMotionPanel(motionStatus,state.armed,canArm,onCalibrate,onDisable)
         if(state.history.isEmpty())Text("No completed trips recorded.",color=c.onSurfaceVariant)
         else {
             Text("Recent trips · ${state.history.size} saved",style=MaterialTheme.typography.labelLarge)
@@ -339,6 +340,10 @@ private fun tripDuration(ms:Long):String{
                         Text("Stopped ${tripDuration(trip.stoppedMs)} · uncertain ${tripDuration(trip.unknownMs)}",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
                     }
                     V4Metric(String.format(Locale.getDefault(),"%.1f km",trip.estimatedMetres/1000.0),"Estimated",Modifier.widthIn(min=84.dp,max=120.dp))
+                }
+                trip.motion?.let{m->
+                    Text("Motion observed ${tripDuration(m.observedMs)} · ${m.impulses} possible disturbances",style=MaterialTheme.typography.bodySmall)
+                    Text(String.format(Locale.getDefault(),"Dynamic acceleration RMS %.2f m/s² · peak %.2f m/s²",m.rmsMps2,m.peakMps2),style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
                 }
                 trip.trace?.let{trace->
                     LumaAction(if(replayId==trip.id)"Close path replay" else "Review recorded path",{replayId=if(replayId==trip.id)null else trip.id},enabled=canReview&&!state.armed)
@@ -380,5 +385,23 @@ private fun tripDuration(ms:Long):String{
         LumaSlider(sample.toFloat(),{sample=it.roundToInt().coerceIn(points.indices)},0f..points.lastIndex.toFloat(),"Recorded sample",Modifier.fillMaxWidth().testTag("trip-replay-scrub"))
         Text("Sample ${sample+1}/${points.size} · ${tripDuration(points[sample].elapsedMs)} since first sample",style=MaterialTheme.typography.bodyMedium)
         if(trace.truncated)Text("Partial path: recording limit reached.",color=c.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable internal fun TripMotionPanel(status:RoadMotionState,armed:Boolean,canCalibrate:Boolean,onCalibrate:()->Unit,onDisable:()->Unit){
+    val c=MaterialTheme.colorScheme
+    val retro=LocalShellStyle.current==ShellStyle.RETRO
+    Column(Modifier.fillMaxWidth().testTag("trip-motion-status"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        HorizontalDivider(color=c.outlineVariant)
+        Text(if(retro)"MOTION OBSERVATION" else "Motion observation",style=MaterialTheme.typography.titleMedium)
+        Text(status.message,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        if(!armed&&status.phase!=RoadMotionPhase.UNAVAILABLE){
+            when(status.phase){
+                RoadMotionPhase.CALIBRATING->LumaAction("Cancel calibration",onDisable)
+                RoadMotionPhase.READY->LumaAction("Disable motion observation",onDisable)
+                else->LumaAction("Calibrate mounted sensor",onCalibrate,enabled=canCalibrate)
+            }
+        }
+        Text("Optional: calibrate while parked, then keep the device fixed. Reports acceleration magnitude and possible disturbances, not confirmed bumps or a driving score.",style=MaterialTheme.typography.bodySmall)
     }
 }
