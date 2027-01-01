@@ -224,12 +224,20 @@ class VisualAuditScreenshotTest {
         }
         assertDragState("COCKPIT","Position 1 of 6")
         assertDragState("NAVIGATION","Position 2 of 6")
-        // Preserve the original rendered-order assertion after placement settles.
+        // Record the released state even when visual placement regresses.
+        snap("spaces_editor_drop_$style")
+        // Preserve the rendered-order assertion and require both rows to remain
+        // visible without scrolling. The first visible key must not hide Cockpit.
         compose.waitUntil(timeoutMillis=3000){
             val first=compose.onNodeWithTag("space-order-row-COCKPIT").fetchSemanticsNode().boundsInRoot
             val second=compose.onNodeWithTag("space-order-row-NAVIGATION").fetchSemanticsNode().boundsInRoot
             first.top<second.top
         }
+        compose.onNodeWithTag("space-order-drag-COCKPIT").assertIsDisplayed()
+        compose.onNodeWithTag("space-order-drag-NAVIGATION").assertIsDisplayed()
+        val afterCockpit=screenBoundsForHandle("Cockpit")
+        val afterNavigation=screenBoundsForHandle("Navigation")
+        check(afterCockpit.bottom<=afterNavigation.top){"Dropped rows must be visibly stacked: $afterCockpit / $afterNavigation"}
         check(prefs.getString("spaces_landscape_v1_order",null)==null){"Drag must not commit preferences"}
     }
 

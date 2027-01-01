@@ -189,6 +189,24 @@ import kotlin.math.roundToInt
         if(space !in latestOrder)null else space to (item.offset+item.size*.5f)
     }.toMap()
     fun clearDrag(){dragging=null;target=null;dragOffset=0f;ghostHeight=0}
+    fun applyReorder(next:List<LumaSpace>,space:LumaSpace){
+        if(next==latestOrder)return
+        // LazyColumn normally anchors its first visible *key* after a data change.
+        // If Navigation was first and Cockpit moves in front of it, that would
+        // scroll Cockpit offscreen immediately after a successful drop. Preserve
+        // the viewport slot instead for the same remeasure as the draft change.
+        val first=listState.firstVisibleItemIndex
+        val offset=listState.firstVisibleItemScrollOffset
+        val destination=next.indexOf(space)
+        val last=listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?:first
+        val anchor=when{
+            destination<first->destination.coerceAtLeast(0)
+            destination>last->destination
+            else->first
+        }
+        latestChange(next)
+        listState.requestScrollToItem(anchor,if(anchor==first&&destination!=first)offset else 0)
+    }
     val shown=order+LumaSpace.entries.filterNot{it in order}
     // Keep the gesture target at its original layout coordinates. Only the non-interactive
     // ghost is translated, so successive pointer deltas are measured in one coordinate space.
@@ -248,7 +266,7 @@ import kotlin.math.roundToInt
                                     val drop=target
                                     if(completed&&drop!=null&&drop!=space&&dragging==space){
                                         lastDropped=space
-                                        latestChange(moveSpaceTo(latestOrder,space,drop))
+                                        applyReorder(moveSpaceTo(latestOrder,space,drop),space)
                                     }
                                     if(completed)latestChoose(space)
                                 }finally{clearDrag()}
@@ -256,9 +274,9 @@ import kotlin.math.roundToInt
                         },contentAlignment=Alignment.Center){
                         Text("≡",style=MaterialTheme.typography.headlineSmall,color=if(isDragged)c.primary else c.onSurfaceVariant)
                     }
-                    IconButton(onClick={lastDropped=null;onChange(moveSpace(order,space,-1));onChoose(space)},enabled=index>0,
+                    IconButton(onClick={lastDropped=null;applyReorder(moveSpace(latestOrder,space,-1),space);onChoose(space)},enabled=index>0,
                         modifier=Modifier.size(48.dp).semantics{contentDescription="Move ${space.label} earlier"}){Text("↑")}
-                    IconButton(onClick={lastDropped=null;onChange(moveSpace(order,space,1));onChoose(space)},enabled=index<order.lastIndex,
+                    IconButton(onClick={lastDropped=null;applyReorder(moveSpace(latestOrder,space,1),space);onChoose(space)},enabled=index<order.lastIndex,
                         modifier=Modifier.size(48.dp).semantics{contentDescription="Move ${space.label} later"}){Text("↓")}
                 }
             }
