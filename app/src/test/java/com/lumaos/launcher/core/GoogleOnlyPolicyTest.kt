@@ -26,4 +26,12 @@ class GoogleOnlyPolicyTest{
         assertNull(googlePlaceSelection("place",-30.0,181.0))
         assertEquals(GooglePlaceSelection("place",Coordinates(28.0,77.0)),googlePlaceSelection("place",28.0,77.0))
     }
+    @Test fun detailsMustMatchRequestedIdentifier(){
+        assertNull(googleVerifiedPlaceSelection("requested","different",28.0,77.0))
+        assertNull(googleVerifiedPlaceSelection("requested",null,28.0,77.0))
+        assertNull(googleVerifiedPlaceSelection(null,null,28.0,77.0))
+        assertNull(googleVerifiedPlaceSelection("requested","requested",Double.NaN,77.0))
+        assertEquals(GooglePlaceSelection("requested",Coordinates(28.0,77.0)),
+            googleVerifiedPlaceSelection("requested","requested",28.0,77.0))
+    }
 }

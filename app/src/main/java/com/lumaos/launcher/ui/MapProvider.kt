@@ -18,6 +18,7 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.lumaos.launcher.BuildConfig
 import com.lumaos.launcher.GooglePlacesCheckActivity
+import com.lumaos.launcher.GoogleAndroidIdentity
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.ui.design.LumaAction
 
@@ -105,6 +106,7 @@ class BaseMapController(context:Context){
 @Composable fun MapProviderSettings(controller:BaseMapController,routeSource:String?=null){
     val context=LocalContext.current
     val c=MaterialTheme.colorScheme
+    var showIdentity by remember{mutableStateOf(false)}
     Column(Modifier.fillMaxWidth().testTag("map-provider-settings"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("Google navigation",style=MaterialTheme.typography.titleLarge)
         Text(if(controller.loaded)"Google Maps · last load succeeded" else controller.availability.message,
@@ -122,5 +124,20 @@ class BaseMapController(context:Context){
             style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,modifier=Modifier.testTag("google-key-status"))
         Text(if(controller.playServices)"Google Play services available" else "Google Play services unavailable",
             style=MaterialTheme.typography.bodySmall,modifier=Modifier.testTag("google-services-status"))
+        TextButton(onClick={showIdentity=!showIdentity},modifier=Modifier.heightIn(min=48.dp).testTag("google-identity-toggle")){
+            Text(if(showIdentity)"Hide Android API identity" else "Show Android API identity")
+        }
+        if(showIdentity){
+            val identity=remember(context){GoogleAndroidIdentity.read(context)}
+            Text("Android API restriction",style=MaterialTheme.typography.titleMedium)
+            Text(identity.packageName,modifier=Modifier.testTag("google-identity-package"))
+            Text(identity.sha1?:"Certificate unavailable or multiple signers",modifier=Modifier.testTag("google-identity-sha1"))
+            Text(when{
+                identity.matchesRelease->"Matches the verified LumaOS release identity."
+                identity.packageName.endsWith(".debug")->"Debug identity: not the signed release restriction."
+                else->"Release identity not confirmed. Check the installed APK."
+            },style=MaterialTheme.typography.bodySmall)
+            Text("Compare this package and SHA-1 in Google Cloud. A match does not verify billing, API eligibility or service access.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        }
     }
 }

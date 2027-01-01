@@ -38,3 +38,7 @@ fun googlePlaceSelection(id:String?,lat:Double,lon:Double):GooglePlaceSelection?
     val point=runCatching{Coordinates(lat,lon)}.getOrNull()?:return null
     return GooglePlaceSelection(id,point)
 }
+
+/** Place Details must correspond to the requested autocomplete ID; coordinates alone are not proof. */
+fun googleVerifiedPlaceSelection(requestedId:String?,returnedId:String?,lat:Double,lon:Double):GooglePlaceSelection? =
+    if(requestedId!=returnedId)null else googlePlaceSelection(requestedId,lat,lon)
