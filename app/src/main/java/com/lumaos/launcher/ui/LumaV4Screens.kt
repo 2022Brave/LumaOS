@@ -198,7 +198,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
         }
     }
 }
-@Composable private fun V4HomeHeader(state:HomeQuickState,onQuick:(String)->Unit,onSettings:()->Unit){
+@Composable private fun V4HomeHeader(state:HomeQuickState,onQuick:(String)->Unit,onSpaces:()->Unit,onSettings:()->Unit){
     val c=MaterialTheme.colorScheme
     val time by produceState(initialValue=clockText()){while(true){value=clockText();delay(15000)}}
     val weatherStatus=state.weather?.substringBefore(" · ")?.takeIf{it.contains("°")}?:if(state.weather!=null)"Unavailable" else "Off"
@@ -210,7 +210,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
     }
     val brand:@Composable RowScope.()->Unit={
         Box(Modifier.size(17.dp).clip(RoundedCornerShape(topStart=13.dp,topEnd=4.dp,bottomStart=4.dp,bottomEnd=13.dp)).background(c.primary))
-        Text("LumaOS",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,maxLines=1)
+        TextButton(onClick=onSpaces,modifier=Modifier.heightIn(min=48.dp).testTag("home-Spaces"),contentPadding=PaddingValues(horizontal=4.dp)){Text("Spaces",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,maxLines=1)}
     }
     val trailing:@Composable RowScope.()->Unit={
         Text(time,style=MaterialTheme.typography.titleSmall,maxLines=1)
@@ -299,7 +299,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun V4Home(media:MediaSnapshot,phoneLinked:Boolean,obdConnected:Boolean,onSelect:(String)->Unit,modifier:Modifier=Modifier,order:List<String> = defaultHomeOrder,tileScale:Float=1f,onEdit:()->Unit={},weather:String?=null,quickState:HomeQuickState=HomeQuickState(weather=weather),onQuick:(String)->Unit={}){
+@Composable fun V4Home(media:MediaSnapshot,phoneLinked:Boolean,obdConnected:Boolean,onSelect:(String)->Unit,modifier:Modifier=Modifier,order:List<String> = defaultHomeOrder,tileScale:Float=1f,onEdit:()->Unit={},weather:String?=null,quickState:HomeQuickState=HomeQuickState(weather=weather),onQuick:(String)->Unit={},onSpaces:()->Unit={onSelect("Spaces")}){
     val c=MaterialTheme.colorScheme
     val destinations=remember(order){normalizeHomeOrder(order).map{key->homeDestinations.first{it.first==key}}}
     V4Backdrop(modifier.fillMaxSize().testTag("home-screen")){
@@ -315,7 +315,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
             }
             val rows=when {style==ShellStyle.RETRO&&!wide->6;glassSplit||!wide->3;else->2}
             Column(Modifier.fillMaxSize().testTag("home-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                V4HomeHeader(quickState,onQuick){onSelect("Settings")}
+                V4HomeHeader(quickState,onQuick,onSpaces){onSelect("Settings")}
                 val grid:@Composable (Modifier)->Unit={m->
                     BoxWithConstraints(m){
                         val rowGap=if(style==ShellStyle.RETRO)2.dp else 8.dp

@@ -200,6 +200,9 @@ class MainActivity:ComponentActivity(){
     val glassOpacity=.84f
     val ambientGlow=.65f
     val portrait=androidx.compose.ui.platform.LocalConfiguration.current.orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val spacesKey=if(portrait)"spaces_portrait_v1" else "spaces_landscape_v1"
+    var spaceOrder by remember(spacesKey){mutableStateOf(restoreSpaceOrder(prefs.getString(spacesKey+"_order",null)))}
+    var currentSpace by remember(spacesKey){mutableStateOf(selectedSpace(spaceOrder,prefs.getString(spacesKey+"_selected",null)))}
     var canvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.MAP))}
     var driveCanvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.DRIVE))}
     var driveMediaLayout by remember(portrait,shellStyle){mutableStateOf(loadDriveMedia(prefs,portrait,shellStyle))}
@@ -524,7 +527,7 @@ class MainActivity:ComponentActivity(){
                         pageState.SaveableStateProvider(page){when(page){
                             "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={editHome()},
                                 quickState=HomeQuickState(btStatus,wifiActive,when{locationEnabled==false->"Off";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
-                                onQuick={key->when(key){
+                                onSpaces={page="Spaces"},onQuick={key->when(key){
                                     "Bluetooth"->if(android.os.Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                                         homeBluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) else openQuickSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
                                     "Wi-Fi"->openQuickSettings(Settings.ACTION_WIFI_SETTINGS)
@@ -532,6 +535,74 @@ class MainActivity:ComponentActivity(){
                                     "Weather"->showHomeWeather=true
                                     else->Unit
                                 }})else HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
+                            "Spaces"->key(spacesKey){
+                                val trips by vm.localTrips.collectAsStateWithLifecycle()
+                                val roadMotion by vm.tripMotionStatus.collectAsStateWithLifecycle()
+                                LumaSpaces(spaceOrder,currentSpace,{space->
+                                    currentSpace=space;prefs.edit().putString(spacesKey+"_selected",space.name).apply()
+                                },{next->
+                                    spaceOrder=next
+                                    currentSpace=selectedSpace(next,currentSpace.name)
+                                    prefs.edit().putString(spacesKey+"_order",next.joinToString(","){it.name})
+                                        .putString(spacesKey+"_selected",currentSpace.name).apply()
+                                },editBlocked=canvasMotionBlocked,knownParked=knownParked,navigationActive=nativeActive||externalActive,
+                                    onOpenMap={page="Cockpit"},
+                                    guidance={
+                                        PersistentGuidanceCapsule(native,guidance,externalActive,{page="Cockpit"},
+                                            modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),
+                                            activeProviders=activeProviders,onSelectProvider=vm::preferExternal)
+                                    }
+                                ){space->
+                                    when(space){
+                                        LumaSpace.NAVIGATION->Box(Modifier.fillMaxSize()){
+                                            sharedMap(Modifier.fillMaxSize())
+                                            val review=visibleReview
+                                            if(review!=null)DestinationReviewPanel(review,valid!=null,
+                                                onStart={if(openGoogleGuidance(review,googleReviewId)){mapReview=null;googleReviewId=null}},
+                                                onSave={if(googleReviewId==null)saving=review},onClose={mapReview=null;googleReviewId=null},
+                                                modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth(),
+                                                allowSave=googleReviewId==null,guidanceAvailable=baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY)
+                                            else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},
+                                                driveCanvasLayout,true,externalActive=externalActive,driveMode=true,onRetry=vm::retryFailedRoute)
+                                        }
+                                        LumaSpace.COCKPIT->BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)){
+                                            val wide=maxWidth>=500.dp&&maxHeight>=220.dp
+                                            val gauge:@Composable (Modifier)->Unit={m->V4Gauge(valid?.speedKmh,180f,"km/h",m.testTag("space-speed"))}
+                                            val details:@Composable ()->Unit={
+                                                Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                                                    val limit=native.progress?.takeIf{!native.busy&&confirmedRouteMatch(it)}?.mappedLimitKmh
+                                                    V4Metric(limit?.let{"${it.toInt()} km/h"}?:"—","Mapped speed limit")
+                                                    V4Metric(trips.history.firstOrNull()?.let{String.format(java.util.Locale.getDefault(),"%.1f km",it.estimatedMetres/1000)}?:"—","Last GPS trip")
+                                                    V4DrivePlayer(media,Modifier.fillMaxWidth(),{page="Music"},inlineTrack=wide)
+                                                }
+                                            }
+                                            if(wide)Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                                                gauge(Modifier.weight(1f).fillMaxHeight())
+                                                Box(Modifier.weight(1f)){details()}
+                                            }else LazyColumn(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally){
+                                                item{gauge(Modifier.size(minOf(maxWidth,220.dp)))}
+                                                item{details()}
+                                            }
+                                        }
+                                        LumaSpace.ROAD->RoadSpace(trips,roadMotion,!layoutEditingBlocked){page="VehicleAnalytics"}
+                                        LumaSpace.VEHICLE->{
+                                            val rpm=obd.value(0x0C,now.longValue)
+                                            val coolant=obd.value(0x05,now.longValue)
+                                            val voltage=obd.value(0x42,now.longValue)
+                                            SpaceReadouts((rpm?.let{"${it.roundToInt()} rpm"}?:"—") to "Engine speed",
+                                                listOf((coolant?.let{"${it.roundToInt()} °C"}?:"—") to "Coolant temperature",
+                                                    (voltage?.let{String.format(java.util.Locale.getDefault(),"%.1f V",it)}?:"—") to "ECU voltage",
+                                                    (if(obd.connected)"Connected" else "Not connected") to "OBD-II"),
+                                                "Fresh, supported readings only.","Vehicle details"){page="Vehicle"}
+                                        }
+                                        LumaSpace.MUSIC->V4Music(media,allowNotifications,{
+                                            val preferredPkg=launcherCatalog.preferredMusic()
+                                            if(preferredPkg==null||!launcherCatalog.launch(preferredPkg)){page="Apps";localMessage="Choose a music app or connect your phone."}
+                                        })
+                                        LumaSpace.FINANCE->FinanceSpace(trips,!layoutEditingBlocked){page="VehicleAnalytics"}
+                                    }
+                                }
+                            }
                             "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome)}}
                             "Vehicle"->V4Vehicle(onDiagnostics={page="VehicleDiagnostics"},onAnalytics={page="VehicleAnalytics"})
                             "VehicleAnalytics"->{val trips by vm.localTrips.collectAsStateWithLifecycle();val tripGps by vm.gps.diagnostics.collectAsStateWithLifecycle();val tripMotion by vm.tripMotionStatus.collectAsStateWithLifecycle();V4VehicleAnalytics(trips,vm::armLocalTrips,vm::clearLocalTrips,!layoutEditingBlocked&&tripGps.precisePermission,vm::enableLocalTripTrace,!layoutEditingBlocked,tripMotion,vm::calibrateTripMotion,vm::disableTripMotion){page="Vehicle"}}
@@ -840,7 +911,8 @@ class MainActivity:ComponentActivity(){
                                             Text("Reduces glare from dark-mode map tiles on night highways while keeping markers and controls bright.",style=MaterialTheme.typography.bodySmall)
                                         }}
 
-                                        if(modernShell)item{LumaAction("Customize Home layout",{editHome()},Modifier.fillMaxWidth(),primary=true)}
+                                        if(modernShell)item{LumaAction("Open Luma Spaces",{page="Spaces"},Modifier.fillMaxWidth())}
+                                         if(modernShell)item{LumaAction("Customize Home layout",{editHome()},Modifier.fillMaxWidth(),primary=true)}
                                         if(modernShell)item{
                                             LumaAction("Customize Navigation layout",{editCanvas(CanvasSurface.MAP)},Modifier.fillMaxWidth(),primary=true)
                                             LumaAction("Customize Drive layout",{editCanvas(CanvasSurface.DRIVE)},Modifier.fillMaxWidth())
@@ -1006,7 +1078,7 @@ class MainActivity:ComponentActivity(){
                     val startCutout=cutout.calculateStartPadding(direction)
                     val endCutout=cutout.calculateEndPadding(direction)
                     val showPersistentGuidance=!modernShell&&(nativeActive||externalActive)&&page !in setOf("Home","Cockpit","Map","Search")
-                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map","Cockpit","Music","Canvas","HomeEditor")
+                    val showV4Header=modernShell&&!fullScreen&&!searchKeyboard&&page !in setOf("Home","Map","Cockpit","Music","Canvas","HomeEditor","Spaces")
                     content(Modifier.fillMaxSize().padding(
                         top=if(showPersistentGuidance)92.dp else if(showV4Header)48.dp else 0.dp,
                         start=if(side&&cockpit.dock==DockSide.LEFT)dockReserve+if(dockReserve>0.dp)startCutout else 0.dp else 0.dp,

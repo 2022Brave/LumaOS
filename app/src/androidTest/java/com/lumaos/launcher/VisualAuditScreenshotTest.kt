@@ -55,6 +55,8 @@ class VisualAuditScreenshotTest {
             .putBoolean("auto_immersive", false)
             .putBoolean("legacy_shell", false)
             .putBoolean("v4_design_selected", true)
+            .remove("spaces_portrait_v1_order").remove("spaces_portrait_v1_selected")
+            .remove("spaces_landscape_v1_order").remove("spaces_landscape_v1_selected")
             .putString("shell_style", style)
             .putString("theme_mode", mode)
             .putInt("palette", 0)
@@ -106,6 +108,34 @@ class VisualAuditScreenshotTest {
                 orient(scenario)
                 compose.onNodeWithTag("home-screen").assertIsDisplayed()
                 snap("home_$style")
+
+                // All actual Spaces use the same theme provider. Keyless maps remain unavailable,
+                // not fabricated. Exercise the dedicated selector, accessible buttons and return.
+                compose.onNodeWithTag("home-Spaces").performClick()
+                compose.onNodeWithTag("luma-spaces").assertIsDisplayed()
+                compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
+                compose.onNodeWithTag("space-next").performClick()
+                compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
+                compose.onNodeWithTag("space-speed").assertIsDisplayed()
+                snap("spaces_cockpit_$style")
+                if(Build.VERSION.SDK_INT==28){
+                    compose.onNodeWithTag("space-swipe-region").performTouchInput{swipeLeft()}
+                }else compose.onNodeWithTag("space-next").performClick()
+                compose.onNodeWithTag("space-title-ROAD").assertIsDisplayed()
+                snap("spaces_road_$style")
+                compose.onNodeWithTag("space-next").performClick()
+                compose.onNodeWithTag("space-title-VEHICLE").assertIsDisplayed()
+                snap("spaces_vehicle_$style")
+                compose.onNodeWithTag("space-next").performClick()
+                compose.onNodeWithTag("space-title-MUSIC").assertIsDisplayed()
+                compose.onNodeWithTag("full-music-panel").assertIsDisplayed()
+                compose.onNodeWithTag("space-next").performClick()
+                compose.onNodeWithTag("space-title-FINANCE").assertIsDisplayed()
+                snap("spaces_finance_$style")
+                compose.onNodeWithTag("space-open-map").performClick()
+                compose.onNodeWithTag("v4-drive").assertIsDisplayed()
+                compose.onNodeWithContentDescription("Home").performClick()
+
 
                 openHomeTile("home-Cockpit")
                 compose.onNodeWithTag("v4-drive").assertIsDisplayed()
