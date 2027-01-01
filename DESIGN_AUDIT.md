@@ -168,3 +168,6 @@ Verified #419/#420 success for 665507bb. Reviewed actual #420 artifacts 18400924
 
 ## F2 baseline and planned validation
 #423/#424 passed for 5e5c9ead: both editions/SDK previews, JVM, runtime API28/30/35; signing skipped. Reviewed actual #424 artifacts 18409481191, 18409410992, 18409261543, all 18 custom Navigation/Road screenshots across themes. API28 shows horizontal companions without map retry/gauge overlap; API30/35 compact fallback works. Keyless maps explicitly unavailable, no real navigation evidence. Water Drop appears more neutral and less green but static Lite is not live optical refraction. Road content is cramped in the split primary; Music with no session reads only Open music. F2 implements measured parked editor, draft-only drag/resize, persistent optional ratio, compact metrics and explicit media state. New CI and editor screenshot review pending; physical performance, authorized navigation and paired vehicle tests unverified. See docs/BULK-F2-SPACES-WORKSPACE.md.
+
+## F2.1 compilation correction
+#425/#426 failed during Kotlin compilation in all editions/SDK previews; the runtime gate was skipped. One shared implicit BoxWithConstraintsScope receiver error in the parked editor compact preview. Capture the height in the outer scope. No visual or functional behavior changed; await the new CI and actual editor screenshots.

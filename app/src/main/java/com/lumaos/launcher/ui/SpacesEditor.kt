@@ -68,12 +68,14 @@ import kotlin.math.roundToInt
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
                         val wide=maxWidth>=560.dp&&maxHeight>=160.dp&&LocalDensity.current.fontScale<=1.3f
+                        // Capture constraints before entering the nested ColumnScope (Compose DSL marker).
+                        val compactPreviewHeight=if(maxHeight>=300.dp)132.dp else 100.dp
                         if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
                             SpaceLayoutPreview(chosen,preference,split,paneWidth,paneHeight,Modifier.weight(.95f).fillMaxHeight())
                             inspector(Modifier.weight(1.05f).fillMaxHeight())
                         }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
                             SpaceLayoutPreview(chosen,preference,split,paneWidth,paneHeight,
-                                Modifier.fillMaxWidth().heightIn(max=if(maxHeight>=300.dp)132.dp else 100.dp))
+                                Modifier.fillMaxWidth().heightIn(max=compactPreviewHeight))
                             inspector(Modifier.weight(1f).fillMaxWidth())
                         }
                     }

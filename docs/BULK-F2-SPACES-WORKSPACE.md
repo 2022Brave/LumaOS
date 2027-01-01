@@ -12,3 +12,6 @@ Baseline: draft PR #99, head 5e5c9ead; #423/#424 passed normal Lite/Ultra, keyle
 - Added JVM regressions for custom ratio persistence and clamping, legacy and malformed values, visible target and drag order stability.
 - Extend actual screenshot audit with editor Order/Layout in all three themes on API28/30/35; actual physical touch drag on API28, cancellation does not commit, slider semantic SetProgress and explicit Save persist orientation-specific ratio, validate navigation retry/gauge separation and actual split/compact fallback after edit.
 - New build and screenshots pending. No local Android SDK was available in the workspace; CI is the validation gate. No new provider/signing/OTA changes, no production merge. This is one primary+companion workspace, not a fully free-form multi-widget grid. Actual drag feel, optical quality, performance and road guidance still require physical tests. 
+
+## F2.1 compile repair
+#425/#426 failed at the same common Kotlin compile blocker: SpacesEditor.kt compact preview accessed the BoxWithConstraintsScope maxHeight implicitly from the nested ColumnScope, which Compose's DSL marker disallows. Compute the compact preview height in the outer scope before entering the Column. No change to the layout threshold, safety policy, tests or dependencies. Runtime and screenshots were not reached. Fresh CI required.
