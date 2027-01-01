@@ -24,8 +24,13 @@ import com.lumaos.launcher.data.*
 import com.lumaos.launcher.ui.design.*
 import androidx.compose.ui.platform.testTag
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable fun PhoneLinkPanel(catalog:LauncherCatalog,chooseHome:()->Unit){
+    PhoneLinkPanel(catalog,chooseHome,null,false,{},{})
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable fun PhoneLinkPanel(catalog:LauncherCatalog,chooseHome:()->Unit,pendingDestination:String?,
+    reviewBlocked:Boolean,onReviewDestination:(String)->Unit,onDismissDestination:(String)->Unit){
     val context=LocalContext.current
     val state by PhoneLink.state.collectAsStateWithLifecycle()
     val prefs=remember{context.getSharedPreferences("phone_link_setup",0)}
@@ -49,6 +54,7 @@ import androidx.compose.ui.platform.testTag
     val style=LocalShellStyle.current
     Column(Modifier.fillMaxWidth().padding(8.dp).testTag("phone-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text(if(LocalLumaV4.current)"Phone Link" else "Phone",style=MaterialTheme.typography.headlineMedium)
+        pendingDestination?.let{SharedDestinationInboxCard(it,reviewBlocked,onReviewDestination,onDismissDestination)}
         val identity:@Composable ()->Unit={
             val c=MaterialTheme.colorScheme
             val t=lumaTokens()
@@ -102,7 +108,7 @@ import androidx.compose.ui.platform.testTag
         }
         PhoneSection("Navigation from phone"){
             Text("Allow notifications on the phone for live turns. In Google Maps: Share → LumaOS → Send destination.")
-            Text("Confirm on the head unit. Search alone does not send a destination; the Google route is not copied.",style=MaterialTheme.typography.bodySmall)
+            Text("Review it in Phone Link on the head unit. Search alone does not send a destination; the Google route is not copied.",style=MaterialTheme.typography.bodySmall)
         }
         PhoneSection("Keep LumaOS on screen"){
             val setup=remember(revision){inspectProjectionSetup(context)}
@@ -133,6 +139,21 @@ import androidx.compose.ui.platform.testTag
         Text("Some aftermarket units hide Bluetooth from Android apps. If no paired devices appear, the companion data link needs firmware support; factory Bluetooth audio may still work.",style=MaterialTheme.typography.bodySmall)
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         FactoryPanel(catalog,true)
+    }
+}
+/** No incoming message can open a dialog, change page or start guidance. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun SharedDestinationInboxCard(query:String,reviewBlocked:Boolean,onReview:(String)->Unit,onDismiss:(String)->Unit){
+    PhoneSection("Shared destination"){
+        Column(Modifier.fillMaxWidth().testTag("shared-destination-inbox"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(if(reviewBlocked)"Destination waiting" else query,style=MaterialTheme.typography.titleLarge)
+            Text(if(reviewBlocked)"Review when parked and after ending current guidance." else "Review before starting a new Google route.",
+                style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                LumaAction("Review destination",{onReview(query)},Modifier.heightIn(min=56.dp).testTag("shared-destination-review"),enabled=!reviewBlocked,primary=true)
+                LumaAction("Dismiss",{onDismiss(query)},Modifier.heightIn(min=48.dp).testTag("shared-destination-dismiss"))
+            }
+        }
     }
 }
 @Composable private fun PhoneSection(title:String,content:@Composable ColumnScope.()->Unit){

@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lumaos.launcher.core.sharedMapsSearch
 import com.lumaos.launcher.core.mapsShareUri
+import com.lumaos.launcher.core.normalizedSharedDestination
 import com.lumaos.launcher.data.resolveSharedMap
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -44,10 +45,10 @@ class ShareDestinationActivity:ComponentActivity(){
                     },modifier=Modifier.heightIn(min=48.dp)){Text(if(resolving)"Resolving…" else "Resolve Google Maps link")}
                     if(mapsShareUri(raw)!=null)Text("Resolve contacts Google over HTTPS using the shared link.",style=MaterialTheme.typography.bodySmall)
                     Button(onClick={
-                        message=if(PhoneLink.sendDestination(query.trim()))"Destination queued; confirm it on the head unit." else "Connect this phone to LumaOS using Phone link first."
-                    },enabled=query.trim().length>=3,modifier=Modifier.heightIn(min=56.dp)){Text("Send destination")}
+                        message=if(PhoneLink.sendDestination(query.trim()))"Destination queued; open Phone Link on the head unit to review." else "Connect this phone to LumaOS using Phone link first."
+                    },enabled=normalizedSharedDestination(query)!=null,modifier=Modifier.heightIn(min=56.dp)){Text("Send destination")}
                     message?.let{Text(it)}
-                    TextButton(onClick={PhoneLink.receiveDestination(query.trim());startActivity(android.content.Intent(this@ShareDestinationActivity,MainActivity::class.java));finish()},enabled=query.trim().length>=3){Text("Use on this device")}
+                    TextButton(onClick={if(PhoneLink.receiveDestination(query)){startActivity(android.content.Intent(this@ShareDestinationActivity,MainActivity::class.java).putExtra("open_phone_link",true));finish()}},enabled=normalizedSharedDestination(query)!=null){Text("Use on this device")}
                     TextButton(onClick={finish()}){Text("Close")}
                 }
             }

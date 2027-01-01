@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -299,7 +300,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun V4Home(media:MediaSnapshot,phoneLinked:Boolean,obdConnected:Boolean,onSelect:(String)->Unit,modifier:Modifier=Modifier,order:List<String> = defaultHomeOrder,tileScale:Float=1f,onEdit:()->Unit={},weather:String?=null,quickState:HomeQuickState=HomeQuickState(weather=weather),onQuick:(String)->Unit={},onSpaces:()->Unit={onSelect("Spaces")}){
+@Composable fun V4Home(media:MediaSnapshot,phoneLinked:Boolean,obdConnected:Boolean,onSelect:(String)->Unit,modifier:Modifier=Modifier,order:List<String> = defaultHomeOrder,tileScale:Float=1f,onEdit:()->Unit={},weather:String?=null,quickState:HomeQuickState=HomeQuickState(weather=weather),onQuick:(String)->Unit={},destinationWaiting:Boolean=false,onSpaces:()->Unit={onSelect("Spaces")}){
     val c=MaterialTheme.colorScheme
     val destinations=remember(order){normalizeHomeOrder(order).map{key->homeDestinations.first{it.first==key}}}
     V4Backdrop(modifier.fillMaxSize().testTag("home-screen")){
@@ -325,7 +326,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                             if(style==ShellStyle.RETRO)Modifier.background(c.surfaceContainerLowest)else Modifier
                         ),horizontalArrangement=Arrangement.spacedBy(if(style==ShellStyle.RETRO)2.dp else 8.dp),verticalArrangement=Arrangement.spacedBy(rowGap)){
                             itemsIndexed(destinations,key={_,v->v.first},span={i,_->GridItemSpan(if(expressiveHero&&(i==0||i==5))2 else 1)}){i,(page,label)->
-                                val detail=when(page){"Map"->"Find a destination";"Phone"->if(phoneLinked)"Connected" else "Link phone";"Music"->media.title.ifBlank{"Phone & local"};"Cockpit"->"Live instruments";"Vehicle"->if(obdConnected)"OBD-II connected" else "Connect OBD-II";else->"Your favourites"}
+                                val detail=when(page){"Map"->"Find a destination";"Phone"->if(destinationWaiting)"Destination waiting" else if(phoneLinked)"Connected" else "Link phone";"Music"->media.title.ifBlank{"Phone & local"};"Cockpit"->"Live instruments";"Vehicle"->if(obdConnected)"OBD-II connected" else "Connect OBD-II";else->"Your favourites"}
                                 val accent=v4Accent(homeDestinations.indexOfFirst{it.first==page}.coerceAtLeast(0))
                                 ThemedHomeTile(style,page,label,detail,accent,i,heights[(i/tilesPerRow).coerceIn(heights.indices)].dp.coerceAtLeast(64.dp),{onSelect(page)},onEdit)
                             }
@@ -393,7 +394,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
         }
     }
 }
-@Composable fun V4Dock(page:String,onSelect:(String)->Unit,modifier:Modifier=Modifier){
+@Composable fun V4Dock(page:String,onSelect:(String)->Unit,modifier:Modifier=Modifier,destinationWaiting:Boolean=false){
     val all=listOf("Home","Map","Cockpit","Music","Vehicle","Phone","Apps")
     val selected=when(page){"Search","Saved"->"Map";"Canvas","HomeEditor","Settings","Control"->"Home";"VehicleAnalytics","VehicleDiagnostics"->"Vehicle";else->page}
     val c=MaterialTheme.colorScheme
@@ -455,8 +456,11 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
                                 }
                             }
                         }
-                        .selectable(active,role=Role.Tab,onClick={onSelect(p)}).semantics{contentDescription=p},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                        V4Glyph(p,Modifier.size(if(active&&style==ShellStyle.EXPRESSIVE)26.dp else 22.dp),ink)
+                        .selectable(active,role=Role.Tab,onClick={onSelect(p)}).semantics{contentDescription=p;if(p=="Phone"&&destinationWaiting)stateDescription="Destination waiting"},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                        Box{
+                            V4Glyph(p,Modifier.size(if(active&&style==ShellStyle.EXPRESSIVE)26.dp else 22.dp),ink)
+                            if(p=="Phone"&&destinationWaiting)Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(ink,CircleShape).testTag("dock-phone-destination-waiting"))
+                        }
                         Text(when(p){"Cockpit"->"Drive";"Map"->"Maps";else->p}.let{if(style==ShellStyle.RETRO)it.uppercase()else it},style=MaterialTheme.typography.labelSmall,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
@@ -536,7 +540,7 @@ data class HomeQuickState(val bluetooth:String="Unknown",val wifi:Boolean?=null,
             if(destination.address.isNotBlank())Text(destination.address,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
             Text(if(!guidanceAvailable)"Google Navigation SDK is not available in this build" else if(gpsReady)"No route started" else "Waiting for reliable GPS to start a route",style=MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                LumaAction("Route",onStart,Modifier.testTag("review-start-route"),enabled=gpsReady&&guidanceAvailable,primary=true)
+                LumaAction("Start guidance",onStart,Modifier.testTag("review-start-route"),enabled=gpsReady&&guidanceAvailable,primary=true)
                 if(allowSave)LumaAction("Save",onSave)
                 TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("Close")}
             }

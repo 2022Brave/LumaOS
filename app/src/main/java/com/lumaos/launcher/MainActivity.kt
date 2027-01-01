@@ -395,7 +395,7 @@ class MainActivity:ComponentActivity(){
         }
     }
     fun openGoogleGuidance(d:Destination,placeId:String?=null):Boolean{
-        if(externalActive){localMessage="End other active guidance before starting Google Navigation.";return false}
+        if(nativeActive||externalActive){localMessage="End current guidance before starting a new Google route.";return false}
         if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY){
             localMessage=baseMaps.guidanceAvailability.message;return false
         }
@@ -416,18 +416,33 @@ class MainActivity:ComponentActivity(){
                 // Only transient selection data; no Places result is passed to the old
                 // recent/saved-destination store or third-party routing engine.
                 val d=Destination("Selected Google place","",place.point)
+                if(!reviewAllowed){localMessage="End current guidance before reviewing a new destination.";return@rememberLauncherForActivityResult}
                 query=""
-                if(!openGoogleGuidance(d,place.placeId)){
-                    mapReview=d;googleReviewId=place.placeId;page="Map"
-                }
+                // Selecting an autocomplete result previews the destination;
+                // only a separate Start action opens Google Navigation.
+                mapReview=d;googleReviewId=place.placeId;page="Map"
             }
         }
     }
     fun openGoogleSearch(initial:String=""){
-        if(externalActive){localMessage="End existing guidance before searching for a new destination.";return}
+        if(nativeActive||externalActive||guidanceLaunchInFlight){localMessage="End existing guidance before searching for a new destination.";return}
         if(!baseMaps.googleKeyReady||!baseMaps.playServices){localMessage=baseMaps.availability.message;return}
         val intent=Intent(activity,GoogleDestinationSearchActivity::class.java).putExtra("initial_query",initial).putExtra("country",country)
         runCatching{destinationSearch.launch(intent)}.onFailure{localMessage="Google Places could not open."}
+    }
+    val sharedDestinationBlocked=layoutEditingBlocked||!reviewAllowed||guidanceLaunchInFlight
+    fun reviewSharedDestination(place:String){
+        if(sharedDestinationBlocked)return
+        // Claim only the currently displayed share. A newer share remains in the inbox.
+        if(!PhoneLink.claimDestination(place))return
+        val coordinates=explicitSharedCoordinates(place)
+        if(coordinates!=null){
+            target=null;googleReviewId=null
+            mapReview=Destination("Shared location",place,coordinates)
+            page="Map"
+        }else{
+            query=place;page="Search"
+        }
     }
     fun resumeGoogleRecovery(){recovery?.let{openGoogleGuidance(it)}}
     // Single movable native map shared between the two visible map pages. Other pages
@@ -528,7 +543,7 @@ class MainActivity:ComponentActivity(){
                         pageState.SaveableStateProvider(page){when(page){
                             "Home"->if(modernShell)V4Home(media,phoneLink.connected,obd.connected,{p->page=p},order=homeOrder,tileScale=homeScale,onEdit={editHome()},
                                 quickState=HomeQuickState(btStatus,wifiActive,when{locationEnabled==false->"Off";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";locationEnabled==null->"Unknown";else->"Searching"},dashboardInfo.weather),
-                                onSpaces={page="Spaces"},onQuick={key->when(key){
+                                onSpaces={page="Spaces"},destinationWaiting=phoneDestination!=null,onQuick={key->when(key){
                                     "Bluetooth"->if(android.os.Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                                         homeBluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) else openQuickSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
                                     "Wi-Fi"->openQuickSettings(Settings.ACTION_WIFI_SETTINGS)
@@ -610,7 +625,8 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                             }
-                            "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome)}}
+                            "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome,pendingDestination=phoneDestination,
+                                reviewBlocked=sharedDestinationBlocked,onReviewDestination=::reviewSharedDestination,onDismissDestination={PhoneLink.claimDestination(it)})}}
                             "Vehicle"->V4Vehicle(onDiagnostics={page="VehicleDiagnostics"},onAnalytics={page="VehicleAnalytics"})
                             "VehicleAnalytics"->{val trips by vm.localTrips.collectAsStateWithLifecycle();val tripGps by vm.gps.diagnostics.collectAsStateWithLifecycle();val tripMotion by vm.tripMotionStatus.collectAsStateWithLifecycle();V4VehicleAnalytics(trips,vm::armLocalTrips,vm::clearLocalTrips,!layoutEditingBlocked&&tripGps.precisePermission,vm::enableLocalTripTrace,!layoutEditingBlocked,tripMotion,vm::calibrateTripMotion,vm::disableTripMotion){page="Vehicle"}}
                             "HomeEditor"->V4HomeEditor(homeOrder,homeScale,{next->homeOrder=next;prefs.edit().putString(homeKey+"_order",next.joinToString(",")).apply()},{next->homeScale=next;prefs.edit().putFloat(homeKey+"_scale",next).apply()},{page="Home"})
@@ -769,9 +785,13 @@ class MainActivity:ComponentActivity(){
                                         Text("Find destination",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.weight(1f))
                                         TextButton(onClick={page="Saved"},modifier=Modifier.heightIn(min=48.dp)){Text("Saved places")}
                                     }
+                                    if(query.isNotBlank())Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        Text(query,Modifier.weight(1f).testTag("shared-destination-query"),style=MaterialTheme.typography.bodyLarge)
+                                        TextButton(onClick={query=""},modifier=Modifier.heightIn(min=48.dp)){Text("Clear")}
+                                    }
                                     LumaAction(if(query.isBlank())"Search Google Places" else "Search shared destination",
                                         {openGoogleSearch(query)},Modifier.fillMaxWidth().heightIn(min=56.dp).testTag("destination-query"),
-                                        enabled=baseMaps.googleKeyReady&&baseMaps.playServices&&!externalActive,primary=true)
+                                        enabled=baseMaps.googleKeyReady&&baseMaps.playServices&&!nativeActive&&!externalActive&&!guidanceLaunchInFlight,primary=true)
                                     if(!baseMaps.googleKeyReady||!baseMaps.playServices)Text(baseMaps.availability.message,style=MaterialTheme.typography.bodyMedium)
                                     if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY)
                                         Text(baseMaps.guidanceAvailability.message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1129,7 +1149,7 @@ class MainActivity:ComponentActivity(){
                         AnimatedVisibility(visible=!fullScreen&&!searchKeyboard&&(!modernShell||page !in setOf("Home","Canvas","HomeEditor")),modifier=Modifier.align(Alignment.BottomCenter),
                             enter=slideInVertically(tween(duration,easing=easing)){it}+fadeIn(tween(duration)),
                             exit=slideOutVertically(tween(duration,easing=easing)){it}+fadeOut(tween(duration))){
-                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(bottom=if(page=="Map"||page=="Cockpit")4.dp else 0.dp))
+                            if(modernShell)V4Dock(page,selectPage,Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(bottom=if(page=="Map"||page=="Cockpit")4.dp else 0.dp),destinationWaiting=phoneDestination!=null)
                             else Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))){PremiumDock(pages,page,false,selectPage)}
                         }
                     }
@@ -1153,15 +1173,6 @@ class MainActivity:ComponentActivity(){
             confirmButton={TextButton(onClick={pendingCanvas=null;openCanvas(surface,false)},enabled=!canvasMotionBlocked){Text("I am parked")}},
             dismissButton={TextButton(onClick={pendingCanvas=null}){Text("Cancel")}})
         }
-        phoneDestination?.let{place->AlertDialog(onDismissRequest={PhoneLink.dismissDestination()},
-            title={Text("Destination from phone")},text={Text(place)},
-            confirmButton={TextButton(onClick={
-                val coordinates=explicitSharedCoordinates(place)
-                if(coordinates!=null){target=Destination("Shared location",place,coordinates);page="Map"}
-                else{query=place;page="Search"}
-                PhoneLink.dismissDestination()
-            }){Text(if(explicitSharedCoordinates(place)!=null)"Review location" else "Search on LumaOS")}},
-            dismissButton={TextButton(onClick={PhoneLink.dismissDestination()}){Text("Dismiss")}})}
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{
             Text("Google destination")
             if(reviewAllowed)TextButton(onClick={googleReviewId=null;mapReview=d;target=null;page="Map";immersive=false;revealEpoch++},modifier=Modifier.heightIn(min=48.dp).testTag("review-destination")){Text("Show on map")}

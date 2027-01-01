@@ -36,11 +36,12 @@ object PhoneLink {
     internal fun controlRejected(){_controlEvents.tryEmit("Playback request rejected by phone; refresh or try again.")}
     fun advancedCommand(action:String,revision:Long,contentRevision:Long,value:Long)=
         if(validAdvancedLinkCommand(action,revision,contentRevision,value))advancedSender?.invoke(action,revision,contentRevision,value)?:false else false
-    private val _destination=MutableStateFlow<String?>(null)
-    val destination=_destination.asStateFlow()
-    internal fun receiveDestination(query:String?){_destination.value=query}
-    fun dismissDestination(){_destination.value=null}
-    fun sendDestination(query:String)=if(query.length in 3..180)destinationSender?.invoke(query)?:false else false
+    private val inbox=SharedDestinationInbox()
+    val destination=inbox.value
+    internal fun receiveDestination(query:String?):Boolean=if(query==null){inbox.clear();true}else inbox.offer(query)
+    fun dismissDestination(){inbox.clear()}
+    fun claimDestination(expected:String)=inbox.claim(expected)
+    fun sendDestination(query:String)=normalizedSharedDestination(query)?.let{destinationSender?.invoke(it)}?:false
     fun command(command:String,revision:Long)=sender?.invoke(command,revision)?:false
     fun hasPermission(c:Context)=Build.VERSION.SDK_INT<31||ContextCompat.checkSelfPermission(c,Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED
     fun devices(c:Context):List<Pair<String,String>> = runCatching {
@@ -117,7 +118,7 @@ class PhoneLinkService:Service(){
                         val stable=if(connectedAt>0)SystemClock.elapsedRealtime()-connectedAt else 0L
                         attempt=linkFailureCount(attempt,stable)
                         output=null;runCatching{socket?.close()};socket=null;runCatching{server?.close()};server=null
-                        withContext(NonCancellable+Dispatchers.Main){if(PhoneLink.owner===this@PhoneLinkService)clearRemote()}
+                        withContext(NonCancellable+Dispatchers.Main){if(PhoneLink.owner===this@PhoneLinkService)clearRemote(clearPending=false)}
                     }
                     if(!isActive||!retry)break
                     val adapter=getSystemService(BluetoothManager::class.java)?.adapter
@@ -418,7 +419,7 @@ class PhoneLinkService:Service(){
         }.getOrNull()
         return receivedArt
     }
-    private fun clearRemote(){PhoneLink.sender=null;PhoneLink.destinationSender=null;PhoneLink.advancedSender=null;lastAdvancedId=0L;lastMediaId=0L;PhoneLink.receiveDestination(null);GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null);ObdBridge.phoneSnapshot(null)}
+    private fun clearRemote(clearPending:Boolean=true){PhoneLink.sender=null;PhoneLink.destinationSender=null;PhoneLink.advancedSender=null;lastAdvancedId=0L;lastMediaId=0L;if(clearPending)PhoneLink.receiveDestination(null);GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null);ObdBridge.phoneSnapshot(null)}
     override fun onDestroy(){
         scope.cancel();runCatching{socket?.close()};runCatching{server?.close()}
         output=null;if(PhoneLink.owner===this){PhoneLink.owner=null;clearRemote();val previous=PhoneLink.state.value;PhoneLink.update(PhoneLinkState(detail=if(previous.running||previous.connected)"Disconnected" else previous.detail))};super.onDestroy()

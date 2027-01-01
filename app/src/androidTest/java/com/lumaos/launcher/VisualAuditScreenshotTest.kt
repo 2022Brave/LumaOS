@@ -33,6 +33,7 @@ class VisualAuditScreenshotTest {
     }
 
     @After fun restorePrefs() {
+        PhoneLink.dismissDestination()
         val prev = snapshotPrefs ?: return
         val editor = prefs.edit().clear()
         for ((k, v) in prev) {
@@ -155,6 +156,23 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("drive-speed").assertIsDisplayed()
                 assertMapFallback()
                 snap("drive_$style")
+
+                // A synthetic local receipt while on Drive must not push a dialog
+                // or change the page. Deliberate Phone Link review opens Search.
+                scenario.onActivity{PhoneLink.receiveDestination("Synthetic shared destination")}
+                compose.onNodeWithTag("v4-drive").assertIsDisplayed()
+                compose.onNodeWithText("Destination from phone").assertDoesNotExist()
+                compose.onNodeWithTag("shared-destination-inbox").assertDoesNotExist()
+                compose.onNodeWithContentDescription("Home").performClick()
+                openHomeTile("home-Phone")
+                compose.onNodeWithTag("shared-destination-inbox").assertIsDisplayed()
+                snap("phone_inbox_synthetic_$style")
+                compose.onNodeWithTag("shared-destination-review").assertIsEnabled().performClick()
+                compose.onNodeWithTag("destination-results").assertIsDisplayed()
+                compose.onNodeWithTag("shared-destination-query").assertTextEquals("Synthetic shared destination")
+                check(PhoneLink.destination.value==null){"Review should claim the displayed destination"}
+                compose.onNodeWithText("Clear").performClick()
+                compose.onNodeWithTag("shared-destination-query").assertDoesNotExist()
 
                 compose.onNodeWithContentDescription("Home").performClick()
                 openHomeTile("home-Music")
