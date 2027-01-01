@@ -4,7 +4,12 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.ui.test.*
-import androidx.compose.ui.geometry.Offset
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -140,6 +145,94 @@ class VisualAuditScreenshotTest {
         compose.onNodeWithTag("space-layout-preview").assertIsDisplayed()
     }
 
+    // Dialog Compose roots can have a separate window origin on API 28. Drive the
+    // actual Android touchscreen stream in screen coordinates from accessibility;
+    // never infer an origin or use fixed pixels/density. Verify the live draft at
+    // down, move and release rather than relying on animated row placement alone.
+    private fun screenBoundsForHandle(label:String):Rect {
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun find(node:AccessibilityNodeInfo):Rect? {
+            if(node.contentDescription?.toString()=="Drag $label to reorder"){
+                val bounds=Rect()
+                node.getBoundsInScreen(bounds)
+                if(!bounds.isEmpty)return bounds
+            }
+            for(i in 0 until node.childCount){
+                val child=node.getChild(i)?:continue
+                try{find(child)?.let{return it}}finally{child.recycle()}
+            }
+            return null
+        }
+        val deadline=SystemClock.uptimeMillis()+3000
+        do {
+            val root=automation.rootInActiveWindow
+            if(root!=null){
+                try{find(root)?.let{return it}}finally{root.recycle()}
+            }
+            SystemClock.sleep(50)
+        }while(SystemClock.uptimeMillis()<deadline)
+        error("Visible Android screen bounds unavailable for $label drag handle")
+    }
+
+    private fun assertDragState(space:String,expected:String){
+        compose.onNodeWithTag("space-order-drag-$space").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,expected))
+    }
+
+    private fun dragCockpitBeforeNavigation(style:String){
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        val from=screenBoundsForHandle("Cockpit")
+        val to=screenBoundsForHandle("Navigation")
+        check(from.centerY()>to.centerY()){"Expected Cockpit below Navigation: $from / $to"}
+        assertDragState("COCKPIT","Position 2 of 6")
+        assertDragState("NAVIGATION","Position 1 of 6")
+        val downTime=SystemClock.uptimeMillis()
+        var x=from.exactCenterX()
+        var y=from.exactCenterY()
+        fun send(action:Int){
+            val event=MotionEvent.obtain(downTime,SystemClock.uptimeMillis(),action,x,y,0)
+            try{
+                event.source=InputDevice.SOURCE_TOUCHSCREEN
+                check(automation.injectInputEvent(event,true)){"Touch injection failed: action=$action at $x,$y"}
+            }finally{event.recycle()}
+        }
+        var released=false
+        try{
+            send(MotionEvent.ACTION_DOWN)
+            compose.waitForIdle()
+            assertDragState("COCKPIT","Dragging; Position 2 of 6")
+            for(step in 1..16){
+                SystemClock.sleep(24)
+                val fraction=step/16f
+                x=from.exactCenterX()+(to.exactCenterX()-from.exactCenterX())*fraction
+                y=from.exactCenterY()+(to.exactCenterY()-from.exactCenterY())*fraction
+                send(MotionEvent.ACTION_MOVE)
+            }
+            compose.waitForIdle()
+            assertDragState("COCKPIT","Dragging; Position 2 of 6")
+            assertDragState("NAVIGATION","Drop target; Position 1 of 6")
+            check(prefs.getString("spaces_landscape_v1_order",null)==null){"Moving must not commit preferences"}
+            snap("spaces_editor_drag_$style")
+            send(MotionEvent.ACTION_UP)
+            released=true
+            compose.waitForIdle()
+        }catch(failure:Throwable){
+            runCatching{snap("spaces_editor_drag_failure_$style")}
+            throw failure
+        }finally{
+            if(!released)runCatching{send(MotionEvent.ACTION_CANCEL)}
+        }
+        assertDragState("COCKPIT","Position 1 of 6")
+        assertDragState("NAVIGATION","Position 2 of 6")
+        // Preserve the original rendered-order assertion after placement settles.
+        compose.waitUntil(timeoutMillis=3000){
+            val first=compose.onNodeWithTag("space-order-row-COCKPIT").fetchSemanticsNode().boundsInRoot
+            val second=compose.onNodeWithTag("space-order-row-NAVIGATION").fetchSemanticsNode().boundsInRoot
+            first.top<second.top
+        }
+        check(prefs.getString("spaces_landscape_v1_order",null)==null){"Drag must not commit preferences"}
+    }
+
     @Test fun captureCustomSpaces(){
         for(style in listOf("EXPRESSIVE","RETRO","GLASS")){
             applyStyle(style)
@@ -158,25 +251,19 @@ class VisualAuditScreenshotTest {
                 openSpaceEditor()
                 snap("spaces_editor_order_$style")
                 if(Build.VERSION.SDK_INT==28){
-                    // Real pointer drag across a visible neighbor. It only changes the draft.
-                    compose.onNodeWithTag("space-order-list").performScrollToNode(hasTestTag("space-order-drag-COCKPIT"))
-                    // Real measured centers, not a fixed pixel distance tied to one density/font.
-                    val cockpitBefore=compose.onNodeWithTag("space-order-row-COCKPIT").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                    val navigationBefore=compose.onNodeWithTag("space-order-row-NAVIGATION").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                    val dy=navigationBefore.center.y-cockpitBefore.center.y
-                    check(dy<0){"Expected Navigation immediately above Cockpit before drag"}
-                    compose.onNodeWithTag("space-order-drag-COCKPIT").performTouchInput{
-                        swipe(start=center,end=Offset(center.x,center.y+dy),durationMillis=650)
-                    }
-                    compose.waitForIdle()
-                    val first=compose.onNodeWithTag("space-order-row-COCKPIT").fetchSemanticsNode().boundsInRoot
-                    val second=compose.onNodeWithTag("space-order-row-NAVIGATION").fetchSemanticsNode().boundsInRoot
-                    check(first.top<second.top){"Drag should move Cockpit before Navigation in the unsaved draft"}
-                    check(prefs.getString("spaces_landscape_v1_order",null)==null){"Drag must not commit preferences"}
+                    // Both handles are visible on this fixture; no programmatic scroll
+                    // or synthetic local-root swipe while the Android dialog is moving.
+                    compose.onNodeWithTag("space-order-drag-COCKPIT").assertIsDisplayed()
+                    compose.onNodeWithTag("space-order-drag-NAVIGATION").assertIsDisplayed()
+                    dragCockpitBeforeNavigation(style)
                 }
                 compose.onNodeWithTag("space-cancel").performClick()
                 compose.onNodeWithTag("space-editor").assertDoesNotExist()
                 openSpaceEditor()
+                if(Build.VERSION.SDK_INT==28){
+                    assertDragState("NAVIGATION","Position 1 of 6")
+                    assertDragState("COCKPIT","Position 2 of 6")
+                }
                 compose.onNodeWithTag("space-editor-layout").performClick()
                 compose.onNodeWithTag("space-layout-inspector").performScrollToNode(hasTestTag("space-layout-size"))
                 compose.onNodeWithTag("space-layout-size").assertIsDisplayed().performSemanticsAction(SemanticsActions.SetProgress){

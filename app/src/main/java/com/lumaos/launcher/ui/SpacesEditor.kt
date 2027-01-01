@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,13 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -192,7 +192,10 @@ import kotlin.math.roundToInt
     val shown=order+LumaSpace.entries.filterNot{it in order}
     // Keep the gesture target at its original layout coordinates. Only the non-interactive
     // ghost is translated, so successive pointer deltas are measured in one coordinate space.
-    Box(modifier.clipToBounds()){
+    BoxWithConstraints(modifier.clipToBounds()){
+    // Measure the inspector once; rows no longer own a subcomposition that might
+    // be invalidated by drag-state changes on older Compose/Android render paths.
+    val wideRow=maxWidth>=330.dp
     LazyColumn(Modifier.fillMaxSize().testTag("space-order-list"),state=listState,
         verticalArrangement=Arrangement.spacedBy(4.dp)){
         items(shown,key={it.name}){space->
@@ -203,12 +206,20 @@ import kotlin.math.roundToInt
             val controls:@Composable RowScope.()->Unit={
                 if(enabled){
                     Box(Modifier.size(48.dp).testTag("space-order-drag-${space.name}")
-                        .semantics{contentDescription="Drag ${space.label} to reorder"}
+                        .semantics{
+                            contentDescription="Drag ${space.label} to reorder"
+                            stateDescription=when{
+                                isDragged->"Dragging; Position ${index+1} of ${order.size}"
+                                highlighted->"Drop target; Position ${index+1} of ${order.size}"
+                                else->"Position ${index+1} of ${order.size}"
+                            }
+                        }
                         .pointerInput(space){
                             awaitEachGesture{
-                                // This dedicated handle owns its stream from the first down;
-                                // list scrolling remains available everywhere outside it.
-                                val down=awaitFirstDown(requireUnconsumed=false)
+                                // The dedicated handle claims the initial pass before the
+                                // LazyColumn sees motion in Main. No slop handover or pointer
+                                // replacement: a second pointer or cancellation aborts safely.
+                                val down=awaitFirstDown(requireUnconsumed=true,pass=PointerEventPass.Initial)
                                 if(dragging!=null||space !in latestOrder)return@awaitEachGesture
                                 val row=listState.layoutInfo.visibleItemsInfo.firstOrNull{it.key==space.name}
                                     ?:return@awaitEachGesture
@@ -217,14 +228,21 @@ import kotlin.math.roundToInt
                                 ghostHeight=row.size;dragOffset=0f;dragging=space;target=space
                                 // Do not change the outside preview while the pointer is down.
                                 try{
-                                    val completed=drag(down.id){change->
-                                        val dy=change.positionChange().y
-                                        change.consume()
+                                    var completed=false
+                                    while(true){
+                                        val event=awaitPointerEvent(PointerEventPass.Initial)
+                                        val change=event.changes.firstOrNull{it.id==down.id}?:break
+                                        if(change.isConsumed||event.changes.any{it.id!=down.id&&it.pressed})break
                                         val visible=centers()
                                         if(visible.isNotEmpty()){
-                                            dragOffset=(dragOffset+dy).coerceIn(visible.values.minOrNull()!!-origin,visible.values.maxOrNull()!!-origin)
+                                            // Absolute displacement from the stationary source,
+                                            // including the final up event. No cumulative slop loss.
+                                            dragOffset=(change.position.y-down.position.y).coerceIn(
+                                                visible.values.minOrNull()!!-origin,visible.values.maxOrNull()!!-origin)
                                             target=spaceDropTarget(latestOrder,visible,origin+dragOffset,space)
                                         }
+                                        change.consume()
+                                        if(!change.pressed){completed=true;break}
                                     }
                                     // A consumed/cancelled stream must not edit the draft.
                                     val drop=target
@@ -244,12 +262,12 @@ import kotlin.math.roundToInt
                         modifier=Modifier.size(48.dp).semantics{contentDescription="Move ${space.label} later"}){Text("↓")}
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxWidth().animateItem(fadeInSpec=null,fadeOutSpec=null,
+            Box(Modifier.fillMaxWidth().animateItem(fadeInSpec=null,fadeOutSpec=null,
                 placementSpec=if(lastDropped==space)null else placement)
                 .background(if(isDragged)c.surfaceContainerLow else Color.Transparent)
                 .then(if(highlighted)Modifier.border(1.dp,c.primary)else Modifier)
                 .testTag("space-order-row-${space.name}")){
-                if(maxWidth>=330.dp){
+                if(wideRow){
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                         LumaToggle(space.label,enabled,{onChange(setSpaceEnabled(order,space,it))},Modifier.weight(1f),enabled=space!=LumaSpace.NAVIGATION)
                         controls()
