@@ -356,6 +356,19 @@ class MainActivity:ComponentActivity(){
     val pageState=rememberSaveableStateHolder()
     val mapViewport=remember{MapViewportMemory()}
     val baseMaps=remember(context){BaseMapController(context)}
+    // A double tap must not create two Activities competing for the singleton
+    // Google Navigator. Activity Result also resets the launch latch on Back.
+    var guidanceLaunchInFlight by rememberSaveable{mutableStateOf(false)}
+    val guidanceLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){
+        guidanceLaunchInFlight=false
+    }
+    fun launchGoogleGuidance(intent:Intent):Boolean{
+        if(guidanceLaunchInFlight){localMessage="Google Navigation is already opening.";return false}
+        guidanceLaunchInFlight=true
+        return runCatching{guidanceLauncher.launch(intent);true}.getOrElse{
+            guidanceLaunchInFlight=false;localMessage="Google Navigation could not open.";false
+        }
+    }
     fun openGoogleGuidance(d:Destination,placeId:String?=null):Boolean{
         if(externalActive){localMessage="End other active guidance before starting Google Navigation.";return false}
         if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY){
@@ -366,7 +379,7 @@ class MainActivity:ComponentActivity(){
             .putExtra("latitude",d.point.lat).putExtra("longitude",d.point.lon)
             .putExtra("destination_name",if(placeId==null)d.name else "Selected Google place")
         placeId?.let{intent.putExtra("place_id",it)}
-        return runCatching{activity.startActivity(intent);true}.getOrElse{localMessage="Google Navigation could not open.";false}
+        return launchGoogleGuidance(intent)
     }
     val destinationSearch=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
         if(result.resultCode==android.app.Activity.RESULT_OK){
@@ -806,7 +819,7 @@ class MainActivity:ComponentActivity(){
                                         if(BuildConfig.GOOGLE_NAVIGATION_PREVIEW)item{
                                             Text("Google Navigation + Places SDK preview",style=MaterialTheme.typography.titleMedium)
                                             Text(if(BuildConfig.MAPS_CONFIGURED)"Google key injected; service authorization still needs verification." else "Google API key not injected in this build.",style=MaterialTheme.typography.bodySmall)
-                                            Button(onClick={activity.startActivity(android.content.Intent(activity,GoogleNavPreviewActivity::class.java).putExtra("right_hand_drive",cockpit.mapFirst))},enabled=!nativeActive&&!externalActive){Text("Open Google SDK preview")}
+                                            Button(onClick={launchGoogleGuidance(Intent(activity,GoogleNavPreviewActivity::class.java).putExtra("right_hand_drive",cockpit.mapFirst))},enabled=!nativeActive&&!externalActive&&!guidanceLaunchInFlight){Text("Open Google SDK preview")}
                                         }
                                         item{MapProviderSettings(baseMaps,native.route?.source)}
                                         item{GpsDiagnosticsPanel(vm.gps,allowLocation)}
