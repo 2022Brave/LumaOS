@@ -162,3 +162,6 @@ Regression additions: API 28 visible slider and vehicle-readout tags; dark actio
 
 ## F1 baseline and gate
 Verified #419/#420 success for 665507bb. Reviewed actual #420 artifacts 18400924332 (API28), 18400668326 (API30), 18400837879 (API35), including the Water Drop home, Spaces, music and synthetic optical control views. The material read green rather than crystal clear; supporting data used only part of the large canvas. F1 reduces pigment, adds adaptive companion layouts and extends rendered screenshot coverage. New candidate screenshots and CI must be reviewed before approval; keyless maps do not validate real Google guidance. See docs/BULK-F1-SPACES-CRYSTAL-GUIDANCE.md.
+
+## F1.1 test/viewport correction
+#422: identical visual-audit selector error across all API levels; previous audit and remaining tests succeeded. API28 artifact 18407391445 contains actual single-pane Navigation/Road views across all themes, reviewed; neutral glass treatment is visible. Split views were missing. F1.1 fixes the semantic header entry and uses device-appropriate split eligibility (minima remain protected). Tests now require actual horizontal panes on the 1280x800 fixture and compact fallback on 320dp phones. Await refreshed screenshot artifacts and green CI.

@@ -86,7 +86,9 @@ fun resolveSpaceSplit(space:LumaSpace,preference:SpaceLayoutPreference,w:Float,h
     if(forceFull||!w.isFinite()||!h.isFinite()||!fontScale.isFinite()||fontScale>1.3f||
         normalizeSpaceLayout(space,preference).companion==SpaceCompanion.NONE)return null
     val map=space==LumaSpace.NAVIGATION
-    val horizontal=w>=720f&&h>=240f&&w>=h
+    // A 1280x800 head unit may report ~711dp at 288dpi. Actual pane minima below
+    // still take precedence over this conservative wide-screen breakpoint.
+    val horizontal=w>=680f&&h>=240f&&w>=h
     val vertical=!horizontal&&w>=340f&&h>=620f
     if(!horizontal&&!vertical)return null
     val axis=if(horizontal)SpaceSplitAxis.HORIZONTAL else SpaceSplitAxis.VERTICAL

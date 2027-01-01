@@ -112,6 +112,24 @@ class VisualAuditScreenshotTest {
         check(retry.right<=gauge.left||gauge.right<=retry.left||retry.bottom<=gauge.top||gauge.bottom<=retry.top){"Map retry must not overlap speed"}
     }
 
+    private fun assertCustomSpaceLayout(space:String){
+        val panel=hasAnyAncestor(hasTestTag("space-panel-$space"))
+        val primary=compose.onNode(hasTestTag("space-primary-pane") and panel).assertIsDisplayed()
+        val companion=compose.onNode(hasTestTag("space-companion-pane") and panel)
+        if(Build.VERSION.SDK_INT==28){
+            // 1280x800 at the runner's 288 dpi is about 711x444 dp.
+            // Verify an actual horizontal companion, not just a screenshot of the fallback.
+            compose.onNode(hasTestTag("space-split-HORIZONTAL") and panel).assertIsDisplayed()
+            val left=primary.fetchSemanticsNode().boundsInRoot
+            val right=companion.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            check(left.right<=right.left&&left.width>0&&right.width>0){"Space panes must be separate and visible"}
+        }else{
+            // The API 30/35 fixtures are 320x640 dp: deliberately too narrow for a split.
+            compose.onNode(hasTestTag("space-split-FULL") and panel).assertIsDisplayed()
+            companion.assertDoesNotExist()
+        }
+    }
+
     @Test fun captureCustomSpaces(){
         for(style in listOf("EXPRESSIVE","RETRO","GLASS")){
             applyStyle(style)
@@ -119,15 +137,19 @@ class VisualAuditScreenshotTest {
             prefs.edit().putString("spaces_portrait_v1_layouts",sample).putString("spaces_landscape_v1_layouts",sample).commit()
             ActivityScenario.launch(MainActivity::class.java).use{scenario->
                 orient(scenario)
-                openHomeTile("home-Spaces")
-                compose.onNodeWithTag("space-primary-pane").assertIsDisplayed()
+                // Spaces is a header action, not a child of the lazy Home grid.
+                compose.onNodeWithTag("home-screen").assertIsDisplayed()
+                compose.onNodeWithTag("home-Spaces").assertIsDisplayed().performClick()
+                compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
+                assertCustomSpaceLayout("NAVIGATION")
                 compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
+                assertMapFallback()
                 snap("spaces_navigation_custom_$style")
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-ROAD").assertIsDisplayed()
-                compose.onNodeWithTag("space-primary-pane").assertIsDisplayed()
+                assertCustomSpaceLayout("ROAD")
                 snap("spaces_road_custom_$style")
             }
         }

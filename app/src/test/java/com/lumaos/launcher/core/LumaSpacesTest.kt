@@ -46,6 +46,11 @@ class LumaSpacesTest {
         val wide=resolveSpaceSplit(LumaSpace.NAVIGATION,p,800f,400f,1f,false)!!
         assertEquals(SpaceSplitAxis.HORIZONTAL,wide.axis)
         assertTrue(wide.primaryFraction*788f>=429.99f)
+        val headUnit=resolveSpaceSplit(LumaSpace.NAVIGATION,p,711f,300f,1f,false)!!
+        assertEquals(SpaceSplitAxis.HORIZONTAL,headUnit.axis)
+        assertTrue(headUnit.primaryFraction*699f>=429.99f)
+        assertTrue((1f-headUnit.primaryFraction)*699f>=223.99f)
+        assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,p,665f,300f,1f,false))
         val tall=resolveSpaceSplit(LumaSpace.NAVIGATION,p,400f,700f,1f,false)!!
         assertEquals(SpaceSplitAxis.VERTICAL,tall.axis)
         assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,p,800f,400f,1f,true))
