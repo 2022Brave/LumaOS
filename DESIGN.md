@@ -38,3 +38,6 @@ Retro is a receiver console: shared instrument plane, functional divider keys an
 
 ## Optical boundary refinement
 For supported Ultra surfaces, derive the lens boundary from the actual uniform rounded Compose outline in physical pixels. Limit the optical edge band to the shorter side and 24dp, preserve center alignment and paint pressed feedback above the opaque optical material. Asymmetric or unsupported outlines use the static finish; never distort text, map content or attribution. No additional per-frame capture or decorative loop.
+
+## Parked layout workspace
+Keep preview visible beside the inspector on wide screens and above it on compact screens. Separate Layout, Widgets and Media into real semantic sections; controls remain in one scrollable inspector and switching sections never commits a draft. Native VFD instrument grid, Expressive solid selected geometry and Water Drop restrained optical planes are distinct. Always expose Save/Cancel and maintain the existing parked guard. Preview is a schematic, never a Google Maps capture.
