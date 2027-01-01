@@ -29,7 +29,9 @@ object PhoneLink {
     internal fun update(value:PhoneLinkState){_state.value=value}
     @Volatile internal var owner:PhoneLinkService?=null
     @Volatile internal var sender:((String,Long)->Boolean)?=null
-    @Volatile internal var destinationSender:((String)->Boolean)?=null
+    @Volatile internal var destinationSender:((String)->String?)?=null
+    internal val destinationTracker=DestinationDeliveryTracker()
+    internal val destinationDelivery=destinationTracker.state
     @Volatile internal var advancedSender:((String,Long,Long,Long)->Boolean)?=null
     private val _controlEvents=MutableSharedFlow<String>(extraBufferCapacity=4)
     val controlEvents=_controlEvents.asSharedFlow()
@@ -41,7 +43,8 @@ object PhoneLink {
     internal fun receiveDestination(query:String?):Boolean=if(query==null){inbox.clear();true}else inbox.offer(query)
     fun dismissDestination(){inbox.clear()}
     fun claimDestination(expected:String)=inbox.claim(expected)
-    fun sendDestination(query:String)=normalizedSharedDestination(query)?.let{destinationSender?.invoke(it)}?:false
+    internal fun sendDestinationTracked(query:String)=normalizedSharedDestination(query)?.let{destinationSender?.invoke(it)}
+    fun sendDestination(query:String)=sendDestinationTracked(query)!=null
     fun command(command:String,revision:Long)=sender?.invoke(command,revision)?:false
     fun hasPermission(c:Context)=Build.VERSION.SDK_INT<31||ContextCompat.checkSelfPermission(c,Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED
     fun devices(c:Context):List<Pair<String,String>> = runCatching {
@@ -72,6 +75,9 @@ class PhoneLinkService:Service(){
     @Volatile private var peerVehicleData=false
     @Volatile private var peerAdvancedMedia=false
     @Volatile private var peerMediaKeys=false
+    @Volatile private var peerDestinationReceipts=false
+    @Volatile private var destinationTimeout:Job?=null
+    private val destinationReceipts=DestinationReceiptCache()
     private var connectedAt=0L
     private val requestIds=java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastAdvancedId=0L
@@ -168,7 +174,7 @@ class PhoneLinkService:Service(){
         val input=DataInputStream(active.inputStream)
         val helloTimeout=scope.launch{delay(10000);runCatching{active.close()}}
         val hello=try{
-            write(stream,JSONObject().put("type","hello").put("phone",phone).put("mediaDetails",true).put("vehicleData",true).put("advancedMedia",true).put("mediaKeysV2",true))
+            write(stream,JSONObject().put("type","hello").put("phone",phone).put("mediaDetails",true).put("vehicleData",true).put("advancedMedia",true).put("mediaKeysV2",true).put("destinationReceiptsV1",true))
             read(input)
         }finally{helloTimeout.cancel()}
         require(hello.getString("type")=="hello"&&hello.getBoolean("phone")!=phone)
@@ -176,6 +182,7 @@ class PhoneLinkService:Service(){
         peerVehicleData=hello.optBoolean("vehicleData",false)
         peerAdvancedMedia=hello.optBoolean("advancedMedia",false)
         peerMediaKeys=hello.optBoolean("mediaKeysV2",false)
+        peerDestinationReceipts=hello.optBoolean("destinationReceiptsV1",false)
         lastAdvancedId=0L;lastMediaId=0L;connectedAt=SystemClock.elapsedRealtime()
         lastArt=null;encodedArt=null;receivedArtCode=null;receivedArt=null
         received=SystemClock.elapsedRealtime()
@@ -200,8 +207,31 @@ class PhoneLinkService:Service(){
             catch(e:CancellationException){throw e}catch(_:Exception){runCatching{active.close()}}
         }
         PhoneLink.destinationSender={query->
-            if(!phone||output!==stream||!PhoneLink.state.value.connected)false else{
-                scope.launch{runCatching{write(stream,JSONObject().put("type","destination").put("query",PhoneLinkPolicy.text(query,180)))}.onFailure{runCatching{active.close()}}};true
+            if(!phone||output!==stream||PhoneLink.owner!==this@PhoneLinkService||!PhoneLink.state.value.connected)null else{
+                val expectsReceipt=peerDestinationReceipts
+                val id=PhoneLink.destinationTracker.begin(expectsReceipt)
+                if(id==null)null else{
+                    val frame=JSONObject().put("type","destination").put("query",query)
+                    if(expectsReceipt)frame.put("id",id)
+                    destinationTimeout?.cancel()
+                    destinationTimeout=scope.launch{
+                        delay(10_000L)
+                        val current=PhoneLink.destinationDelivery.value
+                        // A blocked write must not continue into a subsequent send.
+                        if(current.id==id&&current.phase==DestinationDeliveryPhase.SENDING)runCatching{active.close()}
+                        PhoneLink.destinationTracker.uncertain(id)
+                    }
+                    scope.launch{
+                        try{
+                            if(PhoneLink.destinationDelivery.value.id==id&&PhoneLink.destinationDelivery.value.phase==DestinationDeliveryPhase.SENDING){
+                                write(stream,frame)
+                                PhoneLink.destinationTracker.written(id)
+                            }
+                        }catch(e:CancellationException){PhoneLink.destinationTracker.uncertain(id);throw e}
+                        catch(_:Exception){PhoneLink.destinationTracker.uncertain(id);runCatching{active.close()}}
+                    }
+                    id
+                }
             }
         }
         PhoneLink.advancedSender={action,revision,content,value->
@@ -350,9 +380,30 @@ class PhoneLinkService:Service(){
             }
             "destination"->{
                 require(!phone)
-                val query=PhoneLinkPolicy.text(frame.getString("query"),180).trim()
-                require(query.length>=3)
-                deliver{PhoneLink.receiveDestination(query)}
+                val query=frame.opt("query") as? String
+                if(peerDestinationReceipts){
+                    val id=frame.opt("id") as? String ?: error("Missing destination receipt ID")
+                    require(validDestinationReceiptId(id))
+                    deliver{
+                        val accepted=destinationReceipts.accept(id){query!=null&&PhoneLink.receiveDestination(query)}
+                        val reply=link?:return@deliver
+                        scope.launch{
+                            // Confirm inbox acceptance only, not search, route or guidance.
+                            try{write(reply,JSONObject().put("type","destination_receipt").put("id",id).put("accepted",accepted))}
+                            catch(e:CancellationException){throw e}catch(_:Exception){/* Sender will time out; never resend automatically. */}
+                        }
+                    }
+                }else{
+                    // Legacy peers send no ID and receive no new frame type.
+                    query?.let{value->deliver{PhoneLink.receiveDestination(value)}}
+                }
+            }
+            "destination_receipt"->{
+                require(phone&&peerDestinationReceipts)
+                val id=frame.opt("id") as? String ?: error("Missing destination receipt ID")
+                require(validDestinationReceiptId(id))
+                val accepted=frame.opt("accepted") as? Boolean ?: error("Invalid destination receipt")
+                deliver{PhoneLink.destinationTracker.receipt(id,accepted)}
             }
             "advanced_command"->{
                 require(phone&&peerAdvancedMedia)
@@ -419,7 +470,7 @@ class PhoneLinkService:Service(){
         }.getOrNull()
         return receivedArt
     }
-    private fun clearRemote(clearPending:Boolean=true){PhoneLink.sender=null;PhoneLink.destinationSender=null;PhoneLink.advancedSender=null;lastAdvancedId=0L;lastMediaId=0L;if(clearPending)PhoneLink.receiveDestination(null);GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null);ObdBridge.phoneSnapshot(null)}
+    private fun clearRemote(clearPending:Boolean=true){PhoneLink.sender=null;PhoneLink.destinationSender=null;destinationTimeout?.cancel();destinationTimeout=null;PhoneLink.destinationTracker.disconnect();PhoneLink.advancedSender=null;lastAdvancedId=0L;lastMediaId=0L;if(clearPending)PhoneLink.receiveDestination(null);GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null);ObdBridge.phoneSnapshot(null)}
     override fun onDestroy(){
         scope.cancel();runCatching{socket?.close()};runCatching{server?.close()}
         output=null;if(PhoneLink.owner===this){PhoneLink.owner=null;clearRemote();val previous=PhoneLink.state.value;PhoneLink.update(PhoneLinkState(detail=if(previous.running||previous.connected)"Disconnected" else previous.detail))};super.onDestroy()
