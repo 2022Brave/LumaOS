@@ -20,14 +20,15 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     private val tripRecorder=LocalTripRecorder()
     private val _localTrips=MutableStateFlow(LocalTripState(history=tripStore.entries()))
     val localTrips=_localTrips.asStateFlow()
+    fun enableLocalTripTrace(enabled:Boolean){if(!_localTrips.value.armed)_localTrips.value=_localTrips.value.copy(traceEnabled=enabled&&foreground)}
     fun armLocalTrips(armed:Boolean){
         if(armed){if(foreground&&gps.diagnostics.value.precisePermission)_localTrips.value=_localTrips.value.copy(armed=true)}
-        else {saveLocalTrip(tripRecorder.finish());_localTrips.value=_localTrips.value.copy(armed=false,recording=false)}
+        else {saveLocalTrip(tripRecorder.finish());_localTrips.value=_localTrips.value.copy(armed=false,recording=false,traceEnabled=false)}
     }
     fun clearLocalTrips(){if(!_localTrips.value.armed){tripStore.save(emptyList());_localTrips.value=LocalTripState()}}
     private fun saveLocalTrip(trip:LocalTrip?){
         if(trip==null)return
-        val history=(listOf(trip)+_localTrips.value.history).distinctBy{it.id}.take(100)
+        val history=boundedLocalTrips(listOf(trip)+_localTrips.value.history)
         tripStore.save(history);_localTrips.value=_localTrips.value.copy(history=history)
     }
     private val repo=PlaceRepository(app)
@@ -221,7 +222,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 val liveFix=gps.fixes.value
                 if(_localTrips.value.armed&&!gps.diagnostics.value.precisePermission)armLocalTrips(false)
                 if(foreground&&_localTrips.value.armed){
-                    val sample=liveFix?.takeIf{gps.diagnostics.value.precisePermission}?.let{fix->fix.speedKmh?.let{TripSpeedSample(fix.receivedAtMs,it,fix.accuracyM)}}
+                    val sample=liveFix?.takeIf{gps.diagnostics.value.precisePermission}?.let{fix->fix.speedKmh?.let{TripSpeedSample(fix.receivedAtMs,it,fix.accuracyM,fix.point.takeIf{_localTrips.value.traceEnabled})}}
                     saveLocalTrip(tripRecorder.observe(sample,now,System.currentTimeMillis()))
                     if(_localTrips.value.recording!=tripRecorder.recording)_localTrips.value=_localTrips.value.copy(recording=tripRecorder.recording)
                 }

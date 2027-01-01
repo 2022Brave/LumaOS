@@ -4,6 +4,12 @@ import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.lumaos.launcher.ui.design.LumaSlider
+import kotlin.math.roundToInt
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,7 +51,7 @@ import java.util.Locale
 
 private fun number(value:Double?)=value?.let{String.format(Locale.getDefault(),"%.1f",it)}?:"—"
 private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",value)
-@Composable fun V4VehicleAnalytics(trips:LocalTripState,onArmTrips:(Boolean)->Unit,onClearTrips:()->Unit,canArmTrips:Boolean,onBack:()->Unit){
+@Composable fun V4VehicleAnalytics(trips:LocalTripState,onArmTrips:(Boolean)->Unit,onClearTrips:()->Unit,canArmTrips:Boolean,onTraceTrips:(Boolean)->Unit,canReviewTrips:Boolean,onBack:()->Unit){
     val ctx=LocalContext.current
     val store=remember(ctx){VehicleLedgerStore(ctx)}
     var entries by remember{mutableStateOf(store.entries())}
@@ -80,7 +86,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Vehicle hub",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f));TextButton(onClick=onBack,modifier=Modifier.heightIn(min=48.dp)){Text("Engine")}}}
             item{VehicleEconomyHero(number(stats.kmPerL),range?.let{"$it km"}?:"—",amount(stats.monthlySpend),stats.costPerKm?.let{amount(it)}?:"—")}
             item{Text("Live economy: "+(economy?.let{"${number(it)} km/L"}?:"Unavailable")+" · requires fresh speed and fuel-rate PIDs.");Text("Recorded economy needs two full fills; range also needs tank capacity and live fuel level.",style=MaterialTheme.typography.bodySmall)}
-            item{LocalTripHistory(trips,onArmTrips,onClearTrips,canArmTrips)}
+            item{LocalTripHistory(trips,onArmTrips,onClearTrips,canArmTrips,onTraceTrips,canReviewTrips)}
             item{FinanceLinkPanel{payment->
                 val linked=entries.firstOrNull{it.id==linkedFuelId(payment)}
                 if(linked!=null)status=if(linkedFuelAmountChanged(linked,payment))"Linked refuel amount differs from current net payment (refund or adjustment). Saved measurement unchanged." else "This fuel payment is already linked to a refuel."
@@ -305,14 +311,20 @@ private fun tripDuration(ms:Long):String{
     val seconds=ms/1000
     return if(seconds>=3600)"${seconds/3600}h ${(seconds%3600)/60}m" else "${seconds/60}m ${seconds%60}s"
 }
-@Composable private fun LocalTripHistory(state:LocalTripState,onArm:(Boolean)->Unit,onClear:()->Unit,canArm:Boolean){
+@Composable private fun LocalTripHistory(state:LocalTripState,onArm:(Boolean)->Unit,onClear:()->Unit,canArm:Boolean,onTrace:(Boolean)->Unit,canReview:Boolean){
     val c=MaterialTheme.colorScheme
     val retro=LocalShellStyle.current==ShellStyle.RETRO
     var confirmClear by remember{mutableStateOf(false)}
+    var replayId by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(canReview,state.armed){if(!canReview||state.armed)replayId=null}
     Column(Modifier.fillMaxWidth().testTag("local-trip-history"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text(if(retro)"TRIP LOG" else "Trip log",style=MaterialTheme.typography.titleLarge)
         Text(when{state.recording->"Recording device movement";state.armed->"Waiting for sustained movement";else->"Not recording"},color=c.primary,style=MaterialTheme.typography.titleMedium)
-        Text("Enable while parked. Records GPS speed-derived summaries only while LumaOS stays open. Stops when the launcher leaves the foreground; no location trace or transfer. Not an OBD odometer.",style=MaterialTheme.typography.bodySmall)
+        Text("Enable while parked. Records GPS speed-derived summaries only while LumaOS stays open. Stops when the launcher leaves the foreground. No transfer or OBD odometer reading.",style=MaterialTheme.typography.bodySmall)
+        if(!state.armed){
+            LumaToggle("Save relative path (optional)",state.traceEnabled,onTrace,Modifier.fillMaxWidth().testTag("trip-trace-consent"),enabled=canArm)
+            Text("Keeps only a relative path shape for parked review, not absolute coordinates. The shape can still reveal travel patterns. Off by default; cleared with trip history.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        }else if(state.traceEnabled)Text("Relative path recording enabled for this session.",style=MaterialTheme.typography.bodySmall)
         LumaAction(if(state.armed)"Stop recording" else "Enable trip recording",{onArm(!state.armed)},Modifier.fillMaxWidth().testTag("trip-recording-toggle"),enabled=state.armed||canArm,primary=state.armed)
         if(!canArm&&!state.armed)Text("Park and restore precise GPS access before enabling.",style=MaterialTheme.typography.bodySmall)
         if(state.history.isEmpty())Text("No completed trips recorded.",color=c.onSurfaceVariant)
@@ -328,6 +340,10 @@ private fun tripDuration(ms:Long):String{
                     }
                     V4Metric(String.format(Locale.getDefault(),"%.1f km",trip.estimatedMetres/1000.0),"Estimated",Modifier.widthIn(min=84.dp,max=120.dp))
                 }
+                trip.trace?.let{trace->
+                    LumaAction(if(replayId==trip.id)"Close path replay" else "Review recorded path",{replayId=if(replayId==trip.id)null else trip.id},enabled=canReview&&!state.armed)
+                    if(replayId==trip.id&&canReview&&!state.armed)RelativeTripReplay(trace)
+                }
             }
             Text("Showing up to 10 of the latest 100 summaries. Uncertain time includes speed-band transitions and GPS gaps. Gaps are excluded from distance.",style=MaterialTheme.typography.bodySmall)
             LumaAction("Clear trip history",{confirmClear=true},enabled=!state.armed)
@@ -335,4 +351,34 @@ private fun tripDuration(ms:Long):String{
     }
     if(confirmClear)AlertDialog(onDismissRequest={confirmClear=false},title={Text("Clear trip history?")},text={Text("Only local trip summaries will be removed; refuelling records are retained.")},
         confirmButton={TextButton(onClick={confirmClear=false;if(!state.armed)onClear()}){Text("Clear")}},dismissButton={TextButton(onClick={confirmClear=false}){Text("Cancel")}})
+}
+
+/** Historic samples, not a live map. No interpolation, timer or animation. */
+@Composable internal fun RelativeTripReplay(trace:TripTrace){
+    if(!trace.valid())return
+    var sample by remember(trace){mutableIntStateOf(0)}
+    val c=MaterialTheme.colorScheme
+    val points=trace.points
+    val minX=remember(trace){points.minOf{it.eastM}}
+    val maxX=remember(trace){points.maxOf{it.eastM}}
+    val minY=remember(trace){points.minOf{it.northM}}
+    val maxY=remember(trace){points.maxOf{it.northM}}
+    Column(Modifier.fillMaxWidth().testTag("relative-trip-replay"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text("Recorded GPS path · schematic",style=MaterialTheme.typography.titleMedium)
+        Text("Historical samples only. Breaks mark unknown movement; no map or turn guidance.",style=MaterialTheme.typography.bodySmall)
+        Canvas(Modifier.fillMaxWidth().height(188.dp).background(c.surfaceContainerLow).semantics{contentDescription="Relative path; selected sample ${sample+1} of ${points.size}"}){
+            val inset=16.dp.toPx()
+            val spanX=(maxX-minX).coerceAtLeast(1.0);val spanY=(maxY-minY).coerceAtLeast(1.0)
+            val scale=minOf((size.width-2*inset).coerceAtLeast(1f)/spanX,(size.height-2*inset).coerceAtLeast(1f)/spanY)
+            fun position(p:TripTracePoint)=Offset((size.width/2+(p.eastM-(minX+maxX)/2)*scale).toFloat(),(size.height/2-(p.northM-(minY+maxY)/2)*scale).toFloat())
+            for(i in 1 until points.size){
+                if(!points[i].breakBefore)drawLine(if(i<=sample)c.primary else c.onSurfaceVariant.copy(alpha=.5f),position(points[i-1]),position(points[i]),strokeWidth=3.dp.toPx())
+            }
+            drawCircle(c.onSurfaceVariant,4.dp.toPx(),position(points.first()))
+            drawCircle(c.primary,6.dp.toPx(),position(points[sample]))
+        }
+        LumaSlider(sample.toFloat(),{sample=it.roundToInt().coerceIn(points.indices)},0f..points.lastIndex.toFloat(),"Recorded sample",Modifier.fillMaxWidth().testTag("trip-replay-scrub"))
+        Text("Sample ${sample+1}/${points.size} · ${tripDuration(points[sample].elapsedMs)} since first sample",style=MaterialTheme.typography.bodyMedium)
+        if(trace.truncated)Text("Partial path: recording limit reached.",color=c.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
+    }
 }

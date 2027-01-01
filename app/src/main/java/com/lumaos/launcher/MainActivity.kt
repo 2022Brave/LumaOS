@@ -513,7 +513,7 @@ class MainActivity:ComponentActivity(){
                                 }})else HomeScreen(media,valid,guidance,phoneLink.connected,{p->page=p},nativeInstruction=native.progress?.let{p->when{p.arrived->"Arrived";p.gpsLost->"Waiting for GPS";else->p.nextInstruction.takeIf{it.isNotBlank()}}})
                             "Phone"->LazyColumn(Modifier.fillMaxSize()){item{PhoneLinkPanel(launcherCatalog,chooseHome)}}
                             "Vehicle"->V4Vehicle(onDiagnostics={page="VehicleDiagnostics"},onAnalytics={page="VehicleAnalytics"})
-                            "VehicleAnalytics"->{val trips by vm.localTrips.collectAsStateWithLifecycle();val tripGps by vm.gps.diagnostics.collectAsStateWithLifecycle();V4VehicleAnalytics(trips,vm::armLocalTrips,vm::clearLocalTrips,!layoutEditingBlocked&&tripGps.precisePermission){page="Vehicle"}}
+                            "VehicleAnalytics"->{val trips by vm.localTrips.collectAsStateWithLifecycle();val tripGps by vm.gps.diagnostics.collectAsStateWithLifecycle();V4VehicleAnalytics(trips,vm::armLocalTrips,vm::clearLocalTrips,!layoutEditingBlocked&&tripGps.precisePermission,vm::enableLocalTripTrace,!layoutEditingBlocked){page="Vehicle"}}
                             "HomeEditor"->V4HomeEditor(homeOrder,homeScale,{next->homeOrder=next;prefs.edit().putString(homeKey+"_order",next.joinToString(",")).apply()},{next->homeScale=next;prefs.edit().putFloat(homeKey+"_scale",next).apply()},{page="Home"})
                             "VehicleDiagnostics"->V4Vehicle(onDiagnostics={},diagnostics=true)
                             "Canvas"->V4CanvasEditor(
