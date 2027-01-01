@@ -45,3 +45,17 @@ data class GoogleResumeTarget private constructor(val placeId:String?,val point:
     }
 }
 fun googleResumeTarget(id:String?,lat:Double,lon:Double,label:String?)=GoogleResumeTarget.from(id,lat,lon,label)
+
+/** A route request and its listeners belong to one generation. Main thread only. */
+internal class GoogleRouteEpoch{
+    private var pending:Int?=null
+    private var active:Int?=null
+    fun begin(request:Int){pending=request;active=null}
+    fun isPending(request:Int)=pending==request
+    fun activate(request:Int):Boolean{
+        if(!isPending(request))return false
+        pending=null;active=request;return true
+    }
+    fun isActive(request:Int)=active==request
+    fun cancel(){pending=null;active=null}
+}

@@ -34,7 +34,9 @@ internal val LocalOwnedArtwork=staticCompositionLocalOf<OwnedArtworkField?>{null
     var size by remember{mutableStateOf(IntSize.Zero)}
     val field=if(enabled&&artwork!=null&&size.width>0&&size.height>0)OwnedArtworkField(artwork,origin,size)else null
     Box(modifier.then(if(enabled)Modifier.onGloballyPositioned{origin=it.positionInRoot();size=it.size}else Modifier)){
-        CompositionLocalProvider(LocalOwnedArtwork provides field){content()}
+        // Unrefacted artwork may be bright, especially on Lite. Retain a strong fallback scrim.
+        if(artwork!=null)CompositionLocalProvider(LocalOwnedArtwork provides field,LocalOwnedGlassBackdrop provides false,LocalGlassField provides null){content()}
+        else CompositionLocalProvider(LocalOwnedArtwork provides field){content()}
     }
 }
 
@@ -61,9 +63,12 @@ half4 main(float2 p) {
     half4 first = image.eval(clamp(uv+dispersion,lo,hi));
     half4 last = image.eval(clamp(uv-dispersion,lo,hi));
     half3 sampled = mix(center.rgb,half3(first.r,center.g,last.b),half(edge*0.45));
-    // Dark stabilizing tint keeps the transport labels readable over bright art.
-    half3 lens = mix(sampled,half3(baseTone),half(0.72));
-    float gleam = edge*edge*(0.018+max(0.0,dot(normal,float2(-0.35,-0.80)))*0.075);
+    // Preserve the transmitted artwork's hue and texture. Compress bright input
+    // rather than colouring the whole optical material with a fixed dark tint.
+    half3 neutral = mix(sampled,half3(baseTone),half(0.12));
+    float peak = max(float(neutral.r),max(float(neutral.g),float(neutral.b)));
+    half3 lens = neutral*half(min(1.0,0.40/max(peak,0.001)));
+    float gleam = pow(edge,5.0)*(0.024+max(0.0,dot(normal,float2(-0.35,-0.80)))*0.13);
     return half4(min(lens+half3(half(gleam)),half3(1.0)),1.0);
 }
 """

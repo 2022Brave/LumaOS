@@ -27,6 +27,8 @@ import com.lumaos.launcher.ui.LocalV4DecorativeMotion
  * readback, sibling capture or animation loop. Actual artwork retains its separate RenderEffect. */
 @Immutable internal data class GlassField(val origin:Offset,val size:IntSize,val base:Color,val accent:Color,val glow:Float)
 internal val LocalGlassField=staticCompositionLocalOf<GlassField?>{null}
+/** Only an app-owned dark/light stage may reveal its background. */
+internal val LocalOwnedGlassBackdrop=staticCompositionLocalOf{false}
 /** Derive a uniform circular radius from the same clipped Compose shape, in pixels.
  * Unsupported asymmetric outlines intentionally use the static material. */
 internal fun CacheDrawScope.opticalEdge(shape:Shape?):GlassEdgeGeometry? {
@@ -74,7 +76,7 @@ float3 ambient(float2 p) {
     float ca = exp(-dot(a,a)*5.5);
     float cb = exp(-dot(b,b)*9.0);
     float3 secondary = mix(accent, accent.brg, 0.40);
-    return baseTone + (accent*ca*0.22 + secondary*cb*0.16)*glow;
+    return baseTone + (accent*ca*0.10 + secondary*cb*0.055)*glow;
 }
 half4 main(float2 p) {
     float2 root = panelOrigin + p;
@@ -94,8 +96,8 @@ half4 main(float2 p) {
     float3 lens = mix((redSide+center*2.0+blueSide)*0.25,
         float3(redSide.r,center.g,blueSide.b),edge*0.45);
     float light = max(0.0,dot(axis,float2(-0.40,-0.85)));
-    float glint = edge*edge*(0.015 + light*0.085);
-    float3 glass = mix(lens,baseTone+accent*0.12,0.32)+float3(glint);
+    float glint = pow(edge,4.0)*(0.025 + light*0.15);
+    float3 glass = mix(lens,baseTone,0.12)+float3(glint - edge*edge*0.012);
     return half4(half3(clamp(glass+grain,0.0,1.0)),1.0);
 }
 """

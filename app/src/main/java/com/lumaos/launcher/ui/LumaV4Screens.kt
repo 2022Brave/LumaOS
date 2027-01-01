@@ -72,7 +72,7 @@ val LocalV4DecorativeMotion = staticCompositionLocalOf { false }
     val tone=if(animated)animateColorAsState(accent,tween(260,easing=CubicBezierEasing(.22f,1f,.36f,1f)),label="Artwork ambient color")
         else rememberUpdatedState(accent)
     val glow=LocalV4Glow.current.coerceIn(0f,1f)
-    val strength=(if(style==ShellStyle.GLASS) .48f else .29f)*(if(dark)1f else .42f)*glow
+    val strength=(if(style==ShellStyle.GLASS) .23f else .29f)*(if(dark)1f else .42f)*glow
     if(strength>0f)Box(modifier.drawWithCache{
         val w=size.width.coerceAtLeast(1f);val h=size.height.coerceAtLeast(1f)
         val tint=tone.value
@@ -93,7 +93,7 @@ val LocalV4DecorativeMotion = staticCompositionLocalOf { false }
     Box(modifier.background(c.background).then(if(optical)Modifier.onGloballyPositioned{viewport=it.size;origin=it.positionInRoot()}else Modifier)){
         if(tokens.dark&&tokens.materials.ambientStrength>0f&&glow>0f)
             Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(c.primary.copy(alpha=tokens.materials.ambientStrength*glow),Color.Transparent))).glassFieldOptics(field,false))
-        CompositionLocalProvider(LocalGlassField provides field){content()}
+        CompositionLocalProvider(LocalGlassField provides field,LocalOwnedGlassBackdrop provides true){content()}
     }
 }
 @Composable fun V4PageCanvas(modifier:Modifier,decorated:Boolean,content:@Composable BoxScope.()->Unit){

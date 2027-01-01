@@ -58,6 +58,7 @@ class VisualAuditScreenshotTest {
             .putBoolean("v4_design_selected", true)
             .remove("spaces_portrait_v1_order").remove("spaces_portrait_v1_selected")
             .remove("spaces_landscape_v1_order").remove("spaces_landscape_v1_selected")
+            .remove("spaces_portrait_v1_layouts").remove("spaces_landscape_v1_layouts")
             .putString("shell_style", style)
             .putString("theme_mode", mode)
             .putInt("palette", 0)
@@ -109,6 +110,27 @@ class VisualAuditScreenshotTest {
         if(!expectSpeed)return
         val gauge=compose.onNodeWithTag("drive-speed").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         check(retry.right<=gauge.left||gauge.right<=retry.left||retry.bottom<=gauge.top||gauge.bottom<=retry.top){"Map retry must not overlap speed"}
+    }
+
+    @Test fun captureCustomSpaces(){
+        for(style in listOf("EXPRESSIVE","RETRO","GLASS")){
+            applyStyle(style)
+            val sample="NAVIGATION:MEDIA:EVEN;ROAD:SPEED:PRIMARY"
+            prefs.edit().putString("spaces_portrait_v1_layouts",sample).putString("spaces_landscape_v1_layouts",sample).commit()
+            ActivityScenario.launch(MainActivity::class.java).use{scenario->
+                orient(scenario)
+                openHomeTile("home-Spaces")
+                compose.onNodeWithTag("space-primary-pane").assertIsDisplayed()
+                compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
+                snap("spaces_navigation_custom_$style")
+                compose.onNodeWithTag("space-next").performClick()
+                compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
+                compose.onNodeWithTag("space-next").performClick()
+                compose.onNodeWithTag("space-title-ROAD").assertIsDisplayed()
+                compose.onNodeWithTag("space-primary-pane").assertIsDisplayed()
+                snap("spaces_road_custom_$style")
+            }
+        }
     }
 
     @Test fun captureThemesForVisualAudit() {

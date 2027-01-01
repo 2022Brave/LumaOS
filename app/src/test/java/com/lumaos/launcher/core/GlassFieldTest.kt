@@ -19,4 +19,12 @@ class GlassFieldTest{
         assertNull(glassEdgeGeometry(100f,100f,Float.NaN,24f))
         assertNull(glassEdgeGeometry(100f,100f,20f,-1f))
     }
+
+    @Test fun crystalTransmitsOwnedStageButKeepsUnknownBackgroundLegible(){
+        assertEquals(.22f,crystalPanelOpacity(.78f,true,true),.001f)
+        assertEquals(.47f,crystalPanelOpacity(.95f,true,true),.001f)
+        assertTrue(crystalPanelOpacity(.84f,true,true)<crystalPanelOpacity(.84f,false,true))
+        assertTrue(crystalPanelOpacity(.84f,false,false)>=.90f)
+        assertTrue(crystalPanelOpacity(Float.NaN,true,true).isFinite())
+    }
 }

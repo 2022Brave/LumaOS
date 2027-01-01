@@ -51,4 +51,22 @@ class GoogleNavigatorAcquisitionTest {
         assertNull(googleResumeTarget(null,Double.NaN,Double.NaN,null))
         assertNull(googleResumeTarget(null,91.0,77.23,"Invalid"))
     }
+
+    @Test fun routeCancellationAndRetryRejectOldResultAndArrival(){
+        val epoch=GoogleRouteEpoch()
+        epoch.begin(1)
+        assertTrue(epoch.isPending(1))
+        epoch.cancel()
+        epoch.begin(3)
+        assertFalse(epoch.activate(1))
+        assertTrue(epoch.activate(3))
+        assertTrue(epoch.isActive(3))
+        epoch.begin(4)
+        assertFalse(epoch.isActive(3))
+        assertFalse(epoch.activate(3))
+        assertTrue(epoch.activate(4))
+        assertFalse(epoch.activate(4))
+        epoch.cancel()
+        assertFalse(epoch.isActive(4))
+    }
 }

@@ -32,4 +32,35 @@ class LumaSpacesTest {
         assertEquals(2,spaceTarget(1,1,5))
         assertEquals(0,spaceTarget(5,1,0))
     }
+
+    @Test fun customCompanionsRoundTripAndRejectDuplicatesOrCorruptValues(){
+        val layouts=mapOf(LumaSpace.NAVIGATION to SpaceLayoutPreference(SpaceCompanion.MEDIA,SpaceBalance.EVEN),
+            LumaSpace.ROAD to SpaceLayoutPreference(SpaceCompanion.SPEED))
+        assertEquals(layouts,restoreSpaceLayouts(encodeSpaceLayouts(layouts)))
+        assertTrue(restoreSpaceLayouts("MUSIC:MEDIA:EVEN;OTHER:SPEED:EVEN;ROAD:UNKNOWN:EVEN;VEHICLE:VEHICLE:PRIMARY").isEmpty())
+        assertTrue(restoreSpaceLayouts("x".repeat(1025)).isEmpty())
+        assertEquals(SpaceLayoutPreference(),normalizeSpaceLayout(LumaSpace.COCKPIT,SpaceLayoutPreference(SpaceCompanion.SPEED)))
+    }
+    @Test fun layoutKeepsMapLargeAndAdaptsToViewport(){
+        val p=SpaceLayoutPreference(SpaceCompanion.MEDIA,SpaceBalance.EVEN)
+        val wide=resolveSpaceSplit(LumaSpace.NAVIGATION,p,800f,400f,1f,false)!!
+        assertEquals(SpaceSplitAxis.HORIZONTAL,wide.axis)
+        assertTrue(wide.primaryFraction*788f>=429.99f)
+        val tall=resolveSpaceSplit(LumaSpace.NAVIGATION,p,400f,700f,1f,false)!!
+        assertEquals(SpaceSplitAxis.VERTICAL,tall.axis)
+        assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,p,800f,400f,1f,true))
+        assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,p,800f,400f,1.5f,false))
+        assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,p,320f,600f,1f,false))
+        assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,p,800f,220f,1f,false))
+    }
+    @Test fun liveBodySwipeExcludesMapNeighborsMediaAndDriving(){
+        val order=defaultSpaceOrder
+        assertFalse(spaceSurfaceSwipeAllowed(order,0,emptyMap(),true,false))
+        assertFalse(spaceSurfaceSwipeAllowed(order,1,emptyMap(),true,false))
+        assertTrue(spaceSurfaceSwipeAllowed(order,2,emptyMap(),true,false))
+        assertFalse(spaceSurfaceSwipeAllowed(order,2,emptyMap(),true,true))
+        assertFalse(spaceSurfaceSwipeAllowed(order,2,emptyMap(),false,false))
+        assertFalse(spaceSurfaceSwipeAllowed(order,2,mapOf(LumaSpace.ROAD to SpaceLayoutPreference(SpaceCompanion.MEDIA)),true,false))
+        assertFalse(spaceSurfaceSwipeAllowed(listOf(LumaSpace.ROAD,LumaSpace.NAVIGATION),0,emptyMap(),true,false))
+    }
 }

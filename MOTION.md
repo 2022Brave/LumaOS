@@ -18,3 +18,6 @@ Water Drop dock has one paint-only lens, 240ms continuity easing; tab geometry/s
 
 ## Parked Drive editor
 During direct manipulation the ghost follows the pointer without interpolation; existing hit targets and saved geometry stay unchanged. Drop is transactional and rejects incompatible overlaps. Optional high-tier, paint-only outline settles toward the accepted snapped position; no geometry/semantic motion and no effect when Lite, reduced-motion or conservative tier is active. Actual driver surfaces never use the editor's settling effect. Cancel on detected movement, active guidance, verified GPS loss or background; unknown GPS requires explicit parked confirmation.
+
+## F1: Native Spaces snapping
+Safe instrument surfaces may follow the native horizontal pager drag and use themed snapping. Dedicated selector remains universal; map transitions snap, driving/reduced-motion paths retain immediate state changes, and interactive media/map surfaces keep their gestures. Split layout measurement preserves the primary composition; no new renderer is created for a companion.

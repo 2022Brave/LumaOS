@@ -60,6 +60,9 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     private var closed=false
     private var searchGeneration=0
     private val acquisition=GoogleNavigatorAcquisition()
+    private val routeEpoch=GoogleRouteEpoch()
+    private var routeFuture:java.util.concurrent.Future<Navigator.RouteStatus>?=null
+    private fun cancelRouteFuture(){val future=routeFuture;routeFuture=null;runCatching{future?.cancel(false)}}
     private var pendingRoute:((Navigator)->Unit)?=null
     private var searchPending=false
     private val handler=Handler(Looper.getMainLooper())
@@ -255,21 +258,21 @@ class GoogleNavPreviewActivity:ComponentActivity(){
             }
         }
     }
-    private fun refreshMetrics(){
-        if(!guiding||closed)return
+    private fun refreshMetrics(request:Int=generation){
+        if(!guiding||closed||request!=generation||!routeEpoch.isActive(request))return
         metrics=runCatching{navigator?.currentTimeAndDistance?.let{GoogleJourneyMetrics.from(it.meters,it.seconds)}}.getOrNull()
     }
-    private fun attachListeners(n:Navigator){
+    private fun attachListeners(n:Navigator,request:Int){
         detachListeners(n)
         val arrival=Navigator.ArrivalListener{event->
-            if(!closed&&guiding&&event.isFinalDestination){
+            if(!closed&&guiding&&navigator===n&&request==generation&&routeEpoch.isActive(request)&&event.isFinalDestination){
                 stop()
                 placeId=null;selectedPoint=null;destination="";placesVerified=false
                 status="Arrived at destination"
             }
         }
-        val remaining=Navigator.RemainingTimeOrDistanceChangedListener{refreshMetrics()}
-        val changed=Navigator.RouteChangedListener{refreshMetrics()}
+        val remaining=Navigator.RemainingTimeOrDistanceChangedListener{if(navigator===n)refreshMetrics(request)}
+        val changed=Navigator.RouteChangedListener{if(navigator===n)refreshMetrics(request)}
         arrivalListener=arrival;remainingListener=remaining;routeListener=changed
         n.addArrivalListener(arrival)
         n.addRemainingTimeOrDistanceChangedListener(10,25,remaining)
@@ -282,6 +285,10 @@ class GoogleNavPreviewActivity:ComponentActivity(){
         arrivalListener=null;remainingListener=null;routeListener=null
     }
 
+    private fun failRoute(request:Int,message:String){
+        if(closed||request!=generation)return
+        stop();status=message
+    }
     private fun start(){
         val id=placeId
         val point=selectedPoint
@@ -292,53 +299,59 @@ class GoogleNavPreviewActivity:ComponentActivity(){
         }
         busy=true;routeVerified=false;status="Preparing Google guidance"
         val request=++generation
+        routeEpoch.begin(request)
         val preferences=getSharedPreferences("luma_navigation",0)
         val routingOptions=runCatching{
             RoutingOptions().avoidTolls(preferences.getBoolean("avoidTolls",false))
                 .avoidHighways(preferences.getBoolean("avoidHighways",false))
                 .locationTimeoutMs(30_000L)
-        }.getOrElse{busy=false;status="Google route preferences could not initialize";return}
+        }.getOrElse{failRoute(request,"Google route preferences could not initialize");return}
         val voiceEnabled=preferences.getBoolean("voice",true)
         fun route(n:Navigator){
-            if(closed||request!=generation)return
-            if(!hasFineLocation()){busy=false;status="Precise location permission is required.";return}
+            if(closed||request!=generation||!routeEpoch.isPending(request))return
+            if(!hasFineLocation()){failRoute(request,"Precise location permission is required.");return}
             val waypoint=try {
                 val builder=Waypoint.builder()
                 if(id!=null)builder.setPlaceIdString(id) else if(point!=null)builder.setLatLng(point.lat,point.lon)
                 builder.build()
             } catch(_:Exception) {
-                busy=false;status="Google Navigation does not support this destination. Select another destination."
+                failRoute(request,"Google Navigation does not support this destination. Select another destination.")
                 return
             }
             // Time only route calculation after a Navigator and waypoint are available.
             clearRouteTimeout()
             routeTimeout=Runnable{
-                if(!closed&&request==generation&&busy){stop();status="Google route calculation timed out. Retry guidance."}
+                if(routeEpoch.isPending(request))failRoute(request,"Google route calculation timed out. Retry guidance.")
             }.also{handler.postDelayed(it,45_000L)}
-            runCatching{n.setDestination(waypoint,routingOptions).setOnResultListener{routeStatus->
-                if(!closed&&request==generation){
-                    clearRouteTimeout();busy=false
-                    if(routeStatus==Navigator.RouteStatus.OK){
-                        // Respect the existing voice preference; SDK owns audio routing.
-                        val voiceApplied=runCatching{
-                            n.setAudioGuidance(if(voiceEnabled)Navigator.AudioGuidance.VOICE_ALERTS_AND_GUIDANCE
-                                else Navigator.AudioGuidance.SILENT)
-                        }.isSuccess
-                        runCatching{
-                            n.startGuidance()
-                            routeVerified=true;guiding=true;refreshMetrics()
-                            status=if(voiceApplied)"Google guidance active" else "Google guidance active · audio setting unavailable"
-                        }.onFailure{
-                            guiding=false;routeVerified=false;metrics=null
-                            runCatching{n.stopGuidance()};runCatching{n.clearDestinations()}
-                            status="Google could not start guidance"
-                        }
-                    }else {
-                        runCatching{n.clearDestinations()}
-                        status="Google route unavailable: ${routeStatus.name}"
+            runCatching{
+                val future=n.setDestination(waypoint,routingOptions)
+                routeFuture=future
+                future.setOnResultListener{routeStatus->
+                    if(!closed&&request==generation&&routeEpoch.isPending(request)&&navigator===n){
+                        clearRouteTimeout();routeFuture=null
+                        if(routeStatus==Navigator.RouteStatus.OK){
+                            if(!hasFineLocation()){
+                                failRoute(request,"Precise location permission is required.")
+                                return@setOnResultListener
+                            }
+                            val voiceApplied=runCatching{
+                                n.setAudioGuidance(if(voiceEnabled)Navigator.AudioGuidance.VOICE_ALERTS_AND_GUIDANCE
+                                    else Navigator.AudioGuidance.SILENT)
+                            }.isSuccess
+                            runCatching{
+                                attachListeners(n,request)
+                                check(routeEpoch.activate(request))
+                                guiding=true;busy=false
+                                n.startGuidance()
+                                if(!closed&&request==generation&&routeEpoch.isActive(request)){
+                                    routeVerified=true;refreshMetrics(request)
+                                    status=if(voiceApplied)"Google guidance active" else "Google guidance active · audio setting unavailable"
+                                }
+                            }.onFailure{failRoute(request,"Google could not start guidance")}
+                        }else failRoute(request,"Google route unavailable: ${routeStatus.name}")
                     }
                 }
-            }}.onFailure{if(!closed&&request==generation){clearRouteTimeout();busy=false;metrics=null;status="Google route request failed"}}
+            }.onFailure{failRoute(request,"Google route request failed")}
         }
         navigator?.let{route(it);return}
         pendingRoute=::route
@@ -348,7 +361,7 @@ class GoogleNavPreviewActivity:ComponentActivity(){
         fun failed(message:String){
             val completed=acquisition.complete(ticket)?:return
             pendingRoute=null
-            if(!closed&&completed.request==generation){busy=false;status=message}
+            if(completed.request==generation)failRoute(generation,message)
         }
         runCatching{NavigationApi.getNavigator(this,object:NavigationApi.NavigatorListener{
             override fun onNavigatorReady(n:Navigator){
@@ -357,13 +370,6 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                 navigator=n
                 val work=pendingRoute
                 pendingRoute=null
-                runCatching{
-                    attachListeners(n)
-                }.onFailure{
-                    detachListeners(n);runCatching{n.cleanup()};navigator=null
-                    if(completed.request==generation){busy=false;status="Google Navigator listeners could not initialize"}
-                    return
-                }
                 if(completed.request==generation)work?.invoke(n)
             }
             override fun onError(errorCode:Int){
@@ -379,14 +385,15 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     }
     private fun stop(){
         ++generation;++searchGeneration;searchPending=false;clearSearchTimeout();clearRouteTimeout()
-        acquisition.cancel();pendingRoute=null;busy=false;guiding=false;routeVerified=false;metrics=null
-        navigator?.let{n->runCatching{n.stopGuidance()};runCatching{n.clearDestinations()}}
+        acquisition.cancel();routeEpoch.cancel();pendingRoute=null;busy=false;guiding=false;routeVerified=false;metrics=null
+        cancelRouteFuture()
+        navigator?.let{n->detachListeners(n);runCatching{n.stopGuidance()};runCatching{n.clearDestinations()}}
         status="Guidance ended"
     }
     override fun onStart(){super.onStart();navView?.onStart()}
     override fun onResume(){
         super.onResume();navView?.onResume()
-        if(guiding&&!hasFineLocation()){stop();status="Precise location permission is required."}
+        if((guiding||routeEpoch.isPending(generation))&&!hasFineLocation()){stop();status="Precise location permission is required."}
         else if(guiding)refreshMetrics()
     }
     override fun onPause(){navView?.onPause();super.onPause()}

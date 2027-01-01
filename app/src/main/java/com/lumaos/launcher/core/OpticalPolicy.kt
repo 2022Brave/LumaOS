@@ -33,3 +33,12 @@ fun glassEdgeGeometry(width:Float,height:Float,radius:Float,bandLimit:Float):Gla
     val span=minOf(width,height)
     return GlassEdgeGeometry(radius.coerceAtMost(span*.5f),minOf(span*.28f,bandLimit))
 }
+
+/** Transmission is allowed only over the application's own contrast-controlled stage.
+ * The map and unknown surfaces retain a more opaque legible scrim. */
+fun crystalPanelOpacity(configured:Float,ownedBackground:Boolean,dark:Boolean):Float{
+    val safe=configured.takeIf{it.isFinite()}?.coerceIn(.78f,.95f)?:.84f
+    if(!ownedBackground)return safe.coerceAtLeast(if(dark).86f else .90f)
+    val relative=(safe-.78f)/.17f
+    return if(dark).22f+relative*.25f else .48f+relative*.25f
+}

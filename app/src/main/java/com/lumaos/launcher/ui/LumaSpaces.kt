@@ -6,6 +6,9 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +37,9 @@ import com.lumaos.launcher.data.VehicleLedgerStore
 import com.lumaos.launcher.ui.design.LumaAction
 import com.lumaos.launcher.ui.design.LumaSurface
 import com.lumaos.launcher.ui.design.LumaToggle
+import com.lumaos.launcher.ui.design.LumaChoice
+import com.lumaos.launcher.MediaSnapshot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,13 +48,14 @@ import java.time.ZoneId
 import java.util.Locale
 
 /** The native pager never intercepts the map, playback seek or widget gestures.
- * Only the labelled centre of the selector accepts horizontal swipes.
+ * The selector always accepts swipes; safe non-map instrument surfaces use native pager dragging.
  */
 @Composable internal fun LumaSpaces(
     order:List<LumaSpace>,initial:LumaSpace,onSelected:(LumaSpace)->Unit,
-    onOrder:(List<LumaSpace>)->Unit,editBlocked:Boolean,knownParked:Boolean,
-    navigationActive:Boolean,onOpenMap:()->Unit,
+    layouts:Map<LumaSpace,SpaceLayoutPreference>,onSave:(List<LumaSpace>,Map<LumaSpace,SpaceLayoutPreference>)->Unit,
+    editBlocked:Boolean,knownParked:Boolean,navigationActive:Boolean,onOpenMap:()->Unit,
     guidance:@Composable ()->Unit,
+    companion:@Composable (SpaceCompanion)->Unit,
     content:@Composable (LumaSpace)->Unit
 ){
     var edit by remember{mutableStateOf(false)}
@@ -73,6 +80,7 @@ import java.util.Locale
         val scope=rememberCoroutineScope()
         val animate=interactionMotionAllowed()&&!navigationActive
         val pageMotion=motionSpec<Float>()
+        val fling=PagerDefaults.flingBehavior(state=pager,snapAnimationSpec=pageMotion)
         val direction=if(LocalLayoutDirection.current==LayoutDirection.Rtl)-1f else 1f
         val density=LocalDensity.current.density
         var drag by remember{mutableFloatStateOf(0f)}
@@ -129,12 +137,17 @@ import java.util.Locale
             }
             // Guidance occupies a stable band outside the pager when any non-map Space is selected.
             if(navigationActive&&selected!=LumaSpace.NAVIGATION)guidance()
-            HorizontalPager(state=pager,userScrollEnabled=false,modifier=Modifier.weight(1f).fillMaxWidth(),
+            HorizontalPager(state=pager,userScrollEnabled=spaceSurfaceSwipeAllowed(order,pager.settledPage,layouts,animate,editBlocked),
+                flingBehavior=fling,modifier=Modifier.weight(1f).fillMaxWidth(),
                 key={order[it].name}){index->
                 val space=order[index]
                 Box(Modifier.fillMaxSize().testTag("space-panel-${space.name}")){
                     // No second native map in the pager's offscreen/precomposed pages.
-                    if(space!=LumaSpace.NAVIGATION||pager.currentPage==index)content(space)
+                    if(space!=LumaSpace.NAVIGATION||pager.currentPage==index){
+                        val preference=layouts[space]?:SpaceLayoutPreference()
+                        SpacePane(space,preference,navigationActive&&space==LumaSpace.NAVIGATION,
+                            primary={content(space)},companion={companion(preference.companion)})
+                    }
                 }
             }
         }
@@ -143,17 +156,38 @@ import java.util.Locale
         text={Text("GPS cannot confirm a stationary vehicle. Only arrange Luma Spaces while safely parked.")},
         confirmButton={TextButton(onClick={confirm=false;requireFix=false;edit=true},enabled=!editBlocked){Text("I am parked")}},
         dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
-    if(edit&&!blocked)SpaceOrderEditor(order,onDismiss={edit=false},onSave={next->
-        if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){onOrder(next);edit=false}
+    if(edit&&!blocked)SpaceOrderEditor(order,layouts,onDismiss={edit=false},onSave={next,layout->
+        if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){onSave(next,layout);edit=false}
     })
 }
 
-@Composable private fun SpaceOrderEditor(order:List<LumaSpace>,onDismiss:()->Unit,onSave:(List<LumaSpace>)->Unit){
+@Composable private fun SpaceOrderEditor(order:List<LumaSpace>,layouts:Map<LumaSpace,SpaceLayoutPreference>,onDismiss:()->Unit,onSave:(List<LumaSpace>,Map<LumaSpace,SpaceLayoutPreference>)->Unit){
     var draft by remember(order){mutableStateOf(order)}
+    var draftLayouts by remember(layouts){mutableStateOf(layouts)}
+    var layoutTab by remember{mutableStateOf(false)}
+    var chosen by remember{mutableStateOf(LumaSpace.NAVIGATION)}
     AlertDialog(onDismissRequest=onDismiss,title={Text("Arrange Spaces")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Text("Choose and reorder your dashboard experiences. Navigation stays available.",style=MaterialTheme.typography.bodySmall)
-            (draft+LumaSpace.entries.filterNot{it in draft}).forEach{space->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                LumaChoice("Order",!layoutTab,{layoutTab=false},Modifier.weight(1f))
+                LumaChoice("Layout",layoutTab,{layoutTab=true},Modifier.weight(1f).testTag("space-editor-layout"))
+            }
+            if(layoutTab){
+                Text("Choose a Space",style=MaterialTheme.typography.titleSmall)
+                draft.forEach{space->LumaChoice(space.label,chosen==space,{chosen=space},Modifier.fillMaxWidth())}
+                val preference=draftLayouts[chosen]?:SpaceLayoutPreference()
+                Text("Companion",style=MaterialTheme.typography.titleSmall)
+                availableSpaceCompanions(chosen).forEach{option->
+                    LumaChoice(option.label,preference.companion==option,{
+                        draftLayouts=draftLayouts+(chosen to normalizeSpaceLayout(chosen,preference.copy(companion=option)))
+                    },Modifier.fillMaxWidth().testTag("space-layout-${option.name}"))
+                }
+                if(preference.companion!=SpaceCompanion.NONE)SpaceBalance.entries.forEach{balance->
+                    LumaChoice(balance.label,preference.balance==balance,{
+                        draftLayouts=draftLayouts+(chosen to preference.copy(balance=balance))
+                    },Modifier.fillMaxWidth())
+                }
+            }else (draft+LumaSpace.entries.filterNot{it in draft}).forEach{space->
                 val enabled=space in draft
                 val index=draft.indexOf(space)
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -164,10 +198,55 @@ import java.util.Locale
                     }
                 }
             }
-            TextButton(onClick={draft=defaultSpaceOrder},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
+            TextButton(onClick={if(layoutTab)draftLayouts=emptyMap() else draft=defaultSpaceOrder},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
         }
-    },confirmButton={TextButton(onClick={onSave(draft)},modifier=Modifier.testTag("space-save")){Text("Save")}},
+    },confirmButton={TextButton(onClick={onSave(draft,draftLayouts)},modifier=Modifier.testTag("space-save")){Text("Save")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})
+}
+
+
+/** Maintain the primary composition across split and full-size measurements. */
+@Composable internal fun SpacePane(space:LumaSpace,preference:SpaceLayoutPreference,forceFull:Boolean,
+    primary:@Composable ()->Unit,companion:@Composable ()->Unit){
+    BoxWithConstraints(Modifier.fillMaxSize()){
+        val split=resolveSpaceSplit(space,preference,maxWidth.value,maxHeight.value,LocalDensity.current.fontScale,forceFull)
+        Layout(content={
+            Box(Modifier.fillMaxSize().testTag("space-primary-pane")){primary()}
+            if(split!=null)Box(Modifier.fillMaxSize().testTag("space-companion-pane")){companion()}
+        },modifier=Modifier.fillMaxSize().testTag("space-split-${split?.axis?.name?:"FULL"}")){measurables,constraints->
+            val w=constraints.maxWidth;val h=constraints.maxHeight
+            val gap=12.dp.roundToPx()
+            val horizontal=split?.axis==SpaceSplitAxis.HORIZONTAL
+            val first=if(split==null)0 else (((if(horizontal)w else h)-gap)*split.primaryFraction).roundToInt()
+            val a=measurables[0].measure(Constraints.fixed(
+                if(split!=null&&horizontal)first else w,if(split!=null&&!horizontal)first else h))
+            val second=if(split==null)null else measurables[1].measure(Constraints.fixed(
+                if(horizontal)w-gap-first else w,if(horizontal)h else h-gap-first))
+            layout(w,h){a.placeRelative(0,0);second?.placeRelative(if(horizontal)first+gap else 0,if(horizontal)0 else first+gap)}
+        }
+    }
+}
+
+@Composable internal fun SpaceCompanionPanel(companion:SpaceCompanion,speed:Double?,media:MediaSnapshot,
+    rpm:Double?,coolant:Double?,tripKm:Double?,onMusic:()->Unit){
+    LumaSurface(Modifier.fillMaxSize().padding(4.dp),useOptics=false){
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement=Arrangement.spacedBy(12.dp,Alignment.CenterVertically)){
+            when(companion){
+                SpaceCompanion.NONE->Unit
+                SpaceCompanion.SPEED->{
+                    Text(speed?.takeIf{it.isFinite()&&it>=0}?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.displayLarge)
+                    Text("km/h",style=MaterialTheme.typography.titleMedium)
+                }
+                SpaceCompanion.MEDIA->V4DrivePlayer(media,Modifier.fillMaxWidth(),onMusic)
+                SpaceCompanion.VEHICLE->{
+                    V4Metric(rpm?.roundToInt()?.let{"$it rpm"}?:"—","Engine speed")
+                    V4Metric(coolant?.roundToInt()?.let{"$it °C"}?:"—","Coolant")
+                }
+                SpaceCompanion.TRIP->V4Metric(tripKm?.let{String.format(Locale.getDefault(),"%.1f km",it)}?:"—","Last GPS trip")
+            }
+        }
+    }
 }
 
 /** One coherent hierarchy, three native instrument compositions; no invented metrics. */

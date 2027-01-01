@@ -41,11 +41,11 @@ import kotlinx.coroutines.delay
 internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache{
     val amount=strength.coerceIn(0f,1f)
     val width=size.width.coerceAtLeast(1f);val height=size.height.coerceAtLeast(1f)
-    val light=Brush.radialGradient(listOf(Color.White.copy(alpha=.19f*amount),Color.Transparent),
+    val light=Brush.radialGradient(listOf(Color.White.copy(alpha=.10f*amount),Color.Transparent),
         center=Offset(width*.17f,0f),radius=maxOf(width*.78f,height*.72f))
-    val edge=Brush.radialGradient(listOf(accent.copy(alpha=.20f*amount),Color.Transparent),
+    val edge=Brush.radialGradient(listOf(Color.White.copy(alpha=.025f*amount),Color.Transparent),
         center=Offset(width,height),radius=maxOf(width*.62f,height*.9f))
-    val sheen=Brush.verticalGradient(listOf(Color.White.copy(alpha=.12f*amount),Color.Transparent),endY=(height*.25f).coerceAtLeast(1f))
+    val sheen=Brush.verticalGradient(listOf(Color.White.copy(alpha=.055f*amount),Color.Transparent),endY=(height*.25f).coerceAtLeast(1f))
     onDrawBehind{drawRect(light);drawRect(edge);drawRect(sheen)}
 }
 
@@ -65,7 +65,7 @@ internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache
         ShellStyle.EXPRESSIVE->Brush.verticalGradient(listOf(bright,bright))
         ShellStyle.GLASS->Brush.verticalGradient(listOf(Color.Transparent,Color.Transparent))
     }
-    val rim=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.55f),accent.copy(alpha=.4f),accent.copy(alpha=.08f),accent.copy(alpha=.45f)))
+    val rim=Brush.verticalGradient(listOf(c.onSurface.copy(alpha=.55f),c.onSurface.copy(alpha=.18f),Color.Transparent,c.onSurface.copy(alpha=.28f)))
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val target=if(pressed)1f else 0f
@@ -102,9 +102,9 @@ internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache
                 val orb=if(vertical)minOf(56.dp,height*.49f) else if(height>=104.dp)56.dp else 40.dp
                 val icon:@Composable ()->Unit={
                     Box(Modifier.size(orb).clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(accent.copy(alpha=.88f),accent.copy(alpha=.26f))))
+                        .background(Brush.radialGradient(listOf(c.onSurface.copy(alpha=.16f),c.surface.copy(alpha=.38f))))
                         .waterDropFinish(accent,LocalV4Glow.current).border(1.dp,rim,CircleShape),contentAlignment=Alignment.Center){
-                        V4Glyph(page,Modifier.size(if(orb>=48.dp)30.dp else 24.dp),if(LocalLumaDark.current)Color.White else c.onSurface)
+                        V4Glyph(page,Modifier.size(if(orb>=48.dp)30.dp else 24.dp),c.primary)
                     }
                 }
                 if(vertical){
@@ -169,7 +169,7 @@ internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache
             artworkAlpha.animateTo(1f,tween(if(style==ShellStyle.GLASS)300 else 210,easing=LumaContinuityEasing))
         }else artworkAlpha.snapTo(1f)
     }
-    Box(modifier.clip(shape).background(Brush.linearGradient(listOf(c.primaryContainer,c.surface))).then(if(style==ShellStyle.GLASS)Modifier.waterDropFinish(c.primary,LocalV4Glow.current).border(1.dp,rim,shape)else Modifier),contentAlignment=Alignment.Center){
+    Box(modifier.clip(shape).background(Brush.linearGradient(if(style==ShellStyle.GLASS)listOf(c.surfaceContainerHigh,c.background)else listOf(c.primaryContainer,c.surface))).then(if(style==ShellStyle.GLASS)Modifier.waterDropFinish(c.primary,LocalV4Glow.current).border(1.dp,rim,shape)else Modifier),contentAlignment=Alignment.Center){
         if(media.artwork!=null){
             Image(media.artwork.asImageBitmap(),"Album artwork",Modifier.fillMaxSize().graphicsLayer{alpha=artworkAlpha.value}.then(if(style==ShellStyle.GLASS&&refract)Modifier.artworkRefraction(glassMusic=true)else Modifier),contentScale=ContentScale.Crop)
         }else V4Glyph("Music",Modifier.size(56.dp),c.primary)

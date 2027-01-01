@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.lumaos.launcher.core.crystalPanelOpacity
 import com.lumaos.launcher.ui.LocalV4Glow
 import com.lumaos.launcher.ui.LocalV4Opacity
 import com.lumaos.launcher.ui.waterDropFinish
@@ -33,21 +34,23 @@ fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel
     val t=lumaTokens()
     val c=t.colors.scheme
     val m=t.materials
-    val alpha=LocalV4Opacity.current.coerceIn(.78f,.95f)
+    val artwork=LocalOwnedArtwork.current
+    val owned=LocalOwnedGlassBackdrop.current
+    val alpha=if(m.kind==MaterialKind.GLASS)crystalPanelOpacity(LocalV4Opacity.current,owned,t.dark)
+        else LocalV4Opacity.current.coerceIn(.78f,.95f)
     val fill=remember(t,alpha){when(m.kind){
         MaterialKind.VFD->Brush.verticalGradient(listOf(c.surface,c.background))
         MaterialKind.TONAL->Brush.verticalGradient(listOf(c.surfaceContainerHigh,c.surface))
         MaterialKind.GLASS->Brush.linearGradient(listOf(
-            lerp(c.surface,c.primary,m.tintStrength).copy(alpha=alpha),
-            c.surface.copy(alpha=alpha),lerp(c.surface,c.primary,.10f).copy(alpha=alpha)))
+            lerp(c.surface,c.onSurface,m.tintStrength).copy(alpha=alpha),
+            c.surface.copy(alpha=alpha),lerp(c.surface,c.primary,.015f).copy(alpha=alpha)))
     }}
     val rim=when(m.kind){
         MaterialKind.VFD->Modifier.border(t.borders.width,c.primary.copy(alpha=.75f),shape)
         MaterialKind.TONAL->Modifier
         MaterialKind.GLASS->Modifier.waterDropFinish(c.primary,LocalV4Glow.current)
-            .border(t.borders.width,Brush.linearGradient(listOf(c.onSurface.copy(alpha=.62f),c.primary.copy(alpha=.25f),Color.Transparent,c.primary.copy(alpha=.45f))),shape)
+            .border(t.borders.width,Brush.linearGradient(listOf(c.onSurface.copy(alpha=.62f),c.onSurface.copy(alpha=.12f),Color.Transparent,c.onSurface.copy(alpha=.28f))),shape)
     }
-    val artwork=LocalOwnedArtwork.current
     val optics=when{
         m.kind!=MaterialKind.GLASS||!useOptics->Modifier
         artwork!=null->Modifier.ownedArtworkOptics(artwork,c.surface,shape)
@@ -70,7 +73,7 @@ fun LumaButton(onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:
         primary->c.primary
         m.kind==MaterialKind.VFD->c.background
         m.kind==MaterialKind.TONAL->c.primaryContainer
-        else->lerp(c.surface,c.primary,.24f)
+        else->lerp(c.surface,c.onSurface,.07f)
     }
     val ink=when{
         !enabled->c.onSurface.copy(alpha=.46f)
@@ -81,7 +84,7 @@ fun LumaButton(onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:
     }
     val finish=when(m.kind){
         MaterialKind.VFD->Modifier.border(t.borders.width,c.primary.copy(alpha=if(enabled).85f else .25f),shape)
-        MaterialKind.GLASS->Modifier.border(t.borders.width,Brush.linearGradient(listOf(c.onSurface.copy(alpha=if(enabled).63f else .17f),c.primary.copy(alpha=.22f))),shape)
+        MaterialKind.GLASS->Modifier.border(t.borders.width,Brush.linearGradient(listOf(c.onSurface.copy(alpha=if(enabled).63f else .17f),c.onSurface.copy(alpha=.16f))),shape)
         MaterialKind.TONAL->Modifier
     }
     val interaction=remember{MutableInteractionSource()}

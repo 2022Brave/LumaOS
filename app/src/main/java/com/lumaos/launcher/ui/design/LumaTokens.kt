@@ -44,12 +44,12 @@ internal fun createLumaTokens(index: Int, dark:Boolean, style:ShellStyle):LumaTo
     val p=palettes[index.coerceIn(palettes.indices)]
     val accent=if(style==ShellStyle.RETRO)when(p.name){"Phosphor Green"->Color(0xFF39FF14);"Monochrome","Silk Phosphor"->Color(p.accent);else->Color(0xFFFFB000)} else Color(p.accent)
     // Dark mode is near-black for every palette; retain colour in accents and restrained surfaces.
-    val bg=when(style){ShellStyle.RETRO->if(p.name=="Phosphor Green"||p.name=="Silk Phosphor")Color(0xff050706)else Color(0xff080705);ShellStyle.EXPRESSIVE->Color(0xff101112);ShellStyle.GLASS->lerp(Color.Black,Color(p.background),.12f)}
-    val fg=if(style==ShellStyle.RETRO)lerp(Color.White,accent,.16f)else lerp(Color.White,Color(p.text),.18f)
-    val surface=when(style){ShellStyle.RETRO->lerp(bg,accent,.055f);ShellStyle.EXPRESSIVE->lerp(Color(0xff242628),accent,.08f);ShellStyle.GLASS->lerp(Color(0xff151719),accent,.10f)}
-    val container=lerp(surface,accent,if(style==ShellStyle.EXPRESSIVE).24f else if(style==ShellStyle.GLASS).15f else .08f)
+    val bg=when(style){ShellStyle.RETRO->if(p.name=="Phosphor Green"||p.name=="Silk Phosphor")Color(0xff050706)else Color(0xff080705);ShellStyle.EXPRESSIVE->Color(0xff101112);ShellStyle.GLASS->lerp(Color.Black,Color(p.background),.04f)}
+    val fg=if(style==ShellStyle.RETRO)lerp(Color.White,accent,.16f)else if(style==ShellStyle.GLASS)Color(0xfff2f4f5) else lerp(Color.White,Color(p.text),.18f)
+    val surface=when(style){ShellStyle.RETRO->lerp(bg,accent,.055f);ShellStyle.EXPRESSIVE->lerp(Color(0xff242628),accent,.08f);ShellStyle.GLASS->lerp(Color(0xff181b1e),accent,.015f)}
+    val container=lerp(surface,accent,if(style==ShellStyle.EXPRESSIVE).24f else if(style==ShellStyle.GLASS).025f else .08f)
     val low=lerp(bg,surface,.55f)
-    val high=lerp(surface,accent,if(style==ShellStyle.EXPRESSIVE).18f else .08f)
+    val high=lerp(surface,accent,if(style==ShellStyle.EXPRESSIVE).18f else if(style==ShellStyle.GLASS).025f else .08f)
     val outline=androidx.compose.ui.graphics.lerp(surface,fg,.40f)
     val lightAccent=darkenForLight(accent)
     val pale=androidx.compose.ui.graphics.lerp(Color.White,accent,.17f)
@@ -118,7 +118,7 @@ internal fun createLumaTokens(index: Int, dark:Boolean, style:ShellStyle):LumaTo
     val spec=when(style){
         ShellStyle.RETRO->LumaMaterials(MaterialKind.VFD,0f,1f,0f)
         ShellStyle.EXPRESSIVE->LumaMaterials(MaterialKind.TONAL,0f,0f,0f)
-        ShellStyle.GLASS->LumaMaterials(MaterialKind.GLASS,.26f,1f,.22f)
+        ShellStyle.GLASS->LumaMaterials(MaterialKind.GLASS,.12f,1f,.045f)
     }
     return LumaTokens(LumaColors(colors),LumaShapes(shapes,
         when(style){ShellStyle.RETRO->CutCornerShape(4.dp);ShellStyle.EXPRESSIVE->RoundedCornerShape(topStart=28.dp,topEnd=16.dp,bottomEnd=28.dp,bottomStart=16.dp);ShellStyle.GLASS->RoundedCornerShape(24.dp)},

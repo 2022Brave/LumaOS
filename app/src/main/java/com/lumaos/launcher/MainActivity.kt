@@ -61,6 +61,8 @@ import androidx.compose.animation.core.tween
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.*
 import com.lumaos.launcher.ui.*
+import com.lumaos.launcher.ui.design.LocalGlassField
+import com.lumaos.launcher.ui.design.LocalOwnedGlassBackdrop
 import com.lumaos.launcher.ui.design.LumaSurface
 import com.lumaos.launcher.ui.design.LumaAction
 import com.lumaos.launcher.ui.design.LumaChoice
@@ -202,6 +204,7 @@ class MainActivity:ComponentActivity(){
     val portrait=androidx.compose.ui.platform.LocalConfiguration.current.orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val spacesKey=if(portrait)"spaces_portrait_v1" else "spaces_landscape_v1"
     var spaceOrder by remember(spacesKey){mutableStateOf(restoreSpaceOrder(prefs.getString(spacesKey+"_order",null)))}
+    var spaceLayouts by remember(spacesKey){mutableStateOf(restoreSpaceLayouts(prefs.getString(spacesKey+"_layouts",null)))}
     var currentSpace by remember(spacesKey){mutableStateOf(selectedSpace(spaceOrder,prefs.getString(spacesKey+"_selected",null)))}
     var canvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.MAP))}
     var driveCanvasLayout by remember(portrait,shellStyle){mutableStateOf(loadCanvas(prefs,portrait,shellStyle,CanvasSurface.DRIVE))}
@@ -556,10 +559,11 @@ class MainActivity:ComponentActivity(){
                                 val roadMotion by vm.tripMotionStatus.collectAsStateWithLifecycle()
                                 LumaSpaces(spaceOrder,currentSpace,{space->
                                     currentSpace=space;prefs.edit().putString(spacesKey+"_selected",space.name).apply()
-                                },{next->
-                                    spaceOrder=next
+                                },spaceLayouts,{next,layouts->
+                                    spaceOrder=next;spaceLayouts=layouts
                                     currentSpace=selectedSpace(next,currentSpace.name)
                                     prefs.edit().putString(spacesKey+"_order",next.joinToString(","){it.name})
+                                        .putString(spacesKey+"_layouts",encodeSpaceLayouts(layouts))
                                         .putString(spacesKey+"_selected",currentSpace.name).apply()
                                 },editBlocked=canvasMotionBlocked,knownParked=knownParked,navigationActive=nativeActive||externalActive,
                                     onOpenMap={page="Cockpit"},
@@ -567,10 +571,15 @@ class MainActivity:ComponentActivity(){
                                         PersistentGuidanceCapsule(native,guidance,externalActive,{page="Cockpit"},
                                             modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),
                                             activeProviders=activeProviders,onSelectProvider=vm::preferExternal)
+                                    },
+                                    companion={kind->
+                                        SpaceCompanionPanel(kind,valid?.speedKmh?.toDouble(),media,
+                                            obd.value(0x0C,now.longValue)?.toDouble(),obd.value(0x05,now.longValue)?.toDouble(),
+                                            trips.history.firstOrNull()?.let{it.estimatedMetres/1000.0}){page="Music"}
                                     }
                                 ){space->
                                     when(space){
-                                        LumaSpace.NAVIGATION->Box(Modifier.fillMaxSize()){
+                                        LumaSpace.NAVIGATION->CompositionLocalProvider(LocalGlassField provides null,LocalOwnedGlassBackdrop provides false){ Box(Modifier.fillMaxSize()){
                                             sharedMap(Modifier.fillMaxSize())
                                             val review=visibleReview
                                             val gpsStatus=when{locationEnabled==false->"Off";locationEnabled!=true->"Unknown";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";else->"Searching"}
@@ -586,7 +595,7 @@ class MainActivity:ComponentActivity(){
                                                 unavailable=baseMaps.takeIf{it.availability!=GoogleMapAvailability.READY})
                                             V4DriveStatusBar(HomeQuickState(btStatus,wifiActive,gpsStatus,dashboardInfo.weather),
                                                 Modifier.align(Alignment.TopCenter).padding(horizontal=4.dp),overlay=true)
-                                        }
+                                        } }
                                         LumaSpace.COCKPIT->BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)){
                                             val wide=maxWidth>=500.dp&&maxHeight>=220.dp
                                             val gauge:@Composable (Modifier)->Unit={m->V4Gauge(valid?.speedKmh,180f,"km/h",m.testTag("space-speed"))}

@@ -41,3 +41,6 @@ For supported Ultra surfaces, derive the lens boundary from the actual uniform r
 
 ## Parked layout workspace
 Keep preview visible beside the inspector on wide screens and above it on compact screens. Separate Layout, Widgets and Media into real semantic sections; controls remain in one scrollable inspector and switching sections never commits a draft. Native VFD instrument grid, Expressive solid selected geometry and Water Drop restrained optical planes are distinct. Always expose Save/Cancel and maintain the existing parked guard. Preview is a schematic, never a Google Maps capture.
+
+## F1: Crystal Water Drop and adaptive Spaces
+Water Drop uses neutral optical materials; palette is an accent, not a tinted sheet. Transmit only app-owned contrast-controlled content, use narrow directional highlights and static contrast protection over unknown/map content. Spaces add optional adaptive primary/companion arrangements with parked editing; collapse split if viewport or driving constraints require it. See docs/BULK-F1-SPACES-CRYSTAL-GUIDANCE.md.
