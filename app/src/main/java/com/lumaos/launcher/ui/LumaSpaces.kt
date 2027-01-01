@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -36,8 +38,6 @@ import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.VehicleLedgerStore
 import com.lumaos.launcher.ui.design.LumaAction
 import com.lumaos.launcher.ui.design.LumaSurface
-import com.lumaos.launcher.ui.design.LumaToggle
-import com.lumaos.launcher.ui.design.LumaChoice
 import com.lumaos.launcher.MediaSnapshot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +61,8 @@ import java.util.Locale
     var edit by remember{mutableStateOf(false)}
     var confirm by remember{mutableStateOf(false)}
     var requireFix by remember{mutableStateOf(false)}
+    var paneSize by remember{mutableStateOf(IntSize.Zero)}
+    val viewportDensity=LocalDensity.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val blocked=editBlocked||(requireFix&&!knownParked)
     LaunchedEffect(blocked,editBlocked){if(blocked)edit=false;if(editBlocked)confirm=false}
@@ -138,7 +140,7 @@ import java.util.Locale
             // Guidance occupies a stable band outside the pager when any non-map Space is selected.
             if(navigationActive&&selected!=LumaSpace.NAVIGATION)guidance()
             HorizontalPager(state=pager,userScrollEnabled=spaceSurfaceSwipeAllowed(order,pager.settledPage,layouts,animate,editBlocked),
-                flingBehavior=fling,modifier=Modifier.weight(1f).fillMaxWidth(),
+                flingBehavior=fling,modifier=Modifier.weight(1f).fillMaxWidth().onSizeChanged{paneSize=it},
                 key={order[it].name}){index->
                 val space=order[index]
                 Box(Modifier.fillMaxSize().testTag("space-panel-${space.name}")){
@@ -156,54 +158,12 @@ import java.util.Locale
         text={Text("GPS cannot confirm a stationary vehicle. Only arrange Luma Spaces while safely parked.")},
         confirmButton={TextButton(onClick={confirm=false;requireFix=false;edit=true},enabled=!editBlocked){Text("I am parked")}},
         dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
-    if(edit&&!blocked)SpaceOrderEditor(order,layouts,onDismiss={edit=false},onSave={next,layout->
+    if(edit&&!blocked)SpaceWorkspaceEditor(order,layouts,initial,
+        paneSize.width/viewportDensity.density,paneSize.height/viewportDensity.density,viewportDensity.fontScale,
+        onDismiss={edit=false},onSave={next,layout->
         if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){onSave(next,layout);edit=false}
     })
 }
-
-@Composable private fun SpaceOrderEditor(order:List<LumaSpace>,layouts:Map<LumaSpace,SpaceLayoutPreference>,onDismiss:()->Unit,onSave:(List<LumaSpace>,Map<LumaSpace,SpaceLayoutPreference>)->Unit){
-    var draft by remember(order){mutableStateOf(order)}
-    var draftLayouts by remember(layouts){mutableStateOf(layouts)}
-    var layoutTab by remember{mutableStateOf(false)}
-    var chosen by remember{mutableStateOf(LumaSpace.NAVIGATION)}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("Arrange Spaces")},text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                LumaChoice("Order",!layoutTab,{layoutTab=false},Modifier.weight(1f))
-                LumaChoice("Layout",layoutTab,{layoutTab=true},Modifier.weight(1f).testTag("space-editor-layout"))
-            }
-            if(layoutTab){
-                Text("Choose a Space",style=MaterialTheme.typography.titleSmall)
-                draft.forEach{space->LumaChoice(space.label,chosen==space,{chosen=space},Modifier.fillMaxWidth())}
-                val preference=draftLayouts[chosen]?:SpaceLayoutPreference()
-                Text("Companion",style=MaterialTheme.typography.titleSmall)
-                availableSpaceCompanions(chosen).forEach{option->
-                    LumaChoice(option.label,preference.companion==option,{
-                        draftLayouts=draftLayouts+(chosen to normalizeSpaceLayout(chosen,preference.copy(companion=option)))
-                    },Modifier.fillMaxWidth().testTag("space-layout-${option.name}"))
-                }
-                if(preference.companion!=SpaceCompanion.NONE)SpaceBalance.entries.forEach{balance->
-                    LumaChoice(balance.label,preference.balance==balance,{
-                        draftLayouts=draftLayouts+(chosen to preference.copy(balance=balance))
-                    },Modifier.fillMaxWidth())
-                }
-            }else (draft+LumaSpace.entries.filterNot{it in draft}).forEach{space->
-                val enabled=space in draft
-                val index=draft.indexOf(space)
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                    LumaToggle(space.label,enabled,{draft=setSpaceEnabled(draft,space,it)},Modifier.weight(1f),enabled=space!=LumaSpace.NAVIGATION)
-                    if(enabled){
-                        TextButton(onClick={draft=moveSpace(draft,space,-1)},enabled=index>0,modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics{contentDescription="Move ${space.label} earlier"}){Text("↑")}
-                        TextButton(onClick={draft=moveSpace(draft,space,1)},enabled=index<draft.lastIndex,modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics{contentDescription="Move ${space.label} later"}){Text("↓")}
-                    }
-                }
-            }
-            TextButton(onClick={if(layoutTab)draftLayouts=emptyMap() else draft=defaultSpaceOrder},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
-        }
-    },confirmButton={TextButton(onClick={onSave(draft,draftLayouts)},modifier=Modifier.testTag("space-save")){Text("Save")}},
-        dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})
-}
-
 
 /** Maintain the primary composition across split and full-size measurements. */
 @Composable internal fun SpacePane(space:LumaSpace,preference:SpaceLayoutPreference,forceFull:Boolean,
@@ -238,7 +198,17 @@ import java.util.Locale
                     Text(speed?.takeIf{it.isFinite()&&it>=0}?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.displayLarge)
                     Text("km/h",style=MaterialTheme.typography.titleMedium)
                 }
-                SpaceCompanion.MEDIA->V4DrivePlayer(media,Modifier.fillMaxWidth(),onMusic)
+                SpaceCompanion.MEDIA->{
+                    if(media.packageName==null){
+                        Text("No audio playing",style=MaterialTheme.typography.titleMedium)
+                    }else{
+                        Text(if(media.fromPhone)"Phone audio" else media.appName.ifBlank{"Music & audio"},style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Text(media.title.ifBlank{"Now playing"},style=MaterialTheme.typography.titleLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        if(media.artist.isNotBlank())Text(media.artist,style=MaterialTheme.typography.bodyMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+                    }
+                    V4DrivePlayer(media,Modifier.fillMaxWidth(),onMusic)
+                    if(media.packageName!=null)LumaAction("Open player",onMusic,Modifier.fillMaxWidth())
+                }
                 SpaceCompanion.VEHICLE->{
                     V4Metric(rpm?.roundToInt()?.let{"$it rpm"}?:"—","Engine speed")
                     V4Metric(coolant?.roundToInt()?.let{"$it °C"}?:"—","Coolant")
@@ -254,14 +224,17 @@ import java.util.Locale
     val theme=LocalShellStyle.current
     val c=MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=8.dp)){
-        val roomy=maxWidth>=540.dp&&LocalDensity.current.fontScale<=1.2f
+        val readable=LocalDensity.current.fontScale<=1.2f
+        val roomy=maxWidth>=540.dp&&readable
+        val compactWide=!roomy&&maxWidth>=350.dp&&readable
+        val compact=compactWide&&maxHeight<=340.dp
         val hero:@Composable (Modifier)->Unit={m->
-            Column(m,verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(m,verticalArrangement=Arrangement.spacedBy(if(compact)4.dp else 8.dp)){
                 Text(primary.second,style=MaterialTheme.typography.titleMedium,color=c.onSurfaceVariant)
-                Text(primary.first,style=MaterialTheme.typography.displaySmall,
+                Text(primary.first,style=if(compact)MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
                     color=if(theme==ShellStyle.RETRO)c.primary else c.onSurface)
                 Text(detail,style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
-                LumaAction(actionLabel,onAction,Modifier.heightIn(min=56.dp),enabled=actionEnabled,primary=true)
+                LumaAction(actionLabel,onAction,Modifier.heightIn(min=if(compact)48.dp else 56.dp),enabled=actionEnabled,primary=true)
             }
         }
         val metric:@Composable (Pair<String,String>,Modifier)->Unit={reading,m->
@@ -271,8 +244,8 @@ import java.util.Locale
             }
         }
         val matrix:@Composable (Modifier)->Unit={m->
-            Column(m,verticalArrangement=Arrangement.spacedBy(16.dp)){
-                if(roomy){
+            Column(m,verticalArrangement=Arrangement.spacedBy(if(compact)8.dp else 16.dp)){
+                if(roomy||compactWide){
                     for(pair in secondary.chunked(2))Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                         for(reading in pair)metric(reading,Modifier.weight(1f))
                         if(pair.size<2)Spacer(Modifier.weight(1f))
@@ -281,7 +254,7 @@ import java.util.Locale
             }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("space-readouts-${theme.name}"),
-            verticalArrangement=Arrangement.spacedBy(16.dp)){
+            verticalArrangement=Arrangement.spacedBy(if(compact)8.dp else 16.dp)){
             when(theme){
                 ShellStyle.RETRO->{
                     // Physical receiver: one divided instrument plane, two observation
@@ -296,10 +269,10 @@ import java.util.Locale
                     Column(Modifier.fillMaxWidth().background(c.surfaceContainerLowest).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                         hero(Modifier.fillMaxWidth())
                         HorizontalDivider(color=c.outlineVariant)
-                        for(band in secondary.chunked(if(roomy)2 else 1)){
+                        for(band in secondary.chunked(if(roomy||compactWide)2 else 1)){
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp)){
                                 band.forEach{readingRow(it,Modifier.weight(1f))}
-                                if(roomy&&band.size<2)Spacer(Modifier.weight(1f))
+                                if((roomy||compactWide)&&band.size<2)Spacer(Modifier.weight(1f))
                             }
                             HorizontalDivider(color=c.outlineVariant)
                         }
@@ -309,7 +282,7 @@ import java.util.Locale
                     // One filled asymmetric priority plane; secondary data is unboxed.
                     val priority:@Composable (Modifier)->Unit={m->
                         Surface(m,shape=RoundedCornerShape(topStart=24.dp,topEnd=8.dp,bottomEnd=24.dp,bottomStart=24.dp),color=c.surfaceContainerHigh){
-                            hero(Modifier.padding(16.dp))
+                            hero(Modifier.padding(if(compact)8.dp else 16.dp))
                         }
                     }
                     if(roomy)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(20.dp),verticalAlignment=Alignment.CenterVertically){
@@ -322,12 +295,12 @@ import java.util.Locale
                 }
                 ShellStyle.GLASS->{
                     // Dark open stage with one lens for supporting metrics, no opaque hero card.
-                    val lens:@Composable (Modifier)->Unit={m->LumaSurface(m,useOptics=false){matrix(Modifier.fillMaxWidth().padding(16.dp))}}
+                    val lens:@Composable (Modifier)->Unit={m->LumaSurface(m,useOptics=false){matrix(Modifier.fillMaxWidth().padding(if(compact)8.dp else 16.dp))}}
                     if(roomy)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp),verticalAlignment=Alignment.CenterVertically){
                         hero(Modifier.weight(1.1f).padding(horizontal=12.dp,vertical=16.dp))
                         lens(Modifier.weight(1f))
                     }else{
-                        hero(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp))
+                        hero(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=if(compact)2.dp else 8.dp))
                         lens(Modifier.fillMaxWidth())
                     }
                 }

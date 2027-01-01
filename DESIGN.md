@@ -44,3 +44,6 @@ Keep preview visible beside the inspector on wide screens and above it on compac
 
 ## F1: Crystal Water Drop and adaptive Spaces
 Water Drop uses neutral optical materials; palette is an accent, not a tinted sheet. Transmit only app-owned contrast-controlled content, use narrow directional highlights and static contrast protection over unknown/map content. Spaces add optional adaptive primary/companion arrangements with parked editing; collapse split if viewport or driving constraints require it. See docs/BULK-F1-SPACES-CRYSTAL-GUIDANCE.md.
+
+## F2: Parked Spaces workspace
+Provide a measured schematic preview, separate Order/Layout inspector and permanent Save/Cancel/Reset. Actual map and media content are never duplicated or rasterized into editor previews. Present requested size and effective split; compact fallback is explicit. A handle and accessible arrows arrange Spaces, with no committed state during manipulation. Compact split readouts favor real metrics over repeated decoration.

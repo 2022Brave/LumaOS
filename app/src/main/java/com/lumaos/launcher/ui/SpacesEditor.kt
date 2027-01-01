@@ -1,0 +1,245 @@
+package com.lumaos.launcher.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import com.lumaos.launcher.core.*
+import com.lumaos.launcher.ui.design.LocalGlassField
+import com.lumaos.launcher.ui.design.LocalOwnedGlassBackdrop
+import com.lumaos.launcher.ui.design.LumaAction
+import com.lumaos.launcher.ui.design.LumaChoice
+import com.lumaos.launcher.ui.design.LumaSlider
+import com.lumaos.launcher.ui.design.LumaSurface
+import com.lumaos.launcher.ui.design.LumaToggle
+import kotlin.math.roundToInt
+
+/** A parked-only transactional workspace. The preview is geometry, not a map or media session. */
+@Composable internal fun SpaceWorkspaceEditor(
+    order:List<LumaSpace>,layouts:Map<LumaSpace,SpaceLayoutPreference>,initial:LumaSpace,
+    paneWidth:Float,paneHeight:Float,fontScale:Float,onDismiss:()->Unit,
+    onSave:(List<LumaSpace>,Map<LumaSpace,SpaceLayoutPreference>)->Unit
+){
+    var draft by remember(order){mutableStateOf(order)}
+    var draftLayouts by remember(layouts){mutableStateOf(layouts)}
+    var layoutTab by remember{mutableStateOf(false)}
+    var chosen by remember{mutableStateOf(initial.takeIf{it in order}?:LumaSpace.NAVIGATION)}
+    LaunchedEffect(draft){if(chosen !in draft)chosen=LumaSpace.NAVIGATION}
+    val preference=draftLayouts[chosen]?:SpaceLayoutPreference()
+    val split=resolveSpaceSplit(chosen,preference,paneWidth,paneHeight,fontScale,false)
+    val changePreference:(SpaceLayoutPreference)->Unit={value->draftLayouts=draftLayouts+(chosen to normalizeSpaceLayout(chosen,value))}
+    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        CompositionLocalProvider(LocalGlassField provides null,LocalOwnedGlassBackdrop provides false){
+        Box(Modifier.fillMaxSize().padding(8.dp),contentAlignment=Alignment.Center){
+            LumaSurface(Modifier.widthIn(max=960.dp).fillMaxWidth().fillMaxHeight(.96f).testTag("space-editor"),useOptics=false){
+                Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    Text("Arrange Spaces",style=MaterialTheme.typography.titleLarge)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        LumaChoice("Order",!layoutTab,{layoutTab=false},Modifier.weight(1f).testTag("space-editor-order"))
+                        LumaChoice("Layout",layoutTab,{layoutTab=true},Modifier.weight(1f).testTag("space-editor-layout"))
+                    }
+                    val inspector:@Composable (Modifier)->Unit={modifier->
+                        if(layoutTab)SpaceLayoutInspector(draft,chosen,preference,{chosen=it},changePreference,modifier)
+                        else SpaceOrderList(draft,{next->draft=next},{chosen=it},modifier)
+                    }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+                        val wide=maxWidth>=560.dp&&maxHeight>=160.dp&&LocalDensity.current.fontScale<=1.3f
+                        if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                            SpaceLayoutPreview(chosen,preference,split,paneWidth,paneHeight,Modifier.weight(.95f).fillMaxHeight())
+                            inspector(Modifier.weight(1.05f).fillMaxHeight())
+                        }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            SpaceLayoutPreview(chosen,preference,split,paneWidth,paneHeight,
+                                Modifier.fillMaxWidth().heightIn(max=if(maxHeight>=300.dp)132.dp else 100.dp))
+                            inspector(Modifier.weight(1f).fillMaxWidth())
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
+                        TextButton(onClick={if(layoutTab)draftLayouts=emptyMap()else draft=defaultSpaceOrder},modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Reset")}
+                        TextButton(onClick=onDismiss,modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("space-cancel")){Text("Cancel")}
+                        LumaAction("Save",{onSave(draft,draftLayouts)},Modifier.weight(1f).heightIn(min=48.dp).testTag("space-save"),primary=true)
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable private fun SpaceLayoutPreview(space:LumaSpace,preference:SpaceLayoutPreference,split:SpaceSplit?,
+    viewportWidth:Float,viewportHeight:Float,modifier:Modifier){
+    val scheme=MaterialTheme.colorScheme
+    val style=LocalShellStyle.current
+    val shape=when(style){
+        ShellStyle.RETRO->CutCornerShape(2.dp)
+        ShellStyle.EXPRESSIVE->RoundedCornerShape(topStart=18.dp,topEnd=6.dp,bottomEnd=18.dp,bottomStart=6.dp)
+        ShellStyle.GLASS->RoundedCornerShape(20.dp)
+    }
+    Column(modifier.testTag("space-layout-preview"),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            Text(space.label,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(if(split==null)"Full" else "${(split.primaryFraction*100).roundToInt()}/${100-(split.primaryFraction*100).roundToInt()}",
+                color=scheme.onSurfaceVariant,style=MaterialTheme.typography.labelMedium,modifier=Modifier.testTag("space-preview-ratio"))
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
+            // Use the actual measured pager aspect; never render a synthetic route or reading.
+            val aspect=if(viewportWidth>0&&viewportHeight>0)(viewportWidth/viewportHeight).coerceIn(.45f,3f)else 1.6f
+            val w=minOf(maxWidth,maxHeight*aspect)
+            val h=w/aspect
+            val tile:@Composable (String,Modifier,Boolean)->Unit={label,m,primary->
+                Box(m.clip(shape).background(if(primary)scheme.surfaceContainerHigh else scheme.surfaceContainerLow)
+                    .then(if(style==ShellStyle.EXPRESSIVE)Modifier else Modifier.border(1.dp,scheme.outlineVariant,shape)).padding(4.dp),
+                    contentAlignment=Alignment.Center){
+                    Text(label,style=MaterialTheme.typography.labelMedium,color=scheme.onSurface,textAlign=TextAlign.Center,
+                        maxLines=2,overflow=TextOverflow.Ellipsis)
+                }
+            }
+            val preview=Modifier.size(w,h).clip(shape).background(scheme.surfaceContainerLowest).padding(3.dp)
+            when(split?.axis){
+                SpaceSplitAxis.HORIZONTAL->Row(preview,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    tile(space.label,Modifier.weight(split.primaryFraction).fillMaxHeight(),true)
+                    tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxHeight(),false)
+                }
+                SpaceSplitAxis.VERTICAL->Column(preview,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    tile(space.label,Modifier.weight(split.primaryFraction).fillMaxWidth(),true)
+                    tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxWidth(),false)
+                }
+                null->tile(space.label,preview,true)
+            }
+        }
+        if(split==null&&preference.companion!=SpaceCompanion.NONE)
+            Text("Companion saved; this display uses one pane.",style=MaterialTheme.typography.labelSmall,color=scheme.onSurfaceVariant)
+    }
+}
+
+@Composable private fun SpaceLayoutInspector(order:List<LumaSpace>,chosen:LumaSpace,preference:SpaceLayoutPreference,
+    onChoose:(LumaSpace)->Unit,onPreference:(SpaceLayoutPreference)->Unit,modifier:Modifier){
+    LazyColumn(modifier.testTag("space-layout-inspector"),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        item{Text("Space",style=MaterialTheme.typography.titleSmall)}
+        items(order,key={"space-"+it.name}){space->
+            LumaChoice(space.label,chosen==space,{onChoose(space)},Modifier.fillMaxWidth().testTag("space-layout-select-${space.name}"))
+        }
+        item{Text("Companion",style=MaterialTheme.typography.titleSmall)}
+        items(availableSpaceCompanions(chosen),key={"companion-"+it.name}){option->
+            LumaChoice(option.label,preference.companion==option,{onPreference(preference.copy(companion=option))},
+                Modifier.fillMaxWidth().testTag("space-layout-${option.name}"))
+        }
+        if(preference.companion!=SpaceCompanion.NONE){
+            item{
+                Text("Primary width / height: ${requestedSpacePrimaryPercent(preference)}%",style=MaterialTheme.typography.titleSmall)
+                // Direct manipulation: preview follows the draft, without moving a real map.
+                LumaSlider(requestedSpacePrimaryPercent(preference).toFloat(),
+                    {onPreference(preference.copy(primaryPercent=it.roundToInt().coerceIn(50,75)))},
+                    50f..75f,"Primary pane size",Modifier.fillMaxWidth().testTag("space-layout-size"))
+            }
+            items(SpaceBalance.entries,key={"balance-"+it.name}){balance->
+                LumaChoice(balance.label,preference.primaryPercent==null&&preference.balance==balance,
+                    {onPreference(preference.copy(balance=balance,primaryPercent=null))},Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/** Dedicated drag handle; preserve the source slot while painting a drag ghost.
+ * On drop, only this unsaved draft changes; other visible rows settle through native lazy placement. */
+@Composable private fun SpaceOrderList(order:List<LumaSpace>,onChange:(List<LumaSpace>)->Unit,onChoose:(LumaSpace)->Unit,modifier:Modifier){
+    val listState=rememberLazyListState()
+    val latestOrder by rememberUpdatedState(order)
+    val latestChange by rememberUpdatedState(onChange)
+    val latestChoose by rememberUpdatedState(onChoose)
+    var dragging by remember{mutableStateOf<LumaSpace?>(null)}
+    var target by remember{mutableStateOf<LumaSpace?>(null)}
+    var lastDropped by remember{mutableStateOf<LumaSpace?>(null)}
+    var origin by remember{mutableFloatStateOf(0f)}
+    var dragOffset by remember{mutableFloatStateOf(0f)}
+    val c=MaterialTheme.colorScheme
+    val placement=motionSpec<IntOffset>()
+    fun centers():Map<LumaSpace,Float> = listState.layoutInfo.visibleItemsInfo.mapNotNull{item->
+        val space=LumaSpace.entries.firstOrNull{it.name==item.key}?:return@mapNotNull null
+        if(space !in latestOrder)null else space to (item.offset+item.size*.5f)
+    }.toMap()
+    fun clearDrag(){dragging=null;target=null;dragOffset=0f}
+    val shown=order+LumaSpace.entries.filterNot{it in order}
+    LazyColumn(modifier.testTag("space-order-list"),state=listState,verticalArrangement=Arrangement.spacedBy(4.dp)){
+        items(shown,key={it.name}){space->
+            val enabled=space in order
+            val index=order.indexOf(space)
+            val isDragged=dragging==space
+            val highlighted=target==space&&!isDragged
+            val controls:@Composable RowScope.()->Unit={
+                if(enabled){
+                    Box(Modifier.size(48.dp).testTag("space-order-drag-${space.name}")
+                        .semantics{contentDescription="Drag ${space.label} to reorder"}
+                        .pointerInput(space){
+                            detectDragGestures(onDragStart={
+                                val start=centers()[space]
+                                if(start!=null){
+                                    lastDropped=null;origin=start;dragOffset=0f;dragging=space;target=space;latestChoose(space)
+                                }
+                            },onDragEnd={
+                                if(dragging==space){
+                                    val drop=target
+                                    if(drop!=null&&drop!=space){lastDropped=space;latestChange(moveSpaceTo(latestOrder,space,drop))}
+                                }
+                                clearDrag()
+                            },onDragCancel={clearDrag()},onDrag={change,delta->
+                                if(dragging==space){
+                                    change.consume()
+                                    val visible=centers()
+                                    if(visible.isNotEmpty()){
+                                        dragOffset=(dragOffset+delta.y).coerceIn(visible.values.minOrNull()!!-origin,visible.values.maxOrNull()!!-origin)
+                                        target=spaceDropTarget(latestOrder,visible,origin+dragOffset,space)
+                                    }
+                                }
+                            })
+                        },contentAlignment=Alignment.Center){
+                        Text("≡",style=MaterialTheme.typography.headlineSmall,color=if(isDragged)c.primary else c.onSurfaceVariant)
+                    }
+                    IconButton(onClick={lastDropped=null;onChange(moveSpace(order,space,-1));onChoose(space)},enabled=index>0,
+                        modifier=Modifier.size(48.dp).semantics{contentDescription="Move ${space.label} earlier"}){Text("↑")}
+                    IconButton(onClick={lastDropped=null;onChange(moveSpace(order,space,1));onChoose(space)},enabled=index<order.lastIndex,
+                        modifier=Modifier.size(48.dp).semantics{contentDescription="Move ${space.label} later"}){Text("↓")}
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().animateItem(fadeInSpec=null,fadeOutSpec=null,
+                placementSpec=if(lastDropped==space||isDragged)null else placement)
+                .zIndex(if(isDragged)1f else 0f).graphicsLayer{translationY=if(isDragged)dragOffset else 0f}
+                .background(if(isDragged)c.surfaceContainerHigh else Color.Transparent)
+                .then(if(highlighted)Modifier.border(1.dp,c.primary)else Modifier)
+                .testTag("space-order-row-${space.name}")){
+                if(maxWidth>=330.dp){
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        LumaToggle(space.label,enabled,{onChange(setSpaceEnabled(order,space,it))},Modifier.weight(1f),enabled=space!=LumaSpace.NAVIGATION)
+                        controls()
+                    }
+                }else Column(Modifier.fillMaxWidth()){
+                    LumaToggle(space.label,enabled,{onChange(setSpaceEnabled(order,space,it))},Modifier.fillMaxWidth(),enabled=space!=LumaSpace.NAVIGATION)
+                    if(enabled)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically,content=controls)
+                }
+            }
+        }
+    }
+}

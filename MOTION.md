@@ -21,3 +21,6 @@ During direct manipulation the ghost follows the pointer without interpolation; 
 
 ## F1: Native Spaces snapping
 Safe instrument surfaces may follow the native horizontal pager drag and use themed snapping. Dedicated selector remains universal; map transitions snap, driving/reduced-motion paths retain immediate state changes, and interactive media/map surfaces keep their gestures. Split layout measurement preserves the primary composition; no new renderer is created for a companion.
+
+## F2: Direct parked Spaces manipulation
+Keep source slot during a dedicated handle drag, paint the ghost at raw pointer offset and mark the nearest visible target. Native lazy placement settles other rows after draft drop; the dropped row snaps to the accepted target, no effect on live navigation. Cancellation leaves the draft order unchanged. Native slider follows direct input and updates only schematic geometry; actual layout is applied once on Save. Lite/reduced-motion use existing snap policy. No gesture auto-scroll or additional animation engine.

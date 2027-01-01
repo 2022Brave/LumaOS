@@ -68,4 +68,32 @@ class LumaSpacesTest {
         assertFalse(spaceSurfaceSwipeAllowed(order,2,mapOf(LumaSpace.ROAD to SpaceLayoutPreference(SpaceCompanion.MEDIA)),true,false))
         assertFalse(spaceSurfaceSwipeAllowed(listOf(LumaSpace.ROAD,LumaSpace.NAVIGATION),0,emptyMap(),true,false))
     }
+
+    @Test fun customRatioPreservesLegacyPreferencesAndClampsToPaneMinima(){
+        val legacy=restoreSpaceLayouts("NAVIGATION:MEDIA:EVEN")
+        assertEquals(SpaceLayoutPreference(SpaceCompanion.MEDIA,SpaceBalance.EVEN),legacy[LumaSpace.NAVIGATION])
+        val custom=SpaceLayoutPreference(SpaceCompanion.MEDIA,SpaceBalance.EVEN,75)
+        assertEquals(custom,restoreSpaceLayouts(encodeSpaceLayouts(mapOf(LumaSpace.NAVIGATION to custom)))[LumaSpace.NAVIGATION])
+        assertTrue(restoreSpaceLayouts("NAVIGATION:MEDIA:EVEN:101").isEmpty())
+        assertTrue(restoreSpaceLayouts("NAVIGATION:MEDIA:EVEN:NaN").isEmpty())
+        assertEquals(50,requestedSpacePrimaryPercent(SpaceLayoutPreference(SpaceCompanion.MEDIA,SpaceBalance.EVEN)))
+        assertEquals(75,requestedSpacePrimaryPercent(custom))
+        val wide=resolveSpaceSplit(LumaSpace.NAVIGATION,custom,711f,300f,1f,false)!!
+        assertTrue(wide.primaryFraction*699f>=429.99f)
+        assertTrue((1f-wide.primaryFraction)*699f>=223.99f)
+        assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,custom,711f,300f,1f,true))
+    }
+    @Test fun reorderUsesVisibleTargetsAndPreservesNavigation(){
+        val order=defaultSpaceOrder
+        val centers=mapOf(LumaSpace.NAVIGATION to 30f,LumaSpace.COCKPIT to 94f,LumaSpace.ROAD to 158f,
+            LumaSpace.MUSIC to Float.NaN)
+        assertEquals(LumaSpace.NAVIGATION,spaceDropTarget(order,centers,25f,LumaSpace.COCKPIT))
+        assertEquals(LumaSpace.COCKPIT,spaceDropTarget(order,centers,62f,LumaSpace.COCKPIT))
+        assertEquals(LumaSpace.COCKPIT,spaceDropTarget(order,centers,Float.NaN,LumaSpace.COCKPIT))
+        val moved=moveSpaceTo(order,LumaSpace.COCKPIT,LumaSpace.NAVIGATION)
+        assertEquals(listOf(LumaSpace.COCKPIT,LumaSpace.NAVIGATION),moved.take(2))
+        assertEquals(order.toSet(),moved.toSet())
+        assertEquals(order,moveSpaceTo(order,LumaSpace.ROAD,LumaSpace.ROAD))
+        assertEquals(order,moveSpaceTo(order,LumaSpace.NAVIGATION,LumaSpace.NAVIGATION))
+    }
 }

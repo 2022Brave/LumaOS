@@ -49,7 +49,10 @@ fun spaceTarget(index:Int,step:Int,count:Int):Int =
 /** One stable primary pane, plus an optional companion. */
 enum class SpaceCompanion(val label:String){ NONE("Full space"), SPEED("Speed"), MEDIA("Music"), VEHICLE("Vehicle"), TRIP("Trip") }
 enum class SpaceBalance(val label:String){ PRIMARY("Larger primary"), EVEN("Balanced") }
-data class SpaceLayoutPreference(val companion:SpaceCompanion=SpaceCompanion.NONE,val balance:SpaceBalance=SpaceBalance.PRIMARY)
+data class SpaceLayoutPreference(val companion:SpaceCompanion=SpaceCompanion.NONE,val balance:SpaceBalance=SpaceBalance.PRIMARY,
+    val primaryPercent:Int?=null) // Optional persisted custom ratio; old three-token layouts remain valid.
+fun requestedSpacePrimaryPercent(layout:SpaceLayoutPreference):Int =
+    layout.primaryPercent?.coerceIn(50,75)?:if(layout.balance==SpaceBalance.PRIMARY)66 else 50
 enum class SpaceSplitAxis { HORIZONTAL, VERTICAL }
 data class SpaceSplit(val axis:SpaceSplitAxis,val primaryFraction:Float)
 fun availableSpaceCompanions(space:LumaSpace)=SpaceCompanion.entries.filterNot{
@@ -62,23 +65,26 @@ fun availableSpaceCompanions(space:LumaSpace)=SpaceCompanion.entries.filterNot{
     }
 }
 fun normalizeSpaceLayout(space:LumaSpace,layout:SpaceLayoutPreference):SpaceLayoutPreference =
-    if(layout.companion in availableSpaceCompanions(space)&&layout.companion!=SpaceCompanion.NONE)layout else SpaceLayoutPreference()
+    if(layout.companion in availableSpaceCompanions(space)&&layout.companion!=SpaceCompanion.NONE)
+        layout.copy(primaryPercent=layout.primaryPercent?.coerceIn(50,75)) else SpaceLayoutPreference()
 
 fun restoreSpaceLayouts(raw:String?):Map<LumaSpace,SpaceLayoutPreference>{
     if(raw==null||raw.length>1024)return emptyMap()
     return raw.split(';').mapNotNull{entry->
         val parts=entry.split(':')
-        if(parts.size!=3)return@mapNotNull null
+        if(parts.size !in 3..4)return@mapNotNull null
         val space=LumaSpace.entries.firstOrNull{it.name==parts[0]}?:return@mapNotNull null
         val companion=SpaceCompanion.entries.firstOrNull{it.name==parts[1]}?:return@mapNotNull null
         val balance=SpaceBalance.entries.firstOrNull{it.name==parts[2]}?:return@mapNotNull null
-        space to normalizeSpaceLayout(space,SpaceLayoutPreference(companion,balance))
+        val ratio=if(parts.size==4){parts[3].toIntOrNull()?.takeIf{it in 50..75}?:return@mapNotNull null}else null
+        space to normalizeSpaceLayout(space,SpaceLayoutPreference(companion,balance,ratio))
     }.toMap().filterValues{it.companion!=SpaceCompanion.NONE}
 }
 fun encodeSpaceLayouts(layouts:Map<LumaSpace,SpaceLayoutPreference>):String =
     LumaSpace.entries.mapNotNull{space->
         val value=normalizeSpaceLayout(space,layouts[space]?:SpaceLayoutPreference())
-        if(value.companion==SpaceCompanion.NONE)null else "${space.name}:${value.companion.name}:${value.balance.name}"
+        if(value.companion==SpaceCompanion.NONE)null else "${space.name}:${value.companion.name}:${value.balance.name}"+
+            (value.primaryPercent?.let{":$it"}?:"")
     }.joinToString(";")
 
 /** Keep sufficient room for both panes; active guidance and large fonts take precedence. */
@@ -96,7 +102,7 @@ fun resolveSpaceSplit(space:LumaSpace,preference:SpaceLayoutPreference,w:Float,h
     val minimumPrimary=if(map){if(horizontal)430f else 380f}else 300f
     val minimumCompanion=if(horizontal)224f else 180f
     if(span<minimumPrimary+minimumCompanion)return null
-    val fraction=if(preference.balance==SpaceBalance.PRIMARY).66f else .50f
+    val fraction=requestedSpacePrimaryPercent(preference)/100f
     val primary=(span*fraction).coerceIn(minimumPrimary,span-minimumCompanion)
     return SpaceSplit(axis,primary/span)
 }
@@ -106,4 +112,21 @@ fun spaceSurfaceSwipeAllowed(order:List<LumaSpace>,index:Int,layouts:Map<LumaSpa
     return space in setOf(LumaSpace.ROAD,LumaSpace.VEHICLE,LumaSpace.FINANCE)&&
         layouts[space]?.companion!=SpaceCompanion.MEDIA&&
         order.getOrNull(index-1)!=LumaSpace.NAVIGATION&&order.getOrNull(index+1)!=LumaSpace.NAVIGATION
+}
+
+/** Absolute insertion into a draft only. No wrap and no missing/duplicate identities. */
+fun moveSpaceTo(order:List<LumaSpace>,space:LumaSpace,target:LumaSpace):List<LumaSpace>{
+    val safe=restoreSpaceOrder(order.joinToString(","){it.name})
+    val from=safe.indexOf(space);val to=safe.indexOf(target)
+    if(from<0||to<0||from==to)return safe
+    return safe.toMutableList().apply{add(to,removeAt(from))}
+}
+
+/** Drag coordinates and visible row centers share the LazyColumn coordinate space.
+ * Disabled/offscreen rows are never inferred; arrows cover the remainder. */
+fun spaceDropTarget(order:List<LumaSpace>,visibleCenters:Map<LumaSpace,Float>,pointerCenter:Float,original:LumaSpace):LumaSpace{
+    if(!pointerCenter.isFinite()||original !in order)return original
+    return order.filter{visibleCenters[it]?.isFinite()==true}
+        .minWithOrNull(compareBy<LumaSpace>{kotlin.math.abs(visibleCenters.getValue(it)-pointerCenter)}
+            .thenBy{if(it==original)0 else 1})?:original
 }

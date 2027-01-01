@@ -4,6 +4,8 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.ui.test.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -130,6 +132,14 @@ class VisualAuditScreenshotTest {
         }
     }
 
+    private fun openSpaceEditor(){
+        compose.onNodeWithTag("space-edit").assertIsEnabled().performClick()
+        if(compose.onAllNodesWithText("I am parked").fetchSemanticsNodes().isNotEmpty())
+            compose.onNodeWithText("I am parked").performClick()
+        compose.onNodeWithTag("space-editor").assertIsDisplayed()
+        compose.onNodeWithTag("space-layout-preview").assertIsDisplayed()
+    }
+
     @Test fun captureCustomSpaces(){
         for(style in listOf("EXPRESSIVE","RETRO","GLASS")){
             applyStyle(style)
@@ -145,6 +155,35 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
                 assertMapFallback()
                 snap("spaces_navigation_custom_$style")
+                openSpaceEditor()
+                snap("spaces_editor_order_$style")
+                if(Build.VERSION.SDK_INT==28){
+                    // Real pointer drag across a visible neighbor. It only changes the draft.
+                    compose.onNodeWithTag("space-order-list").performScrollToNode(hasTestTag("space-order-drag-COCKPIT"))
+                    compose.onNodeWithTag("space-order-drag-COCKPIT").performTouchInput{
+                        swipe(start=center,end=Offset(center.x,center.y-126f),durationMillis=500)
+                    }
+                    compose.waitForIdle()
+                    val first=compose.onNodeWithTag("space-order-row-COCKPIT").fetchSemanticsNode().boundsInRoot
+                    val second=compose.onNodeWithTag("space-order-row-NAVIGATION").fetchSemanticsNode().boundsInRoot
+                    check(first.top<second.top){"Drag should move Cockpit before Navigation in the unsaved draft"}
+                    check(prefs.getString("spaces_landscape_v1_order",null)==null){"Drag must not commit preferences"}
+                }
+                compose.onNodeWithTag("space-cancel").performClick()
+                compose.onNodeWithTag("space-editor").assertDoesNotExist()
+                openSpaceEditor()
+                compose.onNodeWithTag("space-editor-layout").performClick()
+                compose.onNodeWithTag("space-layout-inspector").performScrollToNode(hasTestTag("space-layout-size"))
+                compose.onNodeWithTag("space-layout-size").assertIsDisplayed().performSemanticsAction(SemanticsActions.SetProgress){
+                    check(it(70f)){"Resize action not handled"}
+                }
+                snap("spaces_editor_layout_$style")
+                compose.onNodeWithTag("space-save").performClick()
+                compose.onNodeWithTag("space-editor").assertDoesNotExist()
+                val key=if(Build.VERSION.SDK_INT==28)"spaces_landscape_v1_layouts" else "spaces_portrait_v1_layouts"
+                check(prefs.getString(key,null)?.contains("NAVIGATION:MEDIA:EVEN:70")==true){"Explicit Save must persist custom ratio"}
+                assertCustomSpaceLayout("NAVIGATION")
+                assertMapFallback()
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
                 compose.onNodeWithTag("space-next").performClick()
