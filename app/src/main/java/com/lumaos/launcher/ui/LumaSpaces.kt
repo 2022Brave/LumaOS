@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -88,32 +90,42 @@ import java.util.Locale
             val selected=order[pager.currentPage.coerceIn(order.indices)]
             val theme=LocalShellStyle.current
             val scheme=MaterialTheme.colorScheme
-            // A quiet, dedicated selector: accessible buttons remain available without a swipe.
-            Row(Modifier.fillMaxWidth().heightIn(min=56.dp).background(
+            // Keep the whole title available on compact displays, including large font settings.
+            // Arrows and Map/Edit remain independent accessible actions.
+            BoxWithConstraints(Modifier.fillMaxWidth().background(
                 if(theme==ShellStyle.RETRO)scheme.surfaceContainerLowest else scheme.surfaceContainer
-            ).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
-                TextButton(onClick={go(pager.currentPage-1)},enabled=pager.currentPage>0,
-                    modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).testTag("space-previous").semantics{contentDescription="Previous space"}){Text("‹")}
-                Column(Modifier.weight(1f).heightIn(min=56.dp).testTag("space-swipe-region")
-                    .draggable(
-                        state=rememberDraggableState{delta->drag+=delta/density*direction},
-                        orientation=Orientation.Horizontal,
-                        onDragStarted={drag=0f},
-                        onDragStopped={velocity->
-                            val step=spaceSwipeStep(drag,velocity/density*direction)
-                            drag=0f
-                            go(spaceTarget(pager.currentPage,step,order.size))
-                        }
-                    ),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                    Text(if(theme==ShellStyle.RETRO)selected.label.uppercase(Locale.ROOT)else selected.label,
-                        style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis,
-                        color=scheme.onSurface,modifier=Modifier.testTag("space-title-${selected.name}"))
-                    Text("${pager.currentPage+1} / ${order.size}",style=MaterialTheme.typography.labelSmall,color=scheme.onSurfaceVariant)
+            ).padding(horizontal=4.dp)){
+                val narrow=maxWidth<460.dp||LocalDensity.current.fontScale>1.2f&&maxWidth<640.dp
+                val dragState=rememberDraggableState{delta->drag+=delta/density*direction}
+                val selector:@Composable RowScope.()->Unit={
+                    IconButton(onClick={go(pager.currentPage-1)},enabled=pager.currentPage>0,
+                        modifier=Modifier.size(48.dp).testTag("space-previous").semantics{contentDescription="Previous space"}){Text("‹",style=MaterialTheme.typography.headlineMedium)}
+                    Column(Modifier.weight(1f).heightIn(min=56.dp).testTag("space-swipe-region")
+                        .draggable(state=dragState,orientation=Orientation.Horizontal,onDragStarted={drag=0f},
+                            onDragStopped={velocity->
+                                val step=spaceSwipeStep(drag,velocity/density*direction)
+                                drag=0f
+                                go(spaceTarget(pager.currentPage,step,order.size))
+                            }),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                        Text(if(theme==ShellStyle.RETRO)selected.label.uppercase(Locale.ROOT)else selected.label,
+                            style=MaterialTheme.typography.titleMedium,maxLines=if(narrow)2 else 1,
+                            textAlign=TextAlign.Center,overflow=TextOverflow.Ellipsis,color=scheme.onSurface,
+                            modifier=Modifier.testTag("space-title-${selected.name}").padding(horizontal=4.dp))
+                        Text("${pager.currentPage+1} / ${order.size}",style=MaterialTheme.typography.labelSmall,color=scheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick={go(pager.currentPage+1)},enabled=pager.currentPage<order.lastIndex,
+                        modifier=Modifier.size(48.dp).testTag("space-next").semantics{contentDescription="Next space"}){Text("›",style=MaterialTheme.typography.headlineMedium)}
                 }
-                TextButton(onClick={go(pager.currentPage+1)},enabled=pager.currentPage<order.lastIndex,
-                    modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).testTag("space-next").semantics{contentDescription="Next space"}){Text("›")}
-                TextButton(onClick=onOpenMap,modifier=Modifier.heightIn(min=48.dp).testTag("space-open-map")){Text("Map")}
-                TextButton(onClick={startEdit()},enabled=!editBlocked,modifier=Modifier.heightIn(min=48.dp).testTag("space-edit")){Text("Edit")}
+                val actions:@Composable RowScope.()->Unit={
+                    TextButton(onClick=onOpenMap,modifier=Modifier.heightIn(min=48.dp).testTag("space-open-map")){Text("Map")}
+                    TextButton(onClick={startEdit()},enabled=!editBlocked,modifier=Modifier.heightIn(min=48.dp).testTag("space-edit")){Text("Edit")}
+                }
+                if(narrow)Column(Modifier.fillMaxWidth().testTag("space-selector-compact")){
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,content=selector)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically,content=actions)
+                }else Row(Modifier.fillMaxWidth().testTag("space-selector-wide"),verticalAlignment=Alignment.CenterVertically){
+                    selector();actions()
+                }
             }
             // Guidance occupies a stable band outside the pager when any non-map Space is selected.
             if(navigationActive&&selected!=LumaSpace.NAVIGATION)guidance()
@@ -158,42 +170,83 @@ import java.util.Locale
         dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})
 }
 
-/** Readout layouts use an instrument band in VFD, an asymmetric hierarchy in Expressive,
- * and a single static optical plane in Glass. No decorative synthetic data or capture. */
+/** One coherent hierarchy, three native instrument compositions; no invented metrics. */
 @Composable internal fun SpaceReadouts(primary:Pair<String,String>,secondary:List<Pair<String,String>>,detail:String,actionLabel:String,actionEnabled:Boolean=true,onAction:()->Unit){
     val theme=LocalShellStyle.current
     val c=MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)){
-        val wide=maxWidth>=540.dp&&maxHeight>=220.dp
-        val main:@Composable ()->Unit={
-            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-                Text(primary.first,style=MaterialTheme.typography.displaySmall,color=c.onSurface)
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=8.dp)){
+        val roomy=maxWidth>=540.dp&&LocalDensity.current.fontScale<=1.2f
+        val hero:@Composable (Modifier)->Unit={m->
+            Column(m,verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(primary.second,style=MaterialTheme.typography.titleMedium,color=c.onSurfaceVariant)
+                Text(primary.first,style=MaterialTheme.typography.displaySmall,
+                    color=if(theme==ShellStyle.RETRO)c.primary else c.onSurface)
                 Text(detail,style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
                 LumaAction(actionLabel,onAction,Modifier.heightIn(min=56.dp),enabled=actionEnabled,primary=true)
             }
         }
-        val metrics:@Composable ()->Unit={
-            Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-                secondary.forEach{(value,label)->
-                    Column{
-                        Text(value,style=MaterialTheme.typography.headlineMedium,color=c.onSurface)
-                        Text(label,style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
-                        if(theme==ShellStyle.RETRO)HorizontalDivider()
+        val metric:@Composable (Pair<String,String>,Modifier)->Unit={reading,m->
+            Column(m,verticalArrangement=Arrangement.spacedBy(2.dp)){
+                Text(reading.first,style=MaterialTheme.typography.headlineMedium,color=c.onSurface)
+                Text(reading.second,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+            }
+        }
+        val matrix:@Composable (Modifier)->Unit={m->
+            Column(m,verticalArrangement=Arrangement.spacedBy(16.dp)){
+                if(roomy){
+                    for(pair in secondary.chunked(2))Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        for(reading in pair)metric(reading,Modifier.weight(1f))
+                        if(pair.size<2)Spacer(Modifier.weight(1f))
+                    }
+                }else for(reading in secondary)metric(reading,Modifier.fillMaxWidth())
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("space-readouts-${theme.name}"),
+            verticalArrangement=Arrangement.spacedBy(16.dp)){
+            when(theme){
+                ShellStyle.RETRO->{
+                    // Receiver: full-width numeric bus, horizontal instrument rules, right-aligned values.
+                    Column(Modifier.fillMaxWidth().background(c.surfaceContainerLowest).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        hero(Modifier.fillMaxWidth())
+                        HorizontalDivider(color=c.outlineVariant)
+                        for(reading in secondary){
+                            Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text(reading.second,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
+                                Spacer(Modifier.width(8.dp))
+                                Text(reading.first,style=MaterialTheme.typography.titleMedium,color=c.primary,textAlign=TextAlign.End)
+                            }
+                            HorizontalDivider(color=c.outlineVariant)
+                        }
+                    }
+                }
+                ShellStyle.EXPRESSIVE->{
+                    // One filled asymmetric priority plane; secondary data is unboxed.
+                    val priority:@Composable (Modifier)->Unit={m->
+                        Surface(m,shape=RoundedCornerShape(topStart=24.dp,topEnd=8.dp,bottomEnd=24.dp,bottomStart=24.dp),color=c.surfaceContainerHigh){
+                            hero(Modifier.padding(16.dp))
+                        }
+                    }
+                    if(roomy)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(20.dp),verticalAlignment=Alignment.CenterVertically){
+                        priority(Modifier.weight(1.18f))
+                        matrix(Modifier.weight(1f).padding(vertical=8.dp))
+                    }else{
+                        priority(Modifier.fillMaxWidth())
+                        matrix(Modifier.fillMaxWidth().padding(horizontal=8.dp))
+                    }
+                }
+                ShellStyle.GLASS->{
+                    // Dark open stage with one lens for supporting metrics, no opaque hero card.
+                    val lens:@Composable (Modifier)->Unit={m->LumaSurface(m,useOptics=false){matrix(Modifier.fillMaxWidth().padding(16.dp))}}
+                    if(roomy)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp),verticalAlignment=Alignment.CenterVertically){
+                        hero(Modifier.weight(1.1f).padding(horizontal=12.dp,vertical=16.dp))
+                        lens(Modifier.weight(1f))
+                    }else{
+                        hero(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp))
+                        lens(Modifier.fillMaxWidth())
                     }
                 }
             }
         }
-        val body:@Composable ()->Unit={
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-                if(wide) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp)){
-                    Box(Modifier.weight(if(theme==ShellStyle.EXPRESSIVE)1.45f else 1f)){main()}
-                    Box(Modifier.weight(1f)){metrics()}
-                }else{main();metrics()}
-            }
-        }
-        if(theme==ShellStyle.RETRO)Box(Modifier.fillMaxSize().background(c.surfaceContainerLowest)){body()}
-        else LumaSurface(Modifier.fillMaxSize(),useOptics=false){body()}
     }
 }
 

@@ -435,10 +435,11 @@ class MainActivity:ComponentActivity(){
     val mapPresentation by rememberUpdatedState(presentation)
     val mapPin by rememberUpdatedState<(Coordinates)->Unit>({point->saving=Destination("Map pin","",point)})
     val reviewForMap by rememberUpdatedState(visibleReview)
+    val unavailableUiOwned by rememberUpdatedState(modernShell&&(page=="Cockpit"||((page=="Map"||page=="Spaces")&&visibleReview==null)))
     val sharedMap=remember{movableContentOf<Modifier>{m->
         val live=mapPresentation
         val route=live.native.value
-        ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin,destinationReview=reviewForMap)
+        ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin,destinationReview=reviewForMap,unavailableUiOwnedByOverlay=unavailableUiOwned)
     }}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&visibleReview==null&&saving==null&&editing==null&&deleting==null
     var immersive by remember{mutableStateOf(false)}
@@ -563,7 +564,8 @@ class MainActivity:ComponentActivity(){
                                                 modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth(),
                                                 allowSave=googleReviewId==null,guidanceAvailable=baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY)
                                             else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},
-                                                driveCanvasLayout,true,externalActive=externalActive,driveMode=true,onRetry=vm::retryFailedRoute)
+                                                driveCanvasLayout,true,externalActive=externalActive,driveMode=true,onRetry=vm::retryFailedRoute,
+                                                unavailable=baseMaps.takeIf{it.availability!=GoogleMapAvailability.READY})
                                         }
                                         LumaSpace.COCKPIT->BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)){
                                             val wide=maxWidth>=500.dp&&maxHeight>=220.dp
@@ -639,7 +641,8 @@ class MainActivity:ComponentActivity(){
                                         V4DriveOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},driveCanvasLayout,!fullScreen,media,{page="Music"},externalActive=externalActive,
                                             rightHandDrive=cockpit.mapFirst,mediaLayout=driveMediaLayout,
                                             telemetry=DriveTelemetry(obd.value(0x0C,now.longValue),obd.value(0x05,now.longValue),
-                                                instantFuelEconomy(obd.value(0x0D,now.longValue),obd.value(0x5E,now.longValue)),costPerKm),onRetry=vm::retryFailedRoute,referenceHeight=referenceHeight)
+                                                instantFuelEconomy(obd.value(0x0D,now.longValue),obd.value(0x5E,now.longValue)),costPerKm),onRetry=vm::retryFailedRoute,referenceHeight=referenceHeight,
+                                            unavailable=baseMaps.takeIf{it.availability!=GoogleMapAvailability.READY})
                                         }
                                     }
                                 }
@@ -689,6 +692,12 @@ class MainActivity:ComponentActivity(){
                             }
                             "Map"->if(modernShell)Box(Modifier.fillMaxSize()){
                                 sharedMap(Modifier.fillMaxSize())
+                                val showRecovery=recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen&&visibleReview==null
+                                val recoveryPanel:@Composable (Modifier)->Unit={m->
+                                    V4Glass(m){
+                                        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Resume "+recovery?.name.orEmpty(),Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick={resumeGoogleRecovery()},enabled=valid!=null){Text("Resume")};TextButton(onClick=vm::discardRecovery){Text("Discard")}}
+                                    }
+                                }
                                 val overlayPadding=if(fullScreen)32.dp else 80.dp
                                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(bottom=overlayPadding)){
                                     val review=visibleReview
@@ -697,13 +706,11 @@ class MainActivity:ComponentActivity(){
                                         onSave={if(googleReviewId==null)saving=review},onClose={mapReview=null;googleReviewId=null},
                                         modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth(),
                                         allowSave=googleReviewId==null,guidanceAvailable=baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY)
-                                    else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive,onRetry=vm::retryFailedRoute)
+                                    else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},canvasLayout,!fullScreen,externalActive=externalActive,onRetry=vm::retryFailedRoute,
+                                        unavailable=baseMaps.takeIf{it.availability!=GoogleMapAvailability.READY},
+                                        unavailableExtra={if(showRecovery)recoveryPanel(Modifier.fillMaxWidth())})
                                 }
-                                if(recovery!=null&&native.route==null&&!native.busy&&!externalActive&&!fullScreen&&visibleReview==null){
-                                    V4Glass(Modifier.align(Alignment.Center).padding(16.dp)){
-                                        Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Resume "+recovery?.name.orEmpty(),Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis);TextButton(onClick={resumeGoogleRecovery()},enabled=valid!=null){Text("Resume")};TextButton(onClick=vm::discardRecovery){Text("Discard")}}
-                                    }
-                                }
+                                if(showRecovery&&baseMaps.availability==GoogleMapAvailability.READY)recoveryPanel(Modifier.align(Alignment.Center).padding(16.dp))
                             }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(2.dp)){
                                 if(recovery!=null&&native.route==null&&!native.busy&&!externalActive){
                                     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),verticalAlignment=Alignment.CenterVertically){

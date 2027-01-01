@@ -77,7 +77,11 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
 }
 data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val economy:Double?=null,val historicalCostPerKm:Double?=null)
 
-@Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null,telemetry:DriveTelemetry=DriveTelemetry(rpm,coolant),onRetry:(()->Unit)?=null){
+@Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null,telemetry:DriveTelemetry=DriveTelemetry(rpm,coolant),onRetry:(()->Unit)?=null,unavailable:BaseMapController?=null,unavailableExtra:@Composable (()->Unit)?=null){
+    if(unavailable!=null){
+        UnavailableMapInstrument(unavailable,native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,modifier,externalActive,driveMode,onRetry,unavailableExtra)
+        return
+    }
     BoxWithConstraints(modifier.fillMaxSize()){
         val active=native.route!=null||native.busy||native.error!=null||guidance!=null||externalActive
         val c=MaterialTheme.colorScheme
@@ -177,17 +181,66 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
         }
     }
 }
+/** When Google cannot render, fixed readable regions replace floating map overlays.
+ * The underlying ProviderMap slot stays mounted; no fake map or route is rendered.
+ * Existing canvas preferences apply again immediately after provider recovery. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun UnavailableMapInstrument(
+    controller:BaseMapController,native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,
+    onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,
+    modifier:Modifier,externalActive:Boolean,driveMode:Boolean,onRetry:(()->Unit)?,extra:@Composable (()->Unit)?
+){
+    val c=MaterialTheme.colorScheme
+    val active=native.route!=null||native.busy||native.error!=null||guidance!=null||externalActive
+    val showSpeed=(active||driveMode)&&layout.isVisible(CanvasWidget.SPEED)
+    val showJourney=native.route!=null&&layout.isVisible(CanvasWidget.JOURNEY)
+    BoxWithConstraints(modifier.fillMaxSize().testTag("unavailable-map-instrument")){
+        val beside=maxWidth>=340.dp||(maxWidth>=260.dp&&maxHeight<260.dp)
+        val compact=maxHeight<320.dp
+        val gauge:@Composable ()->Unit={
+            V4Gauge(speed,180f,"km/h",Modifier.size(if(compact)96.dp else 116.dp)
+                .testTag(if(driveMode)"drive-speed" else "map-speed"))
+        }
+        val message:@Composable ()->Unit={
+            Column(Modifier.fillMaxWidth().testTag("google-map-status-panel"),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Text("Google Maps unavailable",style=MaterialTheme.typography.titleMedium,color=c.onSurface)
+                Text(controller.availability.message,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+                LumaAction("Retry Google Maps",controller::retry,Modifier.heightIn(min=48.dp).testTag("google-map-retry"))
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)){
+            if(active)V4Turn(native,guidance,onSearch,onStop,Modifier.fillMaxWidth(),externalActive,onRetry)
+            if(showJourney)V4Journey(native,Modifier.fillMaxWidth(),showSpeed=showSpeed,speed=speed,driveMode=driveMode)
+            if(beside){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.weight(1f)){message()}
+                    if(showSpeed&&!showJourney)gauge()
+                }
+            }else{
+                if(showSpeed&&!showJourney)Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){gauge()}
+                message()
+            }
+            if(!active&&controlsVisible)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                LumaAction("Find destination",onSearch,Modifier.heightIn(min=48.dp).testTag("v4-find-destination"),primary=true)
+                LumaAction("Saved places",onSaved,Modifier.heightIn(min=48.dp))
+            }
+            extra?.invoke()
+        }
+    }
+}
+
 /** A reserved media region prevents the transport from covering the map's editable guidance widgets.
  * The native map stays below both regions and is never recreated for media changes. */
 @Composable fun V4DriveOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,
     onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,media:MediaSnapshot,onMusic:()->Unit,
-    modifier:Modifier=Modifier,externalActive:Boolean=false,rpm:Float?=null,coolant:Float?=null,rightHandDrive:Boolean=true,mediaLayout:DriveMediaLayout=DriveMediaLayout(),telemetry:DriveTelemetry=DriveTelemetry(rpm,coolant),onRetry:(()->Unit)?=null,referenceHeight:Float?=null){
+    modifier:Modifier=Modifier,externalActive:Boolean=false,rpm:Float?=null,coolant:Float?=null,rightHandDrive:Boolean=true,mediaLayout:DriveMediaLayout=DriveMediaLayout(),telemetry:DriveTelemetry=DriveTelemetry(rpm,coolant),onRetry:(()->Unit)?=null,referenceHeight:Float?=null,unavailable:BaseMapController?=null){
     BoxWithConstraints(modifier.fillMaxSize().testTag("v4-drive-overlay")){
         val region=resolveDriveMediaRegion(maxWidth.value,referenceHeight?:maxHeight.value,mediaLayout,rightHandDrive)
         val side=region.side
         val presentation=resolveDriveMediaPresentation(region,maxHeight.value,mediaLayout)
         val map:@Composable (Modifier)->Unit={m->
-            V4MapOverlay(native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,m,externalActive,true,rpm,coolant,telemetry,onRetry)
+            V4MapOverlay(native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,m,externalActive,true,rpm,coolant,telemetry,onRetry,unavailable)
         }
         val player:@Composable (Modifier)->Unit={m->
             if(presentation==DriveMediaPresentation.STACKED&&media.packageName!=null){

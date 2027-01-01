@@ -101,6 +101,15 @@ class VisualAuditScreenshotTest {
         compose.onNodeWithTag(tag).performClick()
     }
 
+    private fun assertMapFallback(expectSpeed:Boolean=true) {
+        if(BuildConfig.MAPS_CONFIGURED)return
+        compose.onNodeWithTag("google-map-unavailable").assertIsDisplayed()
+        val retry=compose.onNodeWithTag("google-map-retry").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        if(!expectSpeed)return
+        val gauge=compose.onNodeWithTag("drive-speed").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        check(retry.right<=gauge.left||gauge.right<=retry.left||retry.bottom<=gauge.top||gauge.bottom<=retry.top){"Map retry must not overlap speed"}
+    }
+
     @Test fun captureThemesForVisualAudit() {
         for (style in listOf("EXPRESSIVE", "RETRO", "GLASS")) {
             applyStyle(style, "DARK")
@@ -114,6 +123,8 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("home-Spaces").performClick()
                 compose.onNodeWithTag("luma-spaces").assertIsDisplayed()
                 compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
+                assertMapFallback()
+                snap("spaces_navigation_$style")
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
                 compose.onNodeWithTag("space-speed").assertIsDisplayed()
@@ -121,7 +132,7 @@ class VisualAuditScreenshotTest {
                 if(Build.VERSION.SDK_INT==28){
                     compose.onNodeWithTag("space-swipe-region").performTouchInput{swipeLeft()}
                 }else compose.onNodeWithTag("space-next").performClick()
-                compose.onNodeWithTag("space-title-ROAD").assertIsDisplayed()
+                compose.onNodeWithTag("space-title-ROAD").assertIsDisplayed().assertTextEquals(if(style=="RETRO")"ROAD INTELLIGENCE" else "Road Intelligence")
                 snap("spaces_road_$style")
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-VEHICLE").assertIsDisplayed()
@@ -141,6 +152,7 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("v4-drive").assertIsDisplayed()
                 compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
                 compose.onNodeWithTag("drive-speed").assertIsDisplayed()
+                assertMapFallback()
                 snap("drive_$style")
 
                 compose.onNodeWithContentDescription("Home").performClick()
@@ -153,7 +165,7 @@ class VisualAuditScreenshotTest {
                 if (BuildConfig.MAPS_CONFIGURED) {
                     compose.onNodeWithTag("live-map").assertIsDisplayed()
                 } else {
-                    compose.onNodeWithTag("google-map-unavailable").assertIsDisplayed()
+                    assertMapFallback(expectSpeed=false)
                 }
                 snap("map_$style")
 

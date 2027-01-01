@@ -3,6 +3,8 @@ package com.lumaos.launcher
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -30,14 +32,17 @@ class TripReplayRegressionTest {
         var style by mutableStateOf(ShellStyle.RETRO)
         compose.setContent{
             LumaTheme(0,true,style){
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(12.dp)){RelativeTripReplay(trace)}
+                key(style){Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(12.dp).verticalScroll(rememberScrollState())){RelativeTripReplay(trace)}}
             }
         }
         for(theme in ShellStyle.entries){
             compose.runOnIdle{style=theme}
             compose.onNodeWithTag("relative-trip-replay").assertIsDisplayed()
-            compose.onNodeWithTag("trip-replay-scrub").performSemanticsAction(SemanticsActions.SetProgress){it(3f)}
-            compose.onNodeWithText("Sample 4/5",substring=true).assertIsDisplayed()
+            compose.onNodeWithTag("trip-replay-scrub").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress){it(3f)}
+            compose.onNodeWithText("Sample 4/5",substring=true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("trace-spatial-summary").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("trip-radius-100").performScrollTo().performClick()
+            compose.onNodeWithText("4 recorded samples within 100 m").performScrollTo().assertIsDisplayed()
             compose.waitForIdle()
             val instrumentation=InstrumentationRegistry.getInstrumentation()
             instrumentation.waitForIdleSync()

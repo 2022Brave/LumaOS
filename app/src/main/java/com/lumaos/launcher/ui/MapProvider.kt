@@ -67,7 +67,7 @@ class BaseMapController(context:Context){
     fun fail(reason:String){loaded=false;failure=reason}
 }
 
-@Composable fun ProviderMap(controller:BaseMapController,fix:Fix?,route:DrivingRoute?,modifier:Modifier,progress:Progress?,onPin:(Coordinates)->Unit,destinationReview:Destination?=null){
+@Composable fun ProviderMap(controller:BaseMapController,fix:Fix?,route:DrivingRoute?,modifier:Modifier,progress:Progress?,onPin:(Coordinates)->Unit,destinationReview:Destination?=null,unavailableUiOwnedByOverlay:Boolean=false){
     val attempt=controller.attempt
     val slotToken=remember{Any()}
     val slotModifier=modifier.semantics{this[MapSlotIdentity]=System.identityHashCode(slotToken)}
@@ -82,6 +82,7 @@ class BaseMapController(context:Context){
     }else{
         BoxWithConstraints(slotModifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .testTag("google-map-unavailable")){
+            if(!unavailableUiOwnedByOverlay){
             val portraitStack=maxWidth<520.dp&&maxHeight>=340.dp
             val landscapeWide=maxWidth>=520.dp&&maxHeight<460.dp
             val compact=maxHeight<300.dp||portraitStack
@@ -98,6 +99,7 @@ class BaseMapController(context:Context){
                 Text("Google Maps unavailable",style=if(compact)MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                 Text(controller.availability.message,style=if(compact)MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)
                 LumaAction("Retry Google Maps",controller::retry,modifier=Modifier.testTag("google-map-retry"))
+            }
             }
         }
     }

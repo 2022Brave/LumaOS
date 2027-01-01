@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
@@ -359,9 +361,13 @@ private fun tripDuration(ms:Long):String{
 }
 
 /** Historic samples, not a live map. No interpolation, timer or animation. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun RelativeTripReplay(trace:TripTrace){
     if(!trace.valid())return
     var sample by remember(trace){mutableIntStateOf(0)}
+    var inspectRadius by remember(trace){mutableStateOf<Int?>(null)}
+    val summary=remember(trace){traceSpatialSummary(trace)}?:return
+    val within=remember(trace,sample,inspectRadius){inspectRadius?.let{traceSamplesWithinRadius(trace,sample,it.toDouble())}}
     val c=MaterialTheme.colorScheme
     val points=trace.points
     val minX=remember(trace){points.minOf{it.eastM}}
@@ -371,11 +377,22 @@ private fun tripDuration(ms:Long):String{
     Column(Modifier.fillMaxWidth().testTag("relative-trip-replay"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("Recorded GPS path · schematic",style=MaterialTheme.typography.titleMedium)
         Text("Historical samples only. Breaks mark unknown movement; no map or turn guidance.",style=MaterialTheme.typography.bodySmall)
-        Canvas(Modifier.fillMaxWidth().height(188.dp).background(c.surfaceContainerLow).semantics{contentDescription="Relative path; selected sample ${sample+1} of ${points.size}"}){
+        Canvas(Modifier.fillMaxWidth().height(188.dp).background(c.surfaceContainerLow).clipToBounds().semantics{contentDescription="Relative path; selected sample ${sample+1} of ${points.size}"}){
             val inset=16.dp.toPx()
             val spanX=(maxX-minX).coerceAtLeast(1.0);val spanY=(maxY-minY).coerceAtLeast(1.0)
             val scale=minOf((size.width-2*inset).coerceAtLeast(1f)/spanX,(size.height-2*inset).coerceAtLeast(1f)/spanY)
             fun position(p:TripTracePoint)=Offset((size.width/2+(p.eastM-(minX+maxX)/2)*scale).toFloat(),(size.height/2-(p.northM-(minY+maxY)/2)*scale).toFloat())
+            inspectRadius?.let{radius->
+                val radiusPx=(radius*scale).toFloat()
+                val centre=position(points[sample])
+                drawCircle(c.primary.copy(alpha=.12f),radiusPx,centre)
+                drawCircle(c.primary.copy(alpha=.75f),radiusPx,centre,style=Stroke(1.5.dp.toPx()))
+                val radiusSquared=radius.toDouble()*radius
+                for(point in points){
+                    val dx=point.eastM-points[sample].eastM;val dy=point.northM-points[sample].northM
+                    if(dx*dx+dy*dy<=radiusSquared)drawCircle(c.primary.copy(alpha=.7f),2.dp.toPx(),position(point))
+                }
+            }
             for(i in 1 until points.size){
                 if(!points[i].breakBefore)drawLine(if(i<=sample)c.primary else c.onSurfaceVariant.copy(alpha=.5f),position(points[i-1]),position(points[i]),strokeWidth=3.dp.toPx())
             }
@@ -384,6 +401,19 @@ private fun tripDuration(ms:Long):String{
         }
         LumaSlider(sample.toFloat(),{sample=it.roundToInt().coerceIn(points.indices)},0f..points.lastIndex.toFloat(),"Recorded sample",Modifier.fillMaxWidth().testTag("trip-replay-scrub"))
         Text("Sample ${sample+1}/${points.size} · ${tripDuration(points[sample].elapsedMs)} since first sample",style=MaterialTheme.typography.bodyMedium)
+        Text("Connected sample path: "+(summary.connectedPathMetres?.let{String.format(Locale.getDefault(),"%.0f m",it)}?:"—")+" · ${summary.segmentCount} recorded segments",
+            style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,modifier=Modifier.testTag("trace-spatial-summary"))
+        Text("Inspect around selected sample",style=MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            listOf(50,100,250).forEach{radius->
+                FilterChip(selected=inspectRadius==radius,onClick={inspectRadius=if(inspectRadius==radius)null else radius},
+                    label={Text("$radius m")},modifier=Modifier.heightIn(min=48.dp).testTag("trip-radius-$radius"))
+            }
+        }
+        inspectRadius?.let{radius->
+            Text(within?.let{"$it recorded samples within $radius m"}?:"Area measurement unavailable",style=MaterialTheme.typography.bodyMedium,modifier=Modifier.testTag("trip-radius-count"))
+            Text("Relative positions only; sample count is not travel time, traffic or a road condition.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        }
         if(trace.truncated)Text("Partial path: recording limit reached.",color=c.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
     }
 }
