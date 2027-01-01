@@ -48,10 +48,14 @@ val palettes=listOf(
     Palette("Retro Amber",0xff140e05,0xff241b0d,0xff47331a,0xffffb52c,0xffffedce),
     Palette("Phosphor Green",0xff04100a,0xff0e2016,0xff234a32,0xffa1ff49,0xffe7f5db),
     Palette("Monochrome",0xff000000,0xff171717,0xff363636,0xffd9d9d9,0xfff5f5f5),
-    Palette("Electric Midnight",0xff08091c,0xff141843,0xff25244b,0xff00dfff,0xfff4f6ff)
+    Palette("Electric Midnight",0xff08091c,0xff141843,0xff25244b,0xff00dfff,0xfff4f6ff),
+    Palette("Liquid Chrome",0xff070a12,0xff1a386b,0xff4c82c4,0xffa4cef0,0xfff5faff),
+    Palette("Silk Phosphor",0xff04130f,0xff0d4c3b,0xff1c9970,0xff7ce0b6,0xffeefff7),
+    Palette("Acid Cream",0xff171b0c,0xff323e23,0xff50643a,0xffc5f32d,0xfffff19c),
+    Palette("Clay",0xff180c0a,0xff6b2920,0xffc85a3a,0xfff29b6a,0xfffde3ca)
 )
 val makes=listOf("Generic","Škoda","Volkswagen","Audi","BMW","Mercedes-Benz","Porsche","Lamborghini","Tata","Mahindra","Hyundai","Kia","Toyota","Honda","Maruti Suzuki")
-internal val ambientPaletteIndices=listOf(1,2,3,5,6,7,9,11,17,18,19,20)
+internal val ambientPaletteIndices=listOf(1,2,3,5,6,7,9,11,17,18,19,20,21,22,23,24)
 internal fun ambientPaletteName(index:Int)=palettes[index.coerceIn(palettes.indices)].name
 val defaultPalettes=listOf(7,0,3,8,3,9,8,4,3,8,3,9,8,8,3)
 object LumaMotion {

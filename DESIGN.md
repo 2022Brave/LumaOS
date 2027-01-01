@@ -29,3 +29,9 @@ Retro is a receiver console: shared instrument plane, functional divider keys an
 - A single moving selection lens communicates dock location; actual selection and hit bounds never wait. No copied Apple screen, icon set, colours or composition. Controls are Luma-specific, and navigation-critical input remains sharp and stable.
 - Optical source priority: explicitly owned media bitmap in stage coordinates; otherwise the owned ambient field, or static material. Refraction bends the rounded boundary along its normal with restrained dispersion. Never snapshot Google Maps, other applications, or foreground text. Keep primary actions opaque.
 - Switch glass magnifies its own track inside a clipped lens; the slider uses a shaded contact surface. Both retain native input, 56dp row targets, immediate semantic state, disabled styling and right-to-left track direction. Lite has no animated optics, GPU readback or new dependencies.
+
+## Landscape controls and vehicle directory
+- Physical receiver: shared instrument and slider bands, restrained separators, flat settings directory. Expressive: asymmetrical priority controls and engine readout, tonal actions. Water Drop: one shared material stage, restrained optical rim, sharp foreground content. The controls and directories are not separate decorative cards.
+- In Vehicle, retain freshness-checked OBD values above installation/setup actions. No gauge if engine data is unavailable; the dash is an explicit missing reading.
+- At wide widths, volume and brightness belong in the first Control Centre row. Preserve scrolling and native controls on narrower displays.
+- Liquid Chrome, Silk Phosphor, Acid Cream and Clay are optional accent presets (existing indices preserved). Retro remains a phosphor/amber instrument language; only the new Silk Phosphor preset changes its phosphor hue. No decorative full-screen moving material while driving.

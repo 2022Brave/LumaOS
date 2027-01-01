@@ -42,9 +42,9 @@ private fun contrastInk(color:Color)=if(color.luminance()>.179f)Color.Black else
 private fun darkenForLight(color:Color):Color{var c=color;repeat(20){if(c.luminance()>.16f)c=lerp(c,Color.Black,.12f)};return c}
 internal fun createLumaTokens(index: Int, dark:Boolean, style:ShellStyle):LumaTokens {
     val p=palettes[index.coerceIn(palettes.indices)]
-    val accent=if(style==ShellStyle.RETRO)when(p.name){"Phosphor Green"->Color(0xFF39FF14);"Monochrome"->Color(p.accent);else->Color(0xFFFFB000)} else Color(p.accent)
+    val accent=if(style==ShellStyle.RETRO)when(p.name){"Phosphor Green"->Color(0xFF39FF14);"Monochrome","Silk Phosphor"->Color(p.accent);else->Color(0xFFFFB000)} else Color(p.accent)
     // Dark mode is near-black for every palette; retain colour in accents and restrained surfaces.
-    val bg=when(style){ShellStyle.RETRO->if(p.name=="Phosphor Green")Color(0xff050706)else Color(0xff080705);ShellStyle.EXPRESSIVE->Color(0xff101112);ShellStyle.GLASS->lerp(Color.Black,Color(p.background),.12f)}
+    val bg=when(style){ShellStyle.RETRO->if(p.name=="Phosphor Green"||p.name=="Silk Phosphor")Color(0xff050706)else Color(0xff080705);ShellStyle.EXPRESSIVE->Color(0xff101112);ShellStyle.GLASS->lerp(Color.Black,Color(p.background),.12f)}
     val fg=if(style==ShellStyle.RETRO)lerp(Color.White,accent,.16f)else lerp(Color.White,Color(p.text),.18f)
     val surface=when(style){ShellStyle.RETRO->lerp(bg,accent,.055f);ShellStyle.EXPRESSIVE->lerp(Color(0xff242628),accent,.08f);ShellStyle.GLASS->lerp(Color(0xff151719),accent,.10f)}
     val container=lerp(surface,accent,if(style==ShellStyle.EXPRESSIVE).24f else if(style==ShellStyle.GLASS).15f else .08f)

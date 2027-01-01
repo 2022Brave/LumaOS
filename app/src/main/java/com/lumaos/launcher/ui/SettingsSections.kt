@@ -39,7 +39,7 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
             val tokens=lumaTokens()
             val iconShape=tokens.shapes.control
             val iconFinish=when(tokens.materials.kind){
-                MaterialKind.VFD->Modifier.background(colors.background).border(1.dp,colors.primary,iconShape)
+                MaterialKind.VFD->Modifier
                 MaterialKind.TONAL->Modifier.background(colors.primaryContainer)
                 MaterialKind.GLASS->Modifier.background(Brush.linearGradient(listOf(colors.primary.copy(alpha=.28f),colors.surface.copy(alpha=.45f)))).border(1.dp,colors.primary.copy(alpha=.38f),iconShape)
             }
@@ -53,14 +53,22 @@ enum class SettingsSection(val title:String,val description:String,val glyph:Str
                 }
             }
             Column(Modifier.weight(1f)){
-                Text(if(LocalRetro.current)section.title.uppercase()else section.title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(if(LocalRetro.current)section.title.uppercase()else section.title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
                 Text(section.description,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
             Text("›",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.primary)
         }
     }
     // Glass is an optical list over the common ambient field, not a stack of individual cards.
-    if(t.materials.kind==MaterialKind.GLASS){
-        Column(target){content();HorizontalDivider(color=c.onSurface.copy(alpha=.12f))}
+    if(t.materials.kind!=MaterialKind.TONAL){
+        Column(target){content();HorizontalDivider(color=if(t.materials.kind==MaterialKind.VFD)c.primary.copy(alpha=.24f) else c.onSurface.copy(alpha=.12f))}
     }else SignatureSurface(target){content()}
+}
+
+/** A section directory is navigation, not a repeated collection of decorative cards. */
+@Composable fun SettingsDirectoryGroup(title:String,sections:List<SettingsSection>,modifier:Modifier=Modifier,onSelect:(SettingsSection)->Unit){
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(2.dp)){
+        Text(title,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary,modifier=Modifier.padding(start=8.dp,top=8.dp,bottom=4.dp))
+        sections.forEach{section->SettingsSectionTile(section){onSelect(section)}}
+    }
 }

@@ -61,6 +61,7 @@ import androidx.compose.animation.core.tween
 import com.lumaos.launcher.core.*
 import com.lumaos.launcher.data.*
 import com.lumaos.launcher.ui.*
+import com.lumaos.launcher.ui.design.LumaSurface
 import com.lumaos.launcher.ui.design.LumaAction
 import com.lumaos.launcher.ui.design.LumaChoice
 import com.lumaos.launcher.ui.design.LumaToggle
@@ -733,7 +734,26 @@ class MainActivity:ComponentActivity(){
                                     null->{
                                         // Preserve exact setting identities and scroll semantics. Wide Expressive is a
                                         // command grid, Glass is a grouped optical list, VFD is a receiver menu.
-                                        if(modernShell&&shellStyle==ShellStyle.GLASS){
+                                        if(modernShell&&settingsWide&&shellStyle==ShellStyle.RETRO){
+                                            item(key="receiver-directory"){
+                                                Row(Modifier.fillMaxWidth().testTag("settings-receiver-directory"),horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                                                    SettingsDirectoryGroup("DRIVING",listOf(SettingsSection.COCKPIT,SettingsSection.NAVIGATION,SettingsSection.MUSIC,SettingsSection.APPEARANCE),Modifier.weight(1f)){settingsSectionName=it.name}
+                                                    SettingsDirectoryGroup("SYSTEM",listOf(SettingsSection.CONNECTIVITY,SettingsSection.PERFORMANCE,SettingsSection.PERMISSIONS,SettingsSection.UPDATE,SettingsSection.ADVANCED),Modifier.weight(1f)){settingsSectionName=it.name}
+                                                }
+                                            }
+                                        }else if(modernShell&&settingsWide&&shellStyle==ShellStyle.GLASS){
+                                            item(key="optical-directory"){
+                                                LumaSurface(Modifier.fillMaxWidth().testTag("settings-optical-directory"),useOptics=false){
+                                                    Row(Modifier.fillMaxWidth().padding(8.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                                                        Column(Modifier.weight(1f)){
+                                                            SettingsDirectoryGroup("Driving",listOf(SettingsSection.COCKPIT,SettingsSection.NAVIGATION,SettingsSection.MUSIC)){settingsSectionName=it.name}
+                                                            SettingsDirectoryGroup("Personalise",listOf(SettingsSection.APPEARANCE,SettingsSection.PERFORMANCE)){settingsSectionName=it.name}
+                                                        }
+                                                        SettingsDirectoryGroup("System",listOf(SettingsSection.CONNECTIVITY,SettingsSection.PERMISSIONS,SettingsSection.UPDATE,SettingsSection.ADVANCED),Modifier.weight(1f)){settingsSectionName=it.name}
+                                                    }
+                                                }
+                                            }
+                                        }else if(modernShell&&shellStyle==ShellStyle.GLASS){
                                             val groups=listOf("Driving" to listOf(SettingsSection.COCKPIT,SettingsSection.NAVIGATION,SettingsSection.MUSIC),
                                                 "Personalise" to listOf(SettingsSection.APPEARANCE,SettingsSection.PERFORMANCE),
                                                 "System" to listOf(SettingsSection.CONNECTIVITY,SettingsSection.PERMISSIONS,SettingsSection.UPDATE,SettingsSection.ADVANCED))

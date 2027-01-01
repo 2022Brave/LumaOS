@@ -131,6 +131,10 @@ class VisualAuditScreenshotTest {
                 openHomeTile("home-Vehicle")
                 compose.onNodeWithTag("v4-vehicle").assertIsDisplayed()
                 snap("vehicle_$style")
+                if(Build.VERSION.SDK_INT==28){
+                    compose.onNodeWithTag("engine-overview-$style").assertIsDisplayed()
+                    for(tag in listOf("vehicle-rpm","vehicle-speed","vehicle-coolant"))compose.onNodeWithTag(tag).assertIsDisplayed()
+                }
 
                 compose.onNodeWithContentDescription("Home").performClick()
                 openHomeTile("home-Apps")
@@ -154,6 +158,10 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithText("Open control centre").performClick()
                 compose.onNodeWithTag("control-layout-$style").assertIsDisplayed()
                 snap("control_$style")
+                if(Build.VERSION.SDK_INT==28){
+                    compose.onNodeWithTag("control-volume").assertIsDisplayed()
+                    compose.onNodeWithTag("control-brightness").assertIsDisplayed()
+                }
             }
         }
 
