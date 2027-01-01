@@ -122,3 +122,34 @@ fun snapCanvasRect(rect:CanvasRect,widget:CanvasWidget,widthDp:Float,heightDp:Fl
     fun snap(value:Float,extent:Float)=kotlin.math.round(value*extent/8f)*8f/extent
     return rect.copy(x=snap(rect.x,widthDp),y=snap(rect.y,heightDp)).sanitized(widget)
 }
+
+/** Drag release is transactional: a deliberate drop onto exactly one occupied
+ * position may exchange positions, never sizes or visibility. */
+enum class CanvasDropOutcome { UNCHANGED, MOVED, SWAPPED, BLOCKED }
+data class CanvasDropResult(val layout:CanvasLayout,val outcome:CanvasDropOutcome)
+fun dropCanvasWidget(layout:CanvasLayout,widget:CanvasWidget,target:CanvasRect):CanvasDropResult{
+    val old=layout.widgets[widget]?:return CanvasDropResult(layout,CanvasDropOutcome.BLOCKED)
+    if(!layout.isVisible(widget))return CanvasDropResult(layout,CanvasDropOutcome.BLOCKED)
+    val moved=target.copy(width=old.width,height=old.height).sanitized(widget)
+    if(moved==old)return CanvasDropResult(layout,CanvasDropOutcome.UNCHANGED)
+    val collisions=layout.widgets.filter{(other,r)->other!=widget&&layout.isVisible(other)&&moved.intersects(r)}
+    if(collisions.isEmpty())return CanvasDropResult(layout.changed(widget,moved),CanvasDropOutcome.MOVED)
+    val entry=collisions.entries.singleOrNull()?:return CanvasDropResult(layout,CanvasDropOutcome.BLOCKED)
+    val other=entry.key;val occupied=entry.value
+    val cx=moved.x+moved.width/2;val cy=moved.y+moved.height/2
+    // Grazing an edge is not a request to swap.
+    if(cx<occupied.x||cx>occupied.x+occupied.width||cy<occupied.y||cy>occupied.y+occupied.height)
+        return CanvasDropResult(layout,CanvasDropOutcome.BLOCKED)
+    return swapCanvasPositions(layout,widget,other)
+}
+fun swapCanvasPositions(layout:CanvasLayout,first:CanvasWidget,second:CanvasWidget):CanvasDropResult{
+    if(first==second||!layout.isVisible(first)||!layout.isVisible(second))return CanvasDropResult(layout,CanvasDropOutcome.BLOCKED)
+    val a=layout.widgets.getValue(first);val b=layout.widgets.getValue(second)
+    fun atCenter(r:CanvasRect,place:CanvasRect,w:CanvasWidget)=r.copy(
+        x=place.x+(place.width-r.width)/2,y=place.y+(place.height-r.height)/2).sanitized(w)
+    val positions=layout.widgets+(first to atCenter(a,b,first))+(second to atCenter(b,a,second))
+    val visible=positions.filterKeys{layout.isVisible(it)}
+    if(visible.any{(w,r)->visible.any{(other,q)->w!=other&&r.intersects(q)}})
+        return CanvasDropResult(layout,CanvasDropOutcome.BLOCKED)
+    return CanvasDropResult(layout.copy(widgets=positions),CanvasDropOutcome.SWAPPED)
+}

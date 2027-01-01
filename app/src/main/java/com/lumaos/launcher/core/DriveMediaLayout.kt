@@ -20,6 +20,11 @@ data class DriveMediaLayout(
     fun sanitized() = copy(fraction = if (fraction.isFinite()) fraction.coerceIn(.35f, 1f) else .35f)
 }
 data class DriveMediaRegion(val side: Boolean, val right: Boolean, val width: Float)
+data class DriveMediaWidthRange(val minimum:Float,val maximum:Float){
+    val adjustable get()=maximum-minimum>.5f
+    fun effective(fraction:Float)=(maximum*(fraction.takeIf{it.isFinite()}?.coerceIn(.35f,1f)?:.35f)).coerceIn(minimum,maximum)
+    fun fraction(width:Float)=if(maximum>0f)((width.takeIf{it.isFinite()}?:minimum).coerceIn(minimum,maximum)/maximum).coerceIn(.35f,1f)else .35f
+}
 
 fun resolveDriveMediaRegion(width: Float, height: Float, layout: DriveMediaLayout, rightHandDrive: Boolean): DriveMediaRegion {
     val w = width.takeIf{it.isFinite()&&it>0f}?:1f
@@ -36,9 +41,15 @@ fun resolveDriveMediaRegion(width: Float, height: Float, layout: DriveMediaLayou
         DriveMediaPlacement.BOTTOM -> false
         else -> true
     }
-    val available = if(side) minOf(w - 376f, 400f) else (w - 16f).coerceAtLeast(1f)
-    val minimum = minOf(272f, available)
-    return DriveMediaRegion(side, right, (available * config.fraction).coerceIn(minimum, available))
+    val range=driveMediaWidthRange(w,side)
+    return DriveMediaRegion(side,right,range.effective(config.fraction))
+}
+
+/** Physical slider bounds: preserve saved fraction semantics but remove the dead zone. */
+fun driveMediaWidthRange(width:Float,side:Boolean):DriveMediaWidthRange{
+    val w=width.takeIf{it.isFinite()&&it>0f}?:1f
+    val available=(if(side)minOf(w-376f,400f)else w-16f).coerceAtLeast(1f)
+    return DriveMediaWidthRange(maxOf(minOf(272f,available),available*.35f),available)
 }
 
 /** Metadata is secondary to the map and minimum-size playback targets. Explicit

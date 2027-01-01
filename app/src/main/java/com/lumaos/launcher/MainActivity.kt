@@ -305,15 +305,36 @@ class MainActivity:ComponentActivity(){
     val layoutEditingBlocked=movingForInteraction||nativeActive||externalActive
     fun parkedEditWarning(){android.widget.Toast.makeText(context,"Park before changing the layout",android.widget.Toast.LENGTH_SHORT).show()}
     fun editHome(){if(layoutEditingBlocked)parkedEditWarning()else page="HomeEditor"}
-    fun editCanvas(surface:CanvasSurface){
-        if(layoutEditingBlocked){parkedEditWarning();return}
+    var pendingCanvas by remember{mutableStateOf<CanvasSurface?>(null)}
+    var canvasSession by remember{mutableStateOf(false)}
+    var canvasRequireFix by remember{mutableStateOf(false)}
+    val knownParked=canEditCockpit(valid,now.longValue)
+    val canvasMotionBlocked=!visualSetupAllowed(valid,now.longValue,nativeActive||externalActive,true)
+    val canvasEditBlocked=canvasMotionBlocked||(canvasRequireFix&&!knownParked)||!canvasSession
+    fun openCanvas(surface:CanvasSurface,requireFix:Boolean){
+        if(canvasMotionBlocked){parkedEditWarning();return}
+        canvasSession=true;canvasRequireFix=requireFix
         canvasTargetName=surface.name;canvasBack=page;page="Canvas"
     }
-    LaunchedEffect(layoutEditingBlocked,page){
-        if(layoutEditingBlocked&&page in setOf("Canvas","HomeEditor")){
-            page=if(page=="Canvas")canvasBack else "Home"
-            parkedEditWarning()
+    fun editCanvas(surface:CanvasSurface){
+        if(canvasMotionBlocked){parkedEditWarning();return}
+        if(knownParked)openCanvas(surface,true) else pendingCanvas=surface
+    }
+    LaunchedEffect(canvasEditBlocked,layoutEditingBlocked,page){
+        if(page=="Canvas"&&canvasEditBlocked){page=canvasBack;parkedEditWarning()}
+        if(page=="HomeEditor"&&layoutEditingBlocked){page="Home";parkedEditWarning()}
+        if(page!="Canvas")canvasSession=false
+    }
+    LaunchedEffect(canvasMotionBlocked){if(canvasMotionBlocked)pendingCanvas=null}
+    DisposableEffect(lifecycle){
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->
+            if(event==Lifecycle.Event.ON_STOP){
+                pendingCanvas=null
+                if(page=="Canvas"){page=canvasBack;canvasSession=false}
+            }
         }
+        lifecycle.addObserver(observer)
+        onDispose{lifecycle.removeObserver(observer)}
     }
     val accessibleTouch=remember(context){context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled==true}
     val interactionLevel=if(edition==BuildEdition.LITE||nativeActive||externalActive||movingForInteraction||accessibleTouch)0
@@ -518,9 +539,9 @@ class MainActivity:ComponentActivity(){
                             "VehicleDiagnostics"->V4Vehicle(onDiagnostics={},diagnostics=true)
                             "Canvas"->V4CanvasEditor(
                                 if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout else canvasLayout,
-                                {next->if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout=next else canvasLayout=next
-                                    saveCanvas(prefs,portrait,next,shellStyle,canvasTarget)},
-                                {page=canvasBack},onCancel={page=canvasBack},surface=canvasTarget,portrait=portrait,mediaLayout=driveMediaLayout,onMediaChange={next->driveMediaLayout=next;saveDriveMedia(prefs,portrait,shellStyle,next)},rightHandDrive=cockpit.mapFirst)
+                                {next->if(!canvasEditBlocked){if(canvasTarget==CanvasSurface.DRIVE)driveCanvasLayout=next else canvasLayout=next
+                                    saveCanvas(prefs,portrait,next,shellStyle,canvasTarget)}},
+                                {page=canvasBack},onCancel={page=canvasBack},surface=canvasTarget,portrait=portrait,mediaLayout=driveMediaLayout,onMediaChange={next->if(!canvasEditBlocked){driveMediaLayout=next;saveDriveMedia(prefs,portrait,shellStyle,next)}},rightHandDrive=cockpit.mapFirst)
                             "Cockpit"->if(modernShell)Box(Modifier.fillMaxSize().testTag("v4-drive")){
                                 val gpsStatus=when{locationEnabled==false->"Off";locationEnabled!=true->"Unknown";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";else->"Searching"}
                                 val showTrip=driveCanvasLayout.isVisible(CanvasWidget.TRIP)
@@ -1041,6 +1062,12 @@ class MainActivity:ComponentActivity(){
                 }},
                 confirmButton={TextButton(onClick={saveDashboard(dashboard.copy(weather=!dashboard.weather))}){Text(if(dashboard.weather)"Turn off" else "Enable weather")}},
                 dismissButton={TextButton(onClick={showHomeWeather=false}){Text("Close")}})
+        }
+        pendingCanvas?.let{surface->AlertDialog(onDismissRequest={pendingCanvas=null},
+            title={Text("Confirm parked vehicle")},
+            text={Text("GPS cannot confirm that you are stationary. Only edit the ${surface.label.lowercase()} layout while safely parked. Detected motion or active guidance cancels unsaved changes.")},
+            confirmButton={TextButton(onClick={pendingCanvas=null;openCanvas(surface,false)},enabled=!canvasMotionBlocked){Text("I am parked")}},
+            dismissButton={TextButton(onClick={pendingCanvas=null}){Text("Cancel")}})
         }
         phoneDestination?.let{place->AlertDialog(onDismissRequest={PhoneLink.dismissDestination()},
             title={Text("Destination from phone")},text={Text(place)},

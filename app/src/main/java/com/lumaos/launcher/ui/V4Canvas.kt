@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -213,6 +217,16 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
     var draft by remember(layout,surface,portrait){mutableStateOf(layout)}
     var selected by remember(surface,portrait){mutableStateOf(CanvasWidget.TURN)}
     var blocked by remember{mutableStateOf(false)}
+    var drag by remember(layout,surface,portrait){mutableStateOf<Pair<CanvasWidget,CanvasRect>?>(null)}
+    var settle by remember(layout,surface,portrait){mutableStateOf<Pair<CanvasRect,CanvasRect>?>(null)}
+    var dropNotice by remember{mutableStateOf<String?>(null)}
+    val settleProgress=remember{Animatable(1f)}
+    val settleSpec=motionSpec<Float>()
+    val settleAllowed=decorativeMotionAllowed()
+    LaunchedEffect(settle,settleAllowed){
+        if(settle!=null&&settleAllowed){settleProgress.snapTo(0f);settleProgress.animateTo(1f,settleSpec)}
+        settle=null
+    }
     val widgets=draft.widgets.keys.toList()
     val c=MaterialTheme.colorScheme
     val preset=CanvasPreset.valueOf(LocalShellStyle.current.name)
@@ -221,12 +235,16 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
     val referenceHeight=(configuration.screenHeightDp-72).toFloat().coerceAtLeast(1f)
     val mediaRegion=resolveDriveMediaRegion(referenceWidth,referenceHeight,mediaDraft,rightHandDrive)
     val mediaPresentation=resolveDriveMediaPresentation(mediaRegion,referenceHeight,mediaDraft)
+    val widthRange=driveMediaWidthRange(referenceWidth,mediaRegion.side)
+    val previewMediaHeight=if(mediaPresentation==DriveMediaPresentation.STACKED)152f else 96f
+    val refWidgetW=(referenceWidth-if(surface==CanvasSurface.DRIVE&&mediaRegion.side)mediaRegion.width+8f else 0f).coerceAtLeast(1f)
+    val refWidgetH=(referenceHeight-if(surface==CanvasSurface.DRIVE&&!mediaRegion.side)previewMediaHeight+8f else 0f).coerceAtLeast(1f)
     fun applyEdit(kind:CanvasWidget,rect:CanvasRect){
         val next=rect.sanitized(kind)
         val old=draft.widgets.getValue(kind)
         val changed=draft.changed(kind,next)
         blocked=changed==draft&&next!=old
-        draft=changed
+        draft=changed;dropNotice=null
     }
     V4Backdrop(modifier.fillMaxSize().testTag("v4-canvas")){
         Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -236,7 +254,7 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
                 val showMedia=surface==CanvasSurface.DRIVE
                 val playerFraction=(mediaRegion.width/referenceWidth).coerceIn(.1f,1f)
                 val playerW=maxWidth*playerFraction
-                val playerH=maxHeight*((if(mediaPresentation==DriveMediaPresentation.STACKED)152f else 96f)/referenceHeight).coerceIn(.10f,.55f)
+                val playerH=maxHeight*(previewMediaHeight/referenceHeight).coerceIn(.10f,.55f)
                 val gapW=maxWidth*(8f/referenceWidth).coerceIn(0f,.10f)
                 val gapH=maxHeight*(8f/referenceHeight).coerceIn(0f,.10f)
                 val w=if(showMedia&&mediaRegion.side)maxWidth-playerW-gapW else maxWidth
@@ -246,18 +264,51 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
                 val widthPx=with(density){w.toPx()};val heightPx=with(density){h.toPx()}
                 if(showMedia){
                     val map=draft.mapViewport.sanitized()
-                    Box(Modifier.offset(maxWidth*(1f-map.width)*map.horizontal,maxHeight*(1f-map.height)*map.vertical).size(maxWidth*map.width,maxHeight*map.height).background(c.surfaceContainerHighest).border(1.dp,c.secondary),contentAlignment=Alignment.Center){Text("Map",color=c.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)}
+                    val (fitW,fitH)=map.fit(referenceWidth,referenceHeight)
+                    val wf=(fitW/referenceWidth).coerceIn(0f,1f);val hf=(fitH/referenceHeight).coerceIn(0f,1f)
+                    Box(Modifier.offset(maxWidth*(1f-wf)*map.horizontal,maxHeight*(1f-hf)*map.vertical).size(maxWidth*wf,maxHeight*hf).background(c.surfaceContainerHighest).border(1.dp,c.secondary),contentAlignment=Alignment.Center){Text("Map",color=c.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)}
                 }
                 Canvas(Modifier.fillMaxSize()){for(i in 0..12)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(size.width*i/12,0f),androidx.compose.ui.geometry.Offset(size.width*i/12,size.height));for(i in 0..8)drawLine(c.outlineVariant.copy(alpha=.35f),androidx.compose.ui.geometry.Offset(0f,size.height*i/8),androidx.compose.ui.geometry.Offset(size.width,size.height*i/8))}
-                val change by rememberUpdatedState<(CanvasWidget,CanvasRect)->Unit>({kind,rect->applyEdit(kind,rect)})
-                draft.widgets.filterKeys{draft.isVisible(it)}.forEach{(kind,r)->Box(Modifier.offset(mapX+w*r.x,h*r.y).size(w*r.width,h*r.height).clip(RoundedCornerShape(8.dp)).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest).border(if(selected==kind)2.dp else 1.dp,c.primary,RoundedCornerShape(8.dp)).clickable{selected=kind;blocked=false}.pointerInput(kind,widthPx,heightPx,layout,surface,portrait){
-                    detectDragGestures(onDragStart={selected=kind;blocked=false},onDragEnd={change(kind,snapCanvasRect(draft.widgets.getValue(kind),kind,referenceWidth,referenceHeight))}){event,amount->
-                        event.consume();val start=draft.widgets.getValue(kind)
-                        change(kind,moveCanvasRect(start,amount.x,amount.y,widthPx,heightPx))
+                val proposed=drag?.let{(kind,rect)->dropCanvasWidget(draft,kind,snapCanvasRect(rect,kind,refWidgetW,refWidgetH))}
+                val finishDrop by rememberUpdatedState<(CanvasWidget,CanvasRect)->Unit>({kind,rect->
+                    val snapped=snapCanvasRect(rect,kind,refWidgetW,refWidgetH)
+                    val result=dropCanvasWidget(draft,kind,snapped)
+                    blocked=result.outcome==CanvasDropOutcome.BLOCKED
+                    dropNotice=if(result.outcome==CanvasDropOutcome.SWAPPED)"Widget positions swapped." else null
+                    if(result.outcome==CanvasDropOutcome.MOVED||result.outcome==CanvasDropOutcome.SWAPPED){
+                        draft=result.layout
+                        if(settleAllowed)settle=rect to draft.widgets.getValue(kind)
                     }
-                }.testTag("canvas-widget-${kind.name}"),contentAlignment=Alignment.Center){
+                    drag=null
+                })
+                draft.widgets.filterKeys{draft.isVisible(it)}.forEach{(kind,r)->Box(Modifier.offset(mapX+w*r.x,h*r.y).size(w*r.width,h*r.height)
+                    .clip(MaterialTheme.shapes.small).background(if(selected==kind)c.primaryContainer else c.surfaceContainerHighest)
+                    .border(if(selected==kind)2.dp else 1.dp,c.primary,MaterialTheme.shapes.small).clickable{selected=kind;blocked=false;dropNotice=null}
+                    .pointerInput(kind,widthPx,heightPx,layout,surface,portrait){
+                        detectDragGestures(onDragStart={selected=kind;blocked=false;dropNotice=null;settle=null;drag=kind to draft.widgets.getValue(kind)},
+                            onDragCancel={drag=null},
+                            onDragEnd={drag?.takeIf{it.first==kind}?.let{finishDrop(kind,it.second)};drag=null}){event,amount->
+                            event.consume()
+                            drag?.takeIf{it.first==kind}?.let{(_,rect)->drag=kind to moveCanvasRect(rect,amount.x,amount.y,widthPx,heightPx).sanitized(kind)}
+                        }
+                    }.testTag("canvas-widget-${kind.name}"),contentAlignment=Alignment.Center){
                     Text(kind.label,style=MaterialTheme.typography.labelMedium,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                 }}
+                // A paint-only ghost follows the pointer; committed touch geometry stays fixed until release.
+                drag?.let{(_,r)->
+                    val color=if(proposed?.outcome==CanvasDropOutcome.BLOCKED)c.error else c.primary
+                    Box(Modifier.offset(mapX+w*r.x,h*r.y).size(w*r.width,h*r.height)
+                        .background(color.copy(alpha=.20f),MaterialTheme.shapes.small)
+                        .border(2.dp,color,MaterialTheme.shapes.small))
+                }
+                settle?.let{(from,to)->
+                    Canvas(Modifier.fillMaxSize()){
+                        val progress=settleProgress.value.coerceIn(0f,1f)
+                        val x=from.x+(to.x-from.x)*progress;val y=from.y+(to.y-from.y)*progress
+                        drawRect(c.primary.copy(alpha=(1f-progress)*.75f),topLeft=Offset(mapX.toPx()+widthPx*x,heightPx*y),
+                            size=Size(widthPx*to.width,heightPx*to.height),style=Stroke(2.dp.toPx()))
+                    }
+                }
                 if(showMedia)Box(Modifier.align(if(mediaRegion.right)Alignment.BottomEnd else Alignment.BottomStart)
                     .size(playerW,playerH).clip(MaterialTheme.shapes.small).background(c.primaryContainer)
                     .border(1.dp,c.primary,MaterialTheme.shapes.small).testTag("drive-media-preview"),contentAlignment=Alignment.Center){
@@ -309,12 +360,18 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
                 Text("Height ${(r.height*100).roundToInt()}%")
                 LumaSlider(r.height,{applyEdit(selected,r.copy(height=it))},.18f.. .55f,"Widget height",Modifier.fillMaxWidth().testTag("canvas-height"))
                 Text("Position · drag on preview or nudge")
+                if(drag!=null)Text("Release to place or swap; cancel preserves the original.",style=MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    listOf("←" to (-8f/referenceWidth to 0f),"↑" to (0f to -8f/referenceHeight),"↓" to (0f to 8f/referenceHeight),"→" to (8f/referenceWidth to 0f)).forEach{(label,delta)->
+                    listOf("←" to (-8f/refWidgetW to 0f),"↑" to (0f to -8f/refWidgetH),"↓" to (0f to 8f/refWidgetH),"→" to (8f/refWidgetW to 0f)).forEach{(label,delta)->
                         OutlinedButton(onClick={applyEdit(selected,r.copy(x=r.x+delta.first,y=r.y+delta.second))},
                             modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(0.dp)){Text(label)}
                     }
                 }
+                val swapTargets=widgets.filter{it!=selected&&swapCanvasPositions(draft,selected,it).outcome==CanvasDropOutcome.SWAPPED}
+                swapTargets.forEach{other->LumaAction("Swap position with ${other.label}",{
+                    draft=swapCanvasPositions(draft,selected,other).layout;blocked=false;dropNotice="Widget positions swapped."
+                },Modifier.fillMaxWidth().testTag("canvas-swap-${other.name}"))}
+                dropNotice?.let{Text(it,color=c.primary,style=MaterialTheme.typography.bodySmall)}
                 if(blocked)Text("Move blocked by another widget. Reposition it or reduce its size.",color=c.error,style=MaterialTheme.typography.bodySmall)
                 if(surface==CanvasSurface.DRIVE){
                     HorizontalDivider()
@@ -322,8 +379,10 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
                     DriveMediaPlacement.entries.forEach{placement->
                         LumaChoice(placement.label,mediaDraft.placement==placement,{mediaDraft=mediaDraft.copy(placement=placement)},Modifier.fillMaxWidth().testTag("media-placement-${placement.name}"))
                     }
-                    Text("Player width · ${(mediaDraft.fraction*100).roundToInt()}% · preview ${mediaRegion.width.roundToInt()} dp")
-                    LumaSlider(mediaDraft.fraction,{mediaDraft=mediaDraft.copy(fraction=it)},.35f..1f,"Drive media width",Modifier.fillMaxWidth().testTag("drive-media-width"))
+                    Text("Player width · ${mediaRegion.width.roundToInt()} dp")
+                    if(widthRange.adjustable)LumaSlider(mediaRegion.width,{mediaDraft=mediaDraft.copy(fraction=widthRange.fraction(it))},
+                        widthRange.minimum..widthRange.maximum,"Drive media width",Modifier.fillMaxWidth().testTag("drive-media-width"))
+                    else Text("Fixed at minimum usable controls for this viewport.",style=MaterialTheme.typography.bodySmall)
                     Text("Media detail",style=MaterialTheme.typography.titleMedium)
                     DriveMediaContent.entries.forEach{content->
                         LumaChoice(content.label,mediaDraft.content==content,{mediaDraft=mediaDraft.copy(content=content)},Modifier.fillMaxWidth().testTag("media-content-${content.name}"))
@@ -336,9 +395,9 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
             else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){preview(Modifier.fillMaxWidth().weight(1.1f));editor(Modifier.fillMaxWidth().weight(1f))}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-            TextButton(onClick={draft=CanvasLayout.default(preset,surface,portrait);mediaDraft=DriveMediaLayout();blocked=false},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
+            TextButton(onClick={draft=CanvasLayout.default(preset,surface,portrait);mediaDraft=DriveMediaLayout();blocked=false;drag=null;settle=null;dropNotice=null},modifier=Modifier.heightIn(min=48.dp)){Text("Reset")}
             TextButton(onClick=onCancel,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}
-            LumaAction("Save layout",{onChange(draft);if(surface==CanvasSurface.DRIVE)onMediaChange(mediaDraft);onSave()},primary=true)
+            LumaAction("Save layout",{onChange(draft);if(surface==CanvasSurface.DRIVE)onMediaChange(mediaDraft);onSave()},enabled=drag==null,primary=true)
         }
         }
     }

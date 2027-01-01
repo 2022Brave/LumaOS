@@ -15,3 +15,6 @@ Separate cheap semantic interaction feedback from optical/decorative eligibility
 
 ## Moving optical focus
 Water Drop dock has one paint-only lens, 240ms continuity easing; tab geometry/semantic selection does not animate. No animated lens in Map/Drive or restricted motion. Switch/slider lens contact uses the existing 110ms press/240ms release, clamps progress and preserves native target bounds; stationary fallback on Lite/reduced-motion. Avoid moving the entire button or the control's actual gesture region.
+
+## Parked Drive editor
+During direct manipulation the ghost follows the pointer without interpolation; existing hit targets and saved geometry stay unchanged. Drop is transactional and rejects incompatible overlaps. Optional high-tier, paint-only outline settles toward the accepted snapped position; no geometry/semantic motion and no effect when Lite, reduced-motion or conservative tier is active. Actual driver surfaces never use the editor's settling effect. Cancel on detected movement, active guidance, verified GPS loss or background; unknown GPS requires explicit parked confirmation.
