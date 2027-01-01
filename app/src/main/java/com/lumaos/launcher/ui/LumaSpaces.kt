@@ -205,15 +205,22 @@ import java.util.Locale
             verticalArrangement=Arrangement.spacedBy(16.dp)){
             when(theme){
                 ShellStyle.RETRO->{
-                    // Receiver: full-width numeric bus, horizontal instrument rules, right-aligned values.
-                    Column(Modifier.fillMaxWidth().background(c.surfaceContainerLowest).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    // Physical receiver: one divided instrument plane, two observation
+                    // channels per band on wide screens, full rows at larger font scales.
+                    val readingRow:@Composable (Pair<String,String>,Modifier)->Unit={reading,m->
+                        Row(m.heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text(reading.second,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
+                            Spacer(Modifier.width(8.dp))
+                            Text(reading.first,style=MaterialTheme.typography.titleMedium,color=c.primary,textAlign=TextAlign.End)
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().background(c.surfaceContainerLowest).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                         hero(Modifier.fillMaxWidth())
                         HorizontalDivider(color=c.outlineVariant)
-                        for(reading in secondary){
-                            Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
-                                Text(reading.second,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant)
-                                Spacer(Modifier.width(8.dp))
-                                Text(reading.first,style=MaterialTheme.typography.titleMedium,color=c.primary,textAlign=TextAlign.End)
+                        for(band in secondary.chunked(if(roomy)2 else 1)){
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp)){
+                                band.forEach{readingRow(it,Modifier.weight(1f))}
+                                if(roomy&&band.size<2)Spacer(Modifier.weight(1f))
                             }
                             HorizontalDivider(color=c.outlineVariant)
                         }

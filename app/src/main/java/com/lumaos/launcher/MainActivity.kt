@@ -483,7 +483,7 @@ class MainActivity:ComponentActivity(){
         if(hideSystemBars)barController.hide(WindowInsetsCompat.Type.systemBars()) else barController.show(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(barController){onDispose{barController.show(WindowInsetsCompat.Type.systemBars())}}
-    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalDriveChromeInset provides (if(modernShell&&page=="Cockpit")44.dp else 0.dp),LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides false,LocalOpticalLevel provides motionBudget.level,LocalWaterDropMapOptics provides false,LocalMapOpticalPixels provides mapOpticalPixelBudget(device.memoryMb),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow,LocalV4DecorativeMotion provides decorativeMotion){
+    CompositionLocalProvider(LocalMotionBudget provides uiMotion,LocalMapCameraMotionLevel provides mapCameraLevel,LocalOrientationProgress provides rotationProgress,LocalOrientationChromeLevel provides chromeLevel,LocalMapViewport provides mapViewport,LocalImmersiveMap provides fullScreen,LocalDriveChromeInset provides (if(modernShell&&(page=="Cockpit"||page=="Spaces"))44.dp else 0.dp),LocalExperimentalMapEffects provides false,LocalMapTextureSurface provides false,LocalOpticalLevel provides motionBudget.level,LocalWaterDropMapOptics provides false,LocalMapOpticalPixels provides mapOpticalPixelBudget(device.memoryMb),LocalMapNightDim provides mapNightDim,LocalLumaV4 provides modernShell,LocalV4Opacity provides glassOpacity,LocalV4Glow provides ambientGlow,LocalV4DecorativeMotion provides decorativeMotion){
     // The old per-second dashboard recomposition also happened to drive auto-night.
     // Keep that feature independent of GPS, media and the clock shown on Cockpit.
     var hour by remember(themeMode){mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))}
@@ -558,14 +558,19 @@ class MainActivity:ComponentActivity(){
                                         LumaSpace.NAVIGATION->Box(Modifier.fillMaxSize()){
                                             sharedMap(Modifier.fillMaxSize())
                                             val review=visibleReview
+                                            val gpsStatus=when{locationEnabled==false->"Off";locationEnabled!=true->"Unknown";!locationAllowed->"Permission";!preciseLocationAllowed->"Approximate";valid!=null->"Fix";else->"Searching"}
                                             if(review!=null)DestinationReviewPanel(review,valid!=null,
                                                 onStart={if(openGoogleGuidance(review,googleReviewId)){mapReview=null;googleReviewId=null}},
                                                 onSave={if(googleReviewId==null)saving=review},onClose={mapReview=null;googleReviewId=null},
-                                                modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=8.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth(),
+                                                modifier=Modifier.align(Alignment.TopStart).padding(start=8.dp,top=52.dp,end=64.dp).widthIn(max=420.dp).fillMaxWidth(),
                                                 allowSave=googleReviewId==null,guidanceAvailable=baseMaps.guidanceAvailability==GoogleGuidanceAvailability.READY)
                                             else V4MapOverlay(native,guidance,valid?.speedKmh,{page="Search"},vm::stopNative,{page="Saved"},
-                                                driveCanvasLayout,true,externalActive=externalActive,driveMode=true,onRetry=vm::retryFailedRoute,
+                                                driveCanvasLayout,true,modifier=Modifier.padding(top=44.dp),externalActive=externalActive,driveMode=true,
+                                                telemetry=DriveTelemetry(obd.value(0x0C,now.longValue),obd.value(0x05,now.longValue),
+                                                    instantFuelEconomy(obd.value(0x0D,now.longValue),obd.value(0x5E,now.longValue))),onRetry=vm::retryFailedRoute,
                                                 unavailable=baseMaps.takeIf{it.availability!=GoogleMapAvailability.READY})
+                                            V4DriveStatusBar(HomeQuickState(btStatus,wifiActive,gpsStatus,dashboardInfo.weather),
+                                                Modifier.align(Alignment.TopCenter).padding(horizontal=4.dp),overlay=true)
                                         }
                                         LumaSpace.COCKPIT->BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)){
                                             val wide=maxWidth>=500.dp&&maxHeight>=220.dp

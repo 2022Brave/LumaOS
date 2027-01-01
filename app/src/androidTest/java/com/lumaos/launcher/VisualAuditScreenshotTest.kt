@@ -123,6 +123,7 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("home-Spaces").performClick()
                 compose.onNodeWithTag("luma-spaces").assertIsDisplayed()
                 compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
+                compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
                 assertMapFallback()
                 snap("spaces_navigation_$style")
                 compose.onNodeWithTag("space-next").performClick()

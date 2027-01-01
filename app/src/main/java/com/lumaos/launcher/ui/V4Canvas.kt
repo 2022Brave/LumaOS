@@ -77,9 +77,23 @@ fun saveDriveMedia(prefs:SharedPreferences,portrait:Boolean,style:ShellStyle,lay
 }
 data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val economy:Double?=null,val historicalCostPerKm:Double?=null)
 
+/** Independent OBD-based readings remain useful without Google Maps. Never pass a
+ * route-derived quantity or historic cost rate into the map-unavailable readout. */
+internal fun DriveTelemetry.independentReadings(layout:CanvasLayout,driveMode:Boolean):DriveTelemetry{
+    if(!driveMode)return DriveTelemetry()
+    val engine=layout.isVisible(CanvasWidget.ENGINE)
+    val trip=layout.isVisible(CanvasWidget.TRIP)
+    return DriveTelemetry(
+        rpm=if(engine)rpm?.takeIf{it.isFinite()&&it>=0f}else null,
+        coolant=if(engine)coolant?.takeIf{it.isFinite()&&it in -40f..215f}else null,
+        economy=if(trip)economy?.takeIf{it.isFinite()&&it>0.0}else null
+    )
+}
+
+
 @Composable fun V4MapOverlay(native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,modifier:Modifier=Modifier,externalActive:Boolean=false,driveMode:Boolean=false,rpm:Float?=null,coolant:Float?=null,telemetry:DriveTelemetry=DriveTelemetry(rpm,coolant),onRetry:(()->Unit)?=null,unavailable:BaseMapController?=null,unavailableExtra:@Composable (()->Unit)?=null){
     if(unavailable!=null){
-        UnavailableMapInstrument(unavailable,native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,modifier,externalActive,driveMode,onRetry,unavailableExtra)
+        UnavailableMapInstrument(unavailable,native,guidance,speed,onSearch,onStop,onSaved,layout,controlsVisible,modifier,externalActive,driveMode,telemetry,onRetry,unavailableExtra)
         return
     }
     BoxWithConstraints(modifier.fillMaxSize()){
@@ -188,17 +202,24 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
 @Composable private fun UnavailableMapInstrument(
     controller:BaseMapController,native:LumaViewModel.NativeState,guidance:Guidance?,speed:Float?,
     onSearch:()->Unit,onStop:()->Unit,onSaved:()->Unit,layout:CanvasLayout,controlsVisible:Boolean,
-    modifier:Modifier,externalActive:Boolean,driveMode:Boolean,onRetry:(()->Unit)?,extra:@Composable (()->Unit)?
+    modifier:Modifier,externalActive:Boolean,driveMode:Boolean,telemetry:DriveTelemetry,onRetry:(()->Unit)?,extra:@Composable (()->Unit)?
 ){
     val c=MaterialTheme.colorScheme
     val active=native.route!=null||native.busy||native.error!=null||guidance!=null||externalActive
     val showSpeed=(active||driveMode)&&layout.isVisible(CanvasWidget.SPEED)
     val showJourney=native.route!=null&&layout.isVisible(CanvasWidget.JOURNEY)
+    val independent=telemetry.independentReadings(layout,driveMode)
     BoxWithConstraints(modifier.fillMaxSize().testTag("unavailable-map-instrument")){
         val beside=maxWidth>=340.dp||(maxWidth>=260.dp&&maxHeight<260.dp)
-        val compact=maxHeight<320.dp
+        val gaugeSize=when{
+            active||maxHeight<220.dp->96.dp
+            beside&&maxWidth>=400.dp->minOf(176.dp,maxHeight*.47f).coerceAtLeast(108.dp)
+            maxHeight>=350.dp->148.dp
+            else->108.dp
+        }
+        val broadReadouts=maxWidth>=350.dp&&LocalDensity.current.fontScale<=1.2f
         val gauge:@Composable ()->Unit={
-            V4Gauge(speed,180f,"km/h",Modifier.size(if(compact)96.dp else 116.dp)
+            V4Gauge(speed,180f,"km/h",Modifier.size(gaugeSize)
                 .testTag(if(driveMode)"drive-speed" else "map-speed"))
         }
         val message:@Composable ()->Unit={
@@ -208,24 +229,42 @@ data class DriveTelemetry(val rpm:Float?=null,val coolant:Float?=null,val econom
                 LumaAction("Retry Google Maps",controller::retry,Modifier.heightIn(min=48.dp).testTag("google-map-retry"))
             }
         }
+        val actions:@Composable ()->Unit={
+            if(!active&&controlsVisible)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                LumaAction("Find destination",onSearch,Modifier.heightIn(min=48.dp).testTag("v4-find-destination"),primary=true)
+                LumaAction("Saved places",onSaved,Modifier.heightIn(min=48.dp))
+            }
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(active)V4Turn(native,guidance,onSearch,onStop,Modifier.fillMaxWidth(),externalActive,onRetry)
             if(showJourney)V4Journey(native,Modifier.fillMaxWidth(),showSpeed=showSpeed,speed=speed,driveMode=driveMode)
             if(beside){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                    Box(Modifier.weight(1f)){message()}
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){message();actions()}
                     if(showSpeed&&!showJourney)gauge()
                 }
             }else{
                 if(showSpeed&&!showJourney)Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){gauge()}
                 message()
-            }
-            if(!active&&controlsVisible)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                LumaAction("Find destination",onSearch,Modifier.heightIn(min=48.dp).testTag("v4-find-destination"),primary=true)
-                LumaAction("Saved places",onSaved,Modifier.heightIn(min=48.dp))
+                actions()
             }
             extra?.invoke()
+            // Navigation and recovery controls lead. Independent fresh readings are
+            // below them and never imply that route estimation is available.
+            val readings=buildList<Triple<String,String,String>>{
+                independent.rpm?.let{add(Triple(it.roundToInt().toString(),"RPM","unavailable-rpm"))}
+                independent.coolant?.let{add(Triple("${it.roundToInt()} °C","Coolant","unavailable-coolant"))}
+                independent.economy?.let{add(Triple(String.format(java.util.Locale.getDefault(),"%.1f km/L",it),"Live fuel economy","unavailable-economy"))}
+            }
+            if(readings.isNotEmpty()){
+                HorizontalDivider(color=c.outlineVariant)
+                if(broadReadouts)Row(Modifier.fillMaxWidth().testTag("unavailable-live-telemetry"),horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                    for((value,label,tag) in readings)V4Metric(value,label,Modifier.weight(1f).testTag(tag))
+                }else Column(Modifier.fillMaxWidth().testTag("unavailable-live-telemetry"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    for((value,label,tag) in readings)V4Metric(value,label,Modifier.fillMaxWidth().testTag(tag))
+                }
+            }
         }
     }
 }
