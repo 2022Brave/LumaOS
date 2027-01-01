@@ -45,7 +45,7 @@ import java.util.Locale
 
 private fun number(value:Double?)=value?.let{String.format(Locale.getDefault(),"%.1f",it)}?:"—"
 private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",value)
-@Composable fun V4VehicleAnalytics(onBack:()->Unit){
+@Composable fun V4VehicleAnalytics(trips:LocalTripState,onArmTrips:(Boolean)->Unit,onClearTrips:()->Unit,canArmTrips:Boolean,onBack:()->Unit){
     val ctx=LocalContext.current
     val store=remember(ctx){VehicleLedgerStore(ctx)}
     var entries by remember{mutableStateOf(store.entries())}
@@ -80,6 +80,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Vehicle hub",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f));TextButton(onClick=onBack,modifier=Modifier.heightIn(min=48.dp)){Text("Engine")}}}
             item{VehicleEconomyHero(number(stats.kmPerL),range?.let{"$it km"}?:"—",amount(stats.monthlySpend),stats.costPerKm?.let{amount(it)}?:"—")}
             item{Text("Live economy: "+(economy?.let{"${number(it)} km/L"}?:"Unavailable")+" · requires fresh speed and fuel-rate PIDs.");Text("Recorded economy needs two full fills; range also needs tank capacity and live fuel level.",style=MaterialTheme.typography.bodySmall)}
+            item{LocalTripHistory(trips,onArmTrips,onClearTrips,canArmTrips)}
             item{FinanceLinkPanel{payment->
                 val linked=entries.firstOrNull{it.id==linkedFuelId(payment)}
                 if(linked!=null)status=if(linkedFuelAmountChanged(linked,payment))"Linked refuel amount differs from current net payment (refund or adjustment). Saved measurement unchanged." else "This fuel payment is already linked to a refuel."
@@ -297,4 +298,41 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
         }},
         confirmButton={TextButton(onClick={error=!onSave(km.toDoubleOrNull()?:Double.NaN,litres.toDoubleOrNull()?:Double.NaN,if(linked)entry.cost else cost.toDoubleOrNull()?:Double.NaN,full)},modifier=Modifier.heightIn(min=48.dp)){Text("Save correction")}},
         dismissButton={TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}})
+}
+
+/** An opt-in local instrument log, not route guidance or an OBD odometer. */
+private fun tripDuration(ms:Long):String{
+    val seconds=ms/1000
+    return if(seconds>=3600)"${seconds/3600}h ${(seconds%3600)/60}m" else "${seconds/60}m ${seconds%60}s"
+}
+@Composable private fun LocalTripHistory(state:LocalTripState,onArm:(Boolean)->Unit,onClear:()->Unit,canArm:Boolean){
+    val c=MaterialTheme.colorScheme
+    val retro=LocalShellStyle.current==ShellStyle.RETRO
+    var confirmClear by remember{mutableStateOf(false)}
+    Column(Modifier.fillMaxWidth().testTag("local-trip-history"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text(if(retro)"TRIP LOG" else "Trip log",style=MaterialTheme.typography.titleLarge)
+        Text(when{state.recording->"Recording device movement";state.armed->"Waiting for sustained movement";else->"Not recording"},color=c.primary,style=MaterialTheme.typography.titleMedium)
+        Text("Enable while parked. Records GPS speed-derived summaries only while LumaOS stays open. Stops when the launcher leaves the foreground; no location trace or transfer. Not an OBD odometer.",style=MaterialTheme.typography.bodySmall)
+        LumaAction(if(state.armed)"Stop recording" else "Enable trip recording",{onArm(!state.armed)},Modifier.fillMaxWidth().testTag("trip-recording-toggle"),enabled=state.armed||canArm,primary=state.armed)
+        if(!canArm&&!state.armed)Text("Park and restore precise GPS access before enabling.",style=MaterialTheme.typography.bodySmall)
+        if(state.history.isEmpty())Text("No completed trips recorded.",color=c.onSurfaceVariant)
+        else {
+            Text("Recent trips · ${state.history.size} saved",style=MaterialTheme.typography.labelLarge)
+            state.history.take(10).forEach{trip->
+                HorizontalDivider(color=c.outlineVariant)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(trip.startedAtMs)),style=MaterialTheme.typography.bodyMedium)
+                        Text("Moving ${tripDuration(trip.movingMs)} · crawling ${tripDuration(trip.crawlingMs)}",style=MaterialTheme.typography.bodySmall)
+                        Text("Stopped ${tripDuration(trip.stoppedMs)} · uncertain ${tripDuration(trip.unknownMs)}",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+                    }
+                    V4Metric(String.format(Locale.getDefault(),"%.1f km",trip.estimatedMetres/1000.0),"Estimated",Modifier.widthIn(min=84.dp,max=120.dp))
+                }
+            }
+            Text("Showing up to 10 of the latest 100 summaries. Uncertain time includes speed-band transitions and GPS gaps. Gaps are excluded from distance.",style=MaterialTheme.typography.bodySmall)
+            LumaAction("Clear trip history",{confirmClear=true},enabled=!state.armed)
+        }
+    }
+    if(confirmClear)AlertDialog(onDismissRequest={confirmClear=false},title={Text("Clear trip history?")},text={Text("Only local trip summaries will be removed; refuelling records are retained.")},
+        confirmButton={TextButton(onClick={confirmClear=false;if(!state.armed)onClear()}){Text("Clear")}},dismissButton={TextButton(onClick={confirmClear=false}){Text("Cancel")}})
 }

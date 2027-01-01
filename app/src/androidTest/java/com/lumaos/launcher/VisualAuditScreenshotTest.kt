@@ -136,6 +136,11 @@ class VisualAuditScreenshotTest {
                     for(tag in listOf("vehicle-rpm","vehicle-speed","vehicle-coolant"))compose.onNodeWithTag(tag).assertIsDisplayed()
                 }
 
+                compose.onNodeWithText("Vehicle hub · fuel, parking & reminders").performClick()
+                compose.onNodeWithTag("vehicle-hub-list").performScrollToNode(hasTestTag("local-trip-history"))
+                compose.onNodeWithTag("local-trip-history").assertIsDisplayed()
+                snap("trip_log_$style")
+
                 compose.onNodeWithContentDescription("Home").performClick()
                 openHomeTile("home-Apps")
                 compose.onNodeWithTag("apps-layout-$style").assertIsDisplayed()
