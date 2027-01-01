@@ -1,0 +1,23 @@
+# Bulk E6 — Phone Link recovery and transport freshness
+
+## Verified baseline
+- Draft PR #99, 4.4.21 candidate (version code 70), head 5ab95a7. Production main 4.4.20 (69).
+- #417 and #418 completed successfully. #418 verify, normal Lite/Ultra, keyless Google SDK previews, API28/30/35 Android runtime successful; signed release skipped.
+- Reviewed actual #418 visual artifacts 18399565223 (API28), 18399376672 (API30), 18399470592 (API35): nine synthetic inbox captures preserve review/dismiss and dock. Wide connection line visible; portrait Expressive disconnected heading wraps beside oversized glyph, repeated "Not connected" detail adds no information. Companion controls scroll below the fold. These are synthetic inbox snapshots, not paired-device delivery evidence; this workflow did not capture the E5 share sheet itself. E5's feedback test passed in the runtime matrix.
+
+## Recovery implementation
+- Idle head-unit listener no longer times out after 15 seconds or ends a manually started session when automatic retry is disabled. It runs the existing secure selected-bonded-peer RFCOMM listener off the main thread, with independent five-second capability checks while waiting. Android's documented BluetoothServerSocket.close() aborts blocking accept() without closing the already accepted client.
+- A service-lifetime resource registry tracks both server/client Closeable resources as soon as created. Retry closes the previous attempt; explicit stop prevents late socket registration after cancellation. Close is outside the registry lock and is never blocked by the frame-write monitor. An existing 15-second phone connect and 10-second hello limit remain.
+- Distinguish disconnected, waiting, connecting, negotiating, reconnecting, radio off and connected. Radio-off waits three seconds between capability checks, with no socket attempts; selected-device actual errors use existing capped backoff. Unknown capability queries are not treated as unpairing. Explicit permission revocation/unpair/adapter loss terminate. Check selected peer during listening and established connection; do not start a replacement peer or restart the service without user action.
+- Install sender handlers and connected state together on main after hello; invalidate queued callbacks before transport teardown, then clear remote views and report failed pending destination sends. Retain existing in-memory pending inbox only across same-peer retries; no automatic destination resend.
+- In Phone Link, adaptive glyph/text geometry prevents avoidable narrow wrapping, duplicate status detail omitted, direct Disconnect available in every running state, accessible state announcements. Copy distinguishes notification guidance from genuine Google SDK route sync. No new provider, data collection, permissions, dependencies, signing or audio routing changes.
+
+Reference: Android Bluetooth connection guide, https://developer.android.com/develop/connectivity/bluetooth/connect-bluetooth-devices; BluetoothServerSocket API, https://developer.android.com/reference/android/bluetooth/BluetoothServerSocket.
+
+## Periodic remote snapshots
+Every session has an independent latest-only mailbox for replaceable periodic snapshots; at most one main-thread drain pending. Commands, destination receipts and user-controlled inbox events remain separate and are not coalesced. Reject snapshots older than four seconds by monotonic receive age, including negative age. Existing two-second watchdog expires relayed guidance/media/OBD snapshots after a stale gap (approximately 4–6 seconds), even if another non-snapshot frame keeps the transport alive. No fabricated values; local sources remain independent. Old-session callbacks cannot mutate new session state. This checks transport freshness only; it cannot prove freshness or route semantics of a phone app's underlying notification.
+
+## Validation
+JVM regressions exercise resource ownership/cleanup and late registration, radio/unknown/terminal decisions, latest-only delivery and stale snapshot rejection. Android regression exercises waiting/radio/retry/hello/connected states and direct disconnect in each theme; existing visual audit now captures a synthetic waiting status in every theme.
+
+New CI + rendered review pending. Physical tests: wait >15s before phone connection with retry disabled; connect while radio temporarily off/on, disable permission/unpair, disconnect during join/hello, change phone audio source and coexistence with factory audio, interrupt data link mid-share, restore the selected peer, verify stale guidance removal and actual Google native navigation independently. Test actual Blaupunkt vendor radio and phones; no field reliability, Google authorization or production release claim.

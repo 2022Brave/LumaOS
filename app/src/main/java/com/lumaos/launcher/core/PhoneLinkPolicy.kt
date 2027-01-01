@@ -5,10 +5,12 @@ object PhoneLinkPolicy {
     const val VERSION = 1
     const val MAX_FRAME = 8192
     const val STALE_MS = 12000L
+    const val SNAPSHOT_STALE_MS = 4000L
     val commands = setOf("toggle", "previous", "next")
     fun supportsMediaCommand(action:String,explicitKeys:Boolean)=action in commands||(explicitKeys&&action in setOf("play","pause"))
     fun validFrameSize(size:Int) = size in 1..MAX_FRAME
     fun fresh(receivedAt:Long, now:Long) = receivedAt > 0 && now-receivedAt in 0..STALE_MS
+    fun freshSnapshot(receivedAt:Long,now:Long)=receivedAt>0&&now-receivedAt in 0..SNAPSHOT_STALE_MS
     fun acceptsPeer(expected:String, actual:String, bonded:Boolean) =
         bonded && expected.isNotBlank() && expected.equals(actual,ignoreCase=true)
     fun text(value:String,max:Int) = value.filter { it >= ' ' || it == '\n' }.take(max)
@@ -90,11 +92,15 @@ fun validAdvancedLinkCommand(action:String,session:Long,content:Long,value:Long)
         "queue"->value!=-1L
         else->false
     }
-enum class LinkRetryDecision { RETRY, RADIO_OFF, PERMISSION_REVOKED, DEVICE_UNPAIRED, NO_ADAPTER }
-fun linkRetryDecision(permission:Boolean,adapterAvailable:Boolean,radioEnabled:Boolean,bonded:Boolean):LinkRetryDecision=when{
+enum class LinkRetryDecision { RETRY, RADIO_OFF, PERMISSION_REVOKED, DEVICE_UNPAIRED, NO_ADAPTER, STATUS_UNAVAILABLE;
+    val retryable get()=this==RETRY||this==RADIO_OFF||this==STATUS_UNAVAILABLE
+}
+fun linkRetryDecision(permission:Boolean,adapterAvailable:Boolean,radioEnabled:Boolean?,bonded:Boolean?):LinkRetryDecision=when{
     !permission->LinkRetryDecision.PERMISSION_REVOKED
     !adapterAvailable->LinkRetryDecision.NO_ADAPTER
+    radioEnabled==null->LinkRetryDecision.STATUS_UNAVAILABLE
     !radioEnabled->LinkRetryDecision.RADIO_OFF
+    bonded==null->LinkRetryDecision.STATUS_UNAVAILABLE
     !bonded->LinkRetryDecision.DEVICE_UNPAIRED
     else->LinkRetryDecision.RETRY
 }

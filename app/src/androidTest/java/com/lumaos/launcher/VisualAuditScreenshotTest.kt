@@ -119,6 +119,17 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("home-screen").assertIsDisplayed()
                 snap("home_$style")
 
+                // Synthetic status only: no Bluetooth hardware is connected.
+                val previousLinkState=PhoneLink.state.value
+                try{
+                    scenario.onActivity{PhoneLink.update(PhoneLinkState(true,false,false,"Ready for the selected paired phone",PhoneLinkPhase.WAITING_FOR_PEER))}
+                    openHomeTile("home-Phone")
+                    compose.onNodeWithTag("phone-link-phase").assertIsDisplayed()
+                    compose.onNodeWithTag("phone-link-disconnect").assertIsDisplayed()
+                    snap("phone_waiting_synthetic_$style")
+                }finally{scenario.onActivity{PhoneLink.update(previousLinkState)}}
+                compose.onNodeWithContentDescription("Home").performClick()
+
                 // All actual Spaces use the same theme provider. Keyless maps remain unavailable,
                 // not fabricated. Exercise the dedicated selector, accessible buttons and return.
                 compose.onNodeWithTag("home-Spaces").performClick()
