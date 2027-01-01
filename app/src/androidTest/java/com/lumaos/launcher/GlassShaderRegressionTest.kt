@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.IntSize
 import com.lumaos.launcher.ui.design.GlassField
 import com.lumaos.launcher.ui.design.GlassOpticsCache
 import org.junit.Assert.*
+import com.lumaos.launcher.core.GlassEdgeGeometry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import com.lumaos.launcher.ui.design.LUMA_GLASS_FIELD_SHADER
@@ -19,10 +20,10 @@ class GlassShaderRegressionTest {
     @Test fun eachSurfaceOwnsAndReusesItsShaderBrush(){
         val field=GlassField(Offset.Zero,IntSize(1280,800),Color.Black,Color.Cyan,.8f)
         val cache=GlassOpticsCache()
-        val brush=cache.brush(field,Offset.Zero,640f,360f,true)
+        val brush=cache.brush(field,Offset.Zero,640f,360f,true,GlassEdgeGeometry(28f,24f))
         assertNotNull(brush)
-        assertSame(brush,cache.brush(field,Offset(32f,16f),720f,360f,true))
-        val other=GlassOpticsCache().brush(field,Offset.Zero,640f,360f,true)
+        assertSame(brush,cache.brush(field,Offset(32f,16f),720f,360f,true,GlassEdgeGeometry(32f,24f)))
+        val other=GlassOpticsCache().brush(field,Offset.Zero,640f,360f,true,GlassEdgeGeometry(28f,24f))
         assertNotNull(other)
         assertNotSame(brush,other)
     }
@@ -33,6 +34,8 @@ class GlassShaderRegressionTest {
             shader.setInputShader("image",android.graphics.BitmapShader(bitmap,android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP))
             shader.setFloatUniform("viewport",1280f,800f)
             shader.setFloatUniform("panelOffset",800f,80f)
+            shader.setFloatUniform("cornerRadius",28f)
+            shader.setFloatUniform("edgeBand",24f)
             shader.setFloatUniform("extent",420f,640f)
             shader.setFloatUniform("bitmapExtent",12f,8f)
             shader.setFloatUniform("baseTone",0.02f,0.02f,0.02f)
@@ -44,6 +47,8 @@ class GlassShaderRegressionTest {
             val shader=RuntimeShader(LUMA_GLASS_FIELD_SHADER)
             shader.setFloatUniform("viewport",1280f,800f)
             shader.setFloatUniform("panelOrigin",24f,32f)
+            shader.setFloatUniform("cornerRadius",28f)
+            shader.setFloatUniform("edgeBand",24f)
             shader.setFloatUniform("extent",640f,360f)
             shader.setFloatUniform("baseTone",0.01f,0.02f,0.05f)
             shader.setFloatUniform("accent",0.2f,0.7f,1f)

@@ -35,3 +35,6 @@ Retro is a receiver console: shared instrument plane, functional divider keys an
 - In Vehicle, retain freshness-checked OBD values above installation/setup actions. No gauge if engine data is unavailable; the dash is an explicit missing reading.
 - At wide widths, volume and brightness belong in the first Control Centre row. Preserve scrolling and native controls on narrower displays.
 - Liquid Chrome, Silk Phosphor, Acid Cream and Clay are optional accent presets (existing indices preserved). Retro remains a phosphor/amber instrument language; only the new Silk Phosphor preset changes its phosphor hue. No decorative full-screen moving material while driving.
+
+## Optical boundary refinement
+For supported Ultra surfaces, derive the lens boundary from the actual uniform rounded Compose outline in physical pixels. Limit the optical edge band to the shorter side and 24dp, preserve center alignment and paint pressed feedback above the opaque optical material. Asymmetric or unsupported outlines use the static finish; never distort text, map content or attribution. No additional per-frame capture or decorative loop.

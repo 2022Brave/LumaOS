@@ -24,3 +24,12 @@ fun mediaArtworkMaxEdge(api:Int,memoryMb:Long,lowRam:Boolean,displayEdgePx:Int):
 fun glassFieldAllowed(width:Int,height:Int,panel:Boolean):Boolean =
     width in 32..4096 && height in 32..4096 &&
         width.toLong()*height <= (if(panel) 1_200_000L else 4_800_000L)
+
+/** Pixel-space edge profile: preserve the center of wide, short controls and bound GPU sampling displacement. */
+data class GlassEdgeGeometry(val radius:Float,val band:Float)
+fun glassEdgeGeometry(width:Float,height:Float,radius:Float,bandLimit:Float):GlassEdgeGeometry? {
+    if(!width.isFinite()||!height.isFinite()||!radius.isFinite()||!bandLimit.isFinite()||
+        width<=0f||height<=0f||radius<0f||bandLimit<=0f)return null
+    val span=minOf(width,height)
+    return GlassEdgeGeometry(radius.coerceAtMost(span*.5f),minOf(span*.28f,bandLimit))
+}

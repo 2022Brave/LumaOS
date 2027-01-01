@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -49,8 +50,8 @@ fun LumaSurface(modifier:Modifier=Modifier,shape:Shape=lumaTokens().shapes.panel
     val artwork=LocalOwnedArtwork.current
     val optics=when{
         m.kind!=MaterialKind.GLASS||!useOptics->Modifier
-        artwork!=null->Modifier.ownedArtworkOptics(artwork,c.surface)
-        else->Modifier.glassFieldOptics(LocalGlassField.current,true)
+        artwork!=null->Modifier.ownedArtworkOptics(artwork,c.surface,shape)
+        else->Modifier.glassFieldOptics(LocalGlassField.current,true,shape)
     }
     Box(modifier.clip(shape).background(fill).then(optics).then(rim)){
         CompositionLocalProvider(LocalContentColor provides c.onSurface){content()}
@@ -93,9 +94,11 @@ fun LumaButton(onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:
     // The artwork scope is explicit: only an owned media stage can supply a real bitmap.
     // Keep primary actions solid, never sample a map or text, and don't add a shader on Lite.
     val artwork=LocalOwnedArtwork.current
-    val optical=if(m.kind==MaterialKind.GLASS&&enabled&&!primary&&artwork!=null&&t.dark)
-        Modifier.ownedArtworkOptics(artwork,fill) else Modifier
-    Box(modifier.clip(shape).background(lerp(fill,ink,press*.12f)).then(optical)
+    val artworkOptics=m.kind==MaterialKind.GLASS&&enabled&&!primary&&artwork!=null&&t.dark&&glassQualityEnabled()
+    val optical=if(artworkOptics&&artwork!=null)Modifier.ownedArtworkOptics(artwork,fill,shape) else Modifier
+    // An opaque shader would otherwise cover the pressed tint; paint feedback above it.
+    Box(modifier.clip(shape).background(if(artworkOptics)fill else lerp(fill,ink,press*.12f)).then(optical)
+        .then(if(artworkOptics)Modifier.drawBehind{if(press>0f)drawRect(ink.copy(alpha=press*.12f))}else Modifier)
         .then(if(m.kind==MaterialKind.GLASS)Modifier.waterDropFinish(c.primary,LocalV4Glow.current*(.65f+.35f*press))else Modifier)
         .then(finish)
         .clickable(interactionSource=interaction,indication=null,enabled=enabled,role=Role.Button,onClick=onClick)

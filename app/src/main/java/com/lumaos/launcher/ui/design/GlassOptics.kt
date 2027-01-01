@@ -9,6 +9,12 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.unit.dp
+import com.lumaos.launcher.core.GlassEdgeGeometry
+import com.lumaos.launcher.core.glassEdgeGeometry
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalView
@@ -21,6 +27,37 @@ import com.lumaos.launcher.ui.LocalV4DecorativeMotion
  * readback, sibling capture or animation loop. Actual artwork retains its separate RenderEffect. */
 @Immutable internal data class GlassField(val origin:Offset,val size:IntSize,val base:Color,val accent:Color,val glow:Float)
 internal val LocalGlassField=staticCompositionLocalOf<GlassField?>{null}
+/** Derive a uniform circular radius from the same clipped Compose shape, in pixels.
+ * Unsupported asymmetric outlines intentionally use the static material. */
+internal fun CacheDrawScope.opticalEdge(shape:Shape?):GlassEdgeGeometry? {
+    val radius=if(shape==null)0f else when(val outline=shape.createOutline(size,layoutDirection,this)){
+        is Outline.Rectangle->0f
+        is Outline.Rounded->{
+            val r=outline.roundRect
+            val first=r.topLeftCornerRadius
+            if(first.x!=first.y||first!=r.topRightCornerRadius||first!=r.bottomLeftCornerRadius||first!=r.bottomRightCornerRadius)return null
+            first.x
+        }
+        else->return null
+    }
+    return glassEdgeGeometry(size.width,size.height,radius,24.dp.toPx())
+}
+
+internal const val GLASS_EDGE_PROFILE = """
+uniform float cornerRadius;
+uniform float edgeBand;
+// Rounded rectangle in physical pixels: aspect ratio does not stretch the lens.
+float3 edgeProfile(float2 p,float2 extent) {
+    float2 q = p - extent * 0.5;
+    float2 d = abs(q) - extent * 0.5 + cornerRadius;
+    float2 outside = max(d,float2(0.0));
+    float len = length(outside);
+    float sd = len + min(max(d.x,d.y),0.0) - cornerRadius;
+    float2 normal = len>0.001 ? sign(q)*outside/len :
+        (d.x>d.y ? float2(sign(q.x),0.0) : float2(0.0,sign(q.y)));
+    return float3(normal,smoothstep(-max(edgeBand,0.001),0.0,sd));
+}
+"""
 internal const val LUMA_GLASS_FIELD_SHADER = """
 uniform float2 viewport;
 uniform float2 panelOrigin;
@@ -29,6 +66,7 @@ uniform float3 baseTone;
 uniform float3 accent;
 uniform float glow;
 uniform float panelAmount; // 'refract' is a built-in AGSL function.
+""" + GLASS_EDGE_PROFILE + """
 float3 ambient(float2 p) {
     float2 uv = p / viewport;
     float2 a = uv - float2(0.16, 0.16);
@@ -45,22 +83,18 @@ half4 main(float2 p) {
     if (panelAmount < 0.5) {
         return half4(half3(clamp(ambient(root)+grain,0.0,1.0)),1.0);
     }
-    float2 q = p / extent * 2.0 - 1.0;
-    float edge = smoothstep(0.55,1.05,max(abs(q.x),abs(q.y)));
-    float span = min(extent.x,extent.y);
-    float2 bend = q * span * (0.012 + edge*0.09);
-    float2 v = root - bend;
-    // Directional spectral separation from the owned ambient field; three
-    // taps only, not a readback or a full-screen offscreen blur.
-    float2 axis = q / max(length(q),0.001);
-    float2 spread = axis * (2.0 + 5.0*edge);
+    float3 profile = edgeProfile(p,extent);
+    float2 axis = profile.xy;
+    float edge = profile.z;
+    float2 v = root - axis * edgeBand * 0.66 * edge * edge;
+    float2 spread = axis * min(3.0,edgeBand*0.12) * edge;
     float3 redSide = ambient(v+spread);
     float3 center = ambient(v);
     float3 blueSide = ambient(v-spread);
     float3 lens = mix((redSide+center*2.0+blueSide)*0.25,
-        float3(redSide.r,center.g,blueSide.b),edge*0.65);
-    float top = (1.0-smoothstep(0.0,0.18,p.y/extent.y)) * (1.0-p.x/extent.x*0.55);
-    float glint = top*0.080 + edge*0.018;
+        float3(redSide.r,center.g,blueSide.b),edge*0.45);
+    float light = max(0.0,dot(axis,float2(-0.40,-0.85)));
+    float glint = edge*edge*(0.015 + light*0.085);
     float3 glass = mix(lens,baseTone+accent*0.12,0.32)+float3(glint);
     return half4(half3(clamp(glass+grain,0.0,1.0)),1.0);
 }
@@ -72,13 +106,15 @@ internal class GlassOpticsCache{
     private var shader:RuntimeShader?=null
     private var cachedBrush:ShaderBrush?=null
     private var failed=false
-    fun brush(field:GlassField,origin:Offset,width:Float,height:Float,panel:Boolean):ShaderBrush?{
-        if(failed)return null
+    fun brush(field:GlassField,origin:Offset,width:Float,height:Float,panel:Boolean,edge:GlassEdgeGeometry):ShaderBrush?{
+        if(failed||field.size.width<=0||field.size.height<=0||!origin.x.isFinite()||!origin.y.isFinite()||!field.origin.x.isFinite()||!field.origin.y.isFinite())return null
         return runCatching{
             val effect=shader?:RuntimeShader(LUMA_GLASS_FIELD_SHADER).also{shader=it}
             effect.setFloatUniform("viewport",field.size.width.toFloat(),field.size.height.toFloat())
             effect.setFloatUniform("panelOrigin",origin.x-field.origin.x,origin.y-field.origin.y)
             effect.setFloatUniform("extent",width,height)
+            effect.setFloatUniform("cornerRadius",edge.radius)
+            effect.setFloatUniform("edgeBand",edge.band)
             effect.setFloatUniform("baseTone",field.base.red,field.base.green,field.base.blue)
             effect.setFloatUniform("accent",field.accent.red,field.accent.green,field.accent.blue)
             effect.setFloatUniform("glow",field.glow)
@@ -92,13 +128,14 @@ internal class GlassOpticsCache{
     Build.VERSION.SDK_INT>=33 && LocalOpticalLevel.current>=2 &&
         LocalV4DecorativeMotion.current && LocalView.current.isHardwareAccelerated
 
-@Composable internal fun Modifier.glassFieldOptics(field:GlassField?, panel:Boolean):Modifier {
+@Composable internal fun Modifier.glassFieldOptics(field:GlassField?, panel:Boolean,shape:Shape?=null):Modifier {
     if(field==null||Build.VERSION.SDK_INT<33||!glassQualityEnabled())return this
     val cache=remember{GlassOpticsCache()}
     var origin by remember(field.origin){mutableStateOf(field.origin)}
     return this.onGloballyPositioned{origin=it.positionInRoot()}.drawWithCache{
-        val brush=if(Build.VERSION.SDK_INT>=33&&glassFieldAllowed(size.width.toInt(),size.height.toInt(),panel))
-            cache.brush(field,origin,size.width,size.height,panel) else null
+        val edge=opticalEdge(shape)
+        val brush=if(Build.VERSION.SDK_INT>=33&&edge!=null&&glassFieldAllowed(size.width.toInt(),size.height.toInt(),panel))
+            cache.brush(field,origin,size.width,size.height,panel,edge) else null
         onDrawBehind{if(brush!=null)drawRect(brush)}
     }
 }
