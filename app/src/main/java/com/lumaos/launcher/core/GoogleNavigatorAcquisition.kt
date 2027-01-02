@@ -50,12 +50,18 @@ fun googleResumeTarget(id:String?,lat:Double,lon:Double,label:String?)=GoogleRes
 internal class GoogleRouteEpoch{
     private var pending:Int?=null
     private var active:Int?=null
-    fun begin(request:Int){pending=request;active=null}
+    private var guidanceStarted=false
+    fun begin(request:Int){pending=request;active=null;guidanceStarted=false}
     fun isPending(request:Int)=pending==request
     fun activate(request:Int):Boolean{
         if(!isPending(request))return false
         pending=null;active=request;return true
     }
     fun isActive(request:Int)=active==request
-    fun cancel(){pending=null;active=null}
+    /** A calculated route is not guidance; only an explicit confirmation may claim it. */
+    fun claimGuidance(request:Int):Boolean{
+        if(!isActive(request)||guidanceStarted)return false
+        guidanceStarted=true;return true
+    }
+    fun cancel(){pending=null;active=null;guidanceStarted=false}
 }

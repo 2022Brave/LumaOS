@@ -281,6 +281,9 @@ class VisualAuditScreenshotTest {
                     // explicit Save must survive closing and reopening the workspace.
                     assertDragState("NAVIGATION","Position 1 of 6")
                     assertDragState("COCKPIT","Position 2 of 6")
+                    // Allow the newly opened native dialog to render before injecting
+                    // window-coordinate input, exactly as for the first drag.
+                    snap("spaces_editor_reopened_$style")
                     dragCockpitBeforeNavigation(style,"second")
                     compose.onNodeWithTag("space-save").performClick()
                     compose.onNodeWithTag("space-editor").assertDoesNotExist()

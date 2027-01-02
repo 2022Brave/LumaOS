@@ -7,7 +7,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -169,54 +175,57 @@ import kotlin.math.roundToInt
 }
 
 /** Dedicated drag handle; preserve the source slot while painting a drag ghost.
- * On drop, only this unsaved draft changes; other visible rows settle through native lazy placement. */
+ * Only six fixed entries: keep all row identities composed in a scrolling column. */
 @Composable private fun SpaceOrderList(order:List<LumaSpace>,onChange:(List<LumaSpace>)->Unit,onChoose:(LumaSpace)->Unit,modifier:Modifier){
-    val listState=rememberLazyListState()
+    val scrollState=rememberScrollState()
+    val rowCoordinates=remember{mutableMapOf<LumaSpace,LayoutCoordinates>()}
+    val viewportCoordinates=remember{arrayOfNulls<LayoutCoordinates>(1)}
+    val revealers=remember{LumaSpace.entries.associateWith{BringIntoViewRequester()}}
+    var reveal by remember{mutableStateOf<LumaSpace?>(null)}
+    LaunchedEffect(reveal){
+        val requested=reveal?:return@LaunchedEffect
+        withFrameNanos{}
+        revealers.getValue(requested).bringIntoView()
+        reveal=null
+    }
     val latestOrder by rememberUpdatedState(order)
     val latestChange by rememberUpdatedState(onChange)
     val latestChoose by rememberUpdatedState(onChoose)
     var dragging by remember{mutableStateOf<LumaSpace?>(null)}
     var target by remember{mutableStateOf<LumaSpace?>(null)}
-    var lastDropped by remember{mutableStateOf<LumaSpace?>(null)}
     var origin by remember{mutableFloatStateOf(0f)}
     var dragOffset by remember{mutableFloatStateOf(0f)}
     var ghostHeight by remember{mutableIntStateOf(0)}
     val density=LocalDensity.current
     val c=MaterialTheme.colorScheme
-    val placement=motionSpec<IntOffset>()
-    fun centers():Map<LumaSpace,Float> = listState.layoutInfo.visibleItemsInfo.mapNotNull{item->
-        val space=LumaSpace.entries.firstOrNull{it.name==item.key}?:return@mapNotNull null
-        if(space !in latestOrder)null else space to (item.offset+item.size*.5f)
+    fun rowBounds(space:LumaSpace):Pair<Float,Int>?{
+        val viewport=viewportCoordinates[0]?.takeIf{it.isAttached}?:return null
+        val row=rowCoordinates[space]?.takeIf{it.isAttached}?:return null
+        val top=row.positionInRoot().y-viewport.positionInRoot().y
+        val height=row.size.height
+        return if(height>0&&top<viewport.size.height&&top+height>0)top to height else null
+    }
+    fun centers():Map<LumaSpace,Float> = latestOrder.mapNotNull{space->
+        rowBounds(space)?.let{(top,height)->space to (top+height*.5f)}
     }.toMap()
     fun clearDrag(){dragging=null;target=null;dragOffset=0f;ghostHeight=0}
-    fun applyReorder(next:List<LumaSpace>,space:LumaSpace){
+    fun applyReorder(next:List<LumaSpace>,space:LumaSpace,ensureVisible:Boolean=false){
         if(next==latestOrder)return
-        // LazyColumn normally anchors its first visible *key* after a data change.
-        // If Navigation was first and Cockpit moves in front of it, that would
-        // scroll Cockpit offscreen immediately after a successful drop. Preserve
-        // the viewport slot instead for the same remeasure as the draft change.
-        val first=listState.firstVisibleItemIndex
-        val offset=listState.firstVisibleItemScrollOffset
-        val destination=next.indexOf(space)
-        val last=listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?:first
-        val anchor=when{
-            destination<first->destination.coerceAtLeast(0)
-            destination>last->destination
-            else->first
-        }
         latestChange(next)
-        listState.requestScrollToItem(anchor,if(anchor==first&&destination!=first)offset else 0)
+        // A drag ends in an existing visible slot; the ordinary scroll offset stays
+        // stable. Accessible arrows may move to a slot outside the viewport.
+        if(ensureVisible)reveal=space
     }
     val shown=order+LumaSpace.entries.filterNot{it in order}
     // Keep the gesture target at its original layout coordinates. Only the non-interactive
     // ghost is translated, so successive pointer deltas are measured in one coordinate space.
-    BoxWithConstraints(modifier.clipToBounds()){
+    BoxWithConstraints(modifier.clipToBounds().onGloballyPositioned{viewportCoordinates[0]=it}){
     // Measure the inspector once; rows no longer own a subcomposition that might
     // be invalidated by drag-state changes on older Compose/Android render paths.
     val wideRow=maxWidth>=330.dp
-    LazyColumn(Modifier.fillMaxSize().testTag("space-order-list"),state=listState,
+    Column(Modifier.fillMaxSize().testTag("space-order-list").verticalScroll(scrollState),
         verticalArrangement=Arrangement.spacedBy(4.dp)){
-        items(shown,key={it.name}){space->
+        shown.forEach{space->key(space){
             val enabled=space in order
             val index=order.indexOf(space)
             val isDragged=dragging==space
@@ -235,15 +244,14 @@ import kotlin.math.roundToInt
                         .pointerInput(space){
                             awaitEachGesture{
                                 // The dedicated handle claims the initial pass before the
-                                // LazyColumn sees motion in Main. No slop handover or pointer
+                                // scroll column sees motion in Main. No slop handover or pointer
                                 // replacement: a second pointer or cancellation aborts safely.
                                 val down=awaitFirstDown(requireUnconsumed=true,pass=PointerEventPass.Initial)
                                 if(dragging!=null||space !in latestOrder)return@awaitEachGesture
-                                val row=listState.layoutInfo.visibleItemsInfo.firstOrNull{it.key==space.name}
-                                    ?:return@awaitEachGesture
+                                val (top,height)=rowBounds(space)?:return@awaitEachGesture
                                 down.consume()
-                                lastDropped=null;origin=row.offset+row.size*.5f
-                                ghostHeight=row.size;dragOffset=0f;dragging=space;target=space
+                                origin=top+height*.5f
+                                ghostHeight=height;dragOffset=0f;dragging=space;target=space
                                 // Do not change the outside preview while the pointer is down.
                                 try{
                                     var completed=false
@@ -265,7 +273,6 @@ import kotlin.math.roundToInt
                                     // A consumed/cancelled stream must not edit the draft.
                                     val drop=target
                                     if(completed&&drop!=null&&drop!=space&&dragging==space){
-                                        lastDropped=space
                                         applyReorder(moveSpaceTo(latestOrder,space,drop),space)
                                     }
                                     if(completed)latestChoose(space)
@@ -274,14 +281,14 @@ import kotlin.math.roundToInt
                         },contentAlignment=Alignment.Center){
                         Text("≡",style=MaterialTheme.typography.headlineSmall,color=if(isDragged)c.primary else c.onSurfaceVariant)
                     }
-                    IconButton(onClick={lastDropped=null;applyReorder(moveSpace(latestOrder,space,-1),space);onChoose(space)},enabled=index>0,
+                    IconButton(onClick={applyReorder(moveSpace(latestOrder,space,-1),space,true);onChoose(space)},enabled=index>0,
                         modifier=Modifier.size(48.dp).semantics{contentDescription="Move ${space.label} earlier"}){Text("↑")}
-                    IconButton(onClick={lastDropped=null;applyReorder(moveSpace(latestOrder,space,1),space);onChoose(space)},enabled=index<order.lastIndex,
+                    IconButton(onClick={applyReorder(moveSpace(latestOrder,space,1),space,true);onChoose(space)},enabled=index<order.lastIndex,
                         modifier=Modifier.size(48.dp).semantics{contentDescription="Move ${space.label} later"}){Text("↓")}
                 }
             }
-            Box(Modifier.fillMaxWidth().animateItem(fadeInSpec=null,fadeOutSpec=null,
-                placementSpec=if(lastDropped==space)null else placement)
+            Box(Modifier.fillMaxWidth().bringIntoViewRequester(revealers.getValue(space))
+                .onGloballyPositioned{rowCoordinates[space]=it}
                 .background(if(isDragged)c.surfaceContainerLow else Color.Transparent)
                 .then(if(highlighted)Modifier.border(1.dp,c.primary)else Modifier)
                 .testTag("space-order-row-${space.name}")){
@@ -295,7 +302,7 @@ import kotlin.math.roundToInt
                     if(enabled)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically,content=controls)
                 }
             }
-        }
+        }}
     }
     // Non-interactive paint-only ghost; the actual row keeps its measured slot and hit targets.
     val moving=dragging

@@ -69,4 +69,18 @@ class GoogleNavigatorAcquisitionTest {
         epoch.cancel()
         assertFalse(epoch.isActive(4))
     }
+    @Test fun previewRequiresExplicitConfirmationAndCannotRestartOldRoute(){
+        val epoch=GoogleRouteEpoch()
+        epoch.begin(7)
+        assertFalse(epoch.claimGuidance(7))
+        assertTrue(epoch.activate(7))
+        assertFalse(epoch.claimGuidance(6))
+        assertTrue(epoch.claimGuidance(7))
+        assertFalse(epoch.claimGuidance(7))
+        epoch.cancel()
+        assertFalse(epoch.claimGuidance(7))
+        epoch.begin(8)
+        assertTrue(epoch.activate(8))
+        assertTrue(epoch.claimGuidance(8))
+    }
 }
