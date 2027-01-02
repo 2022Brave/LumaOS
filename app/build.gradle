@@ -76,7 +76,8 @@ android {
     }
     buildFeatures { compose true; buildConfig true }
     compileOptions {
-        coreLibraryDesugaringEnabled googleNavPreview
+        // Both SDK variants consume Java APIs backported by D8 on API 28.
+        coreLibraryDesugaringEnabled (googleNavPreview || openNavEnabled)
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
@@ -102,9 +103,11 @@ dependencies {
     if (googleNavPreview) {
         implementation 'com.google.android.libraries.navigation:navigation:7.4.0'
         // Navigation SDK provides its own Maps API implementation.
-        coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     } else {
         implementation 'com.google.android.gms:play-services-maps:19.2.0'
+    }
+    if (googleNavPreview || openNavEnabled) {
+        coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     }
     // 0.46.0 uses Kotlin 2.2.21, AGP 8.13 and Android minSdk 25; newer versions
     // currently require a broader toolchain upgrade. Keep Google preview independent.
