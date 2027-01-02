@@ -179,7 +179,7 @@ class VisualAuditScreenshotTest {
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,expected))
     }
 
-    private fun dragCockpitBeforeNavigation(style:String){
+    private fun dragCockpitBeforeNavigation(style:String,attempt:String="first"){
         val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
         val from=screenBoundsForHandle("Cockpit")
         val to=screenBoundsForHandle("Navigation")
@@ -222,10 +222,18 @@ class VisualAuditScreenshotTest {
         }finally{
             if(!released)runCatching{send(MotionEvent.ACTION_CANCEL)}
         }
-        assertDragState("COCKPIT","Position 1 of 6")
-        assertDragState("NAVIGATION","Position 2 of 6")
-        // Record the released state even when visual placement regresses.
-        snap("spaces_editor_drop_$style")
+        // Keep the released frame even if the lazy row disappears or the dialog closes.
+        snap("spaces_editor_drop_${style}_$attempt")
+        try {
+            compose.onNodeWithTag("space-editor").assertIsDisplayed()
+            assertDragState("COCKPIT","Position 1 of 6")
+            assertDragState("NAVIGATION","Position 2 of 6")
+        } catch (failure: AssertionError) {
+            val editorCount=compose.onAllNodesWithTag("space-editor").fetchSemanticsNodes().size
+            val listCount=compose.onAllNodesWithTag("space-order-list").fetchSemanticsNodes().size
+            val rowCount=compose.onAllNodesWithTag("space-order-row-COCKPIT",useUnmergedTree=true).fetchSemanticsNodes().size
+            throw AssertionError("After drop: editor=$editorCount list=$listCount cockpitRow=$rowCount; ${failure.message}",failure)
+        }
         // Preserve the rendered-order assertion and require both rows to remain
         // visible without scrolling. The first visible key must not hide Cockpit.
         compose.waitUntil(timeoutMillis=3000){
@@ -273,7 +281,7 @@ class VisualAuditScreenshotTest {
                     // explicit Save must survive closing and reopening the workspace.
                     assertDragState("NAVIGATION","Position 1 of 6")
                     assertDragState("COCKPIT","Position 2 of 6")
-                    dragCockpitBeforeNavigation(style)
+                    dragCockpitBeforeNavigation(style,"second")
                     compose.onNodeWithTag("space-save").performClick()
                     compose.onNodeWithTag("space-editor").assertDoesNotExist()
                     val saved=prefs.getString("spaces_landscape_v1_order",null)
