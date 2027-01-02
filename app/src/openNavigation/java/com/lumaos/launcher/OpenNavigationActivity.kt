@@ -49,6 +49,9 @@ import com.lumaos.launcher.core.OPEN_MAP_DARK_STYLE
 import com.lumaos.launcher.core.Provider
 import com.lumaos.launcher.core.externalDestination
 import com.lumaos.launcher.core.openFixUsable
+import com.lumaos.launcher.core.openGpsStampNew
+import com.lumaos.launcher.core.openPreviewCurrent
+import androidx.compose.ui.platform.LocalConfiguration
 import com.lumaos.launcher.core.OpenGuidanceBridge
 import com.lumaos.launcher.core.OpenGuidancePhase
 import com.lumaos.launcher.core.OpenGuidanceSnapshot
@@ -73,6 +76,9 @@ import com.stadiamaps.ferrostar.core.http.OkHttpClientProvider.Companion.toOkHtt
 import com.stadiamaps.ferrostar.maplibreui.NavigationMapView
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
@@ -90,6 +96,7 @@ private class FieldGps(context:Context):LocationProvider {
     private val manager=context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     val lock=Any()
     @Volatile private var sample:Location?=null
+    private var lastSeenNanos=0L
     @Volatile private var running=false
     val isRunning get()=running
     private class Registration(val executor:Executor)
@@ -101,8 +108,17 @@ private class FieldGps(context:Context):LocationProvider {
     override fun removeListener(listener:LocationUpdateListener){listeners.remove(listener)}
     private val listener=object:LocationListener{
         override fun onLocationChanged(location:Location){
-            if(!running||!location.hasAccuracy()||!openFixUsable(location.latitude,location.longitude,location.accuracy,location.elapsedRealtimeNanos,SystemClock.elapsedRealtimeNanos()))return
-            if(location.elapsedRealtimeNanos<=(sample?.elapsedRealtimeNanos?:0L))return
+            if(!running)return
+            val stamp=location.elapsedRealtimeNanos
+            val now=SystemClock.elapsedRealtimeNanos()
+            if(!openGpsStampNew(stamp,lastSeenNanos,now))return
+            lastSeenNanos=stamp
+            // A newer unusable fix invalidates prior guidance immediately. Retain the receipt
+            // watermark so queued older fixes cannot resurrect it.
+            if(!location.hasAccuracy()||!openFixUsable(location.latitude,location.longitude,location.accuracy,stamp,now)){
+                sample=null
+                return
+            }
             val copy=Location(location)
             sample=copy
             listeners.forEach{(observer,registration)->registration.executor.execute{
@@ -162,14 +178,26 @@ private class FieldEngine(context:Context){
         private var instance:FieldEngine?=null
         fun get(context:Context):FieldEngine=instance?:FieldEngine(context.applicationContext).also{instance=it}
     }
-    suspend fun search(query:String):List<OpenPlace> = withContext(Dispatchers.IO){
+    suspend fun search(query:String):List<OpenPlace> = suspendCancellableCoroutine{ continuation->
         val url=OPEN_SEARCH_ENDPOINT.toHttpUrl().newBuilder().addQueryParameter("q",query).addQueryParameter("limit","5").build()
-        http.newCall(Request.Builder().url(url).build()).execute().use{response->
+        val call=http.newCall(Request.Builder().url(url).build())
+        continuation.invokeOnCancellation{call.cancel()}
+        call.enqueue(object:Callback{
+            override fun onFailure(call:Call,e:IOException){
+                if(continuation.isActive)continuation.resumeWith(Result.failure(e))
+            }
+            override fun onResponse(call:Call,response:Response){
+                val parsed=runCatching{response.use{parseSearchResponse(it)}}
+                if(continuation.isActive)continuation.resumeWith(parsed)
+            }
+        })
+    }
+    private fun parseSearchResponse(response:Response):List<OpenPlace>{
             if(!response.isSuccessful)throw IOException("Search unavailable")
             val source=response.body?.source()?:throw IOException("No search response")
             if(source.request(262145L))throw IOException("Search response too large")
             val features=JSONObject(source.readUtf8()).getJSONArray("features")
-            (0 until minOf(features.length(),5)).mapNotNull{index->
+            return (0 until minOf(features.length(),5)).mapNotNull{index->
                 val item=features.optJSONObject(index)?:return@mapNotNull null
                 val point=item.optJSONObject("geometry")?.optJSONArray("coordinates")?:return@mapNotNull null
                 val lng=point.optDouble(0);val lat=point.optDouble(1)
@@ -178,14 +206,15 @@ private class FieldEngine(context:Context){
                 val name=listOf("name","street","city","state").map{props.optString(it).trim()}.filter{it.isNotBlank()}.distinct().joinToString(", ").take(160)
                 if(name.isBlank())null else OpenPlace(name,GeographicCoordinate(lat,lng))
             }.distinctBy{it.coordinate}
-        }
     }
 }
 
 
-private data class PendingFieldRoute(val engine:FieldEngine,val place:OpenPlace,val route:Route,val origin:Location,val muted:Boolean)
-private fun Route.usableFieldRoute()=geometry.size>=2&&distance.isFinite()&&distance>0&&steps.isNotEmpty()&&
-    steps.all{it.duration.isFinite()&&it.duration>=0}
+private data class PendingFieldRoute(val engine:FieldEngine,val place:OpenPlace,val route:Route,val origin:Location,
+    val previewCreated:Long,val muted:Boolean)
+private fun Route.usableFieldRoute()=geometry.size>=2&&geometry.all{it.lat.isFinite()&&it.lat in -90.0..90.0&&
+    it.lng.isFinite()&&it.lng in -180.0..180.0}&&distance.isFinite()&&distance>0&&steps.isNotEmpty()&&
+    steps.all{it.duration.isFinite()&&it.duration>=0}&&steps.sumOf{it.duration}.isFinite()
 
 /** Main-thread-only handover. The Activity may disappear without disposing the active route.
  * Neither a route nor a pending start is restored after a process death. */
@@ -221,7 +250,7 @@ class OpenNavigationService:Service(){
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private var engine:FieldEngine?=null
     private var place:OpenPlace?=null
-    private var tts:AndroidTtsObserver?=null
+    private var tts:FieldNavigationVoice?=null
     private var muted=false
     private var ending=false
     private var routing:Job?=null
@@ -250,11 +279,11 @@ class OpenNavigationService:Service(){
             val gps=request.engine.gps
             synchronized(gps.lock){
                 val current=gps.fresh()
-                check(current!=null&&current.distanceTo(request.origin)<=100f)
+                check(openPreviewCurrent(SystemClock.elapsedRealtime(),request.previewCreated,current?.distanceTo(request.origin)))
                 request.engine.core.spokenInstructionObserver=null
                 request.engine.core.startNavigation(request.route)
             }
-            tts=AndroidTtsObserver(applicationContext).apply{start();setMuted(muted)}
+            tts=FieldNavigationVoice(applicationContext).apply{setMuted(muted)}
             lastReroute=SystemClock.elapsedRealtime()
             scope.launch{
                 try{while(isActive&&!ending){refresh();delay(250)}}
@@ -301,27 +330,28 @@ class OpenNavigationService:Service(){
             else->OpenGuidancePhase.GPS_WAIT
         }
         val trusted=phase==OpenGuidancePhase.GUIDING
-        if(!trusted&&lastTrusted)tts?.stopAndClearQueue()
+        if(!trusted&&lastTrusted)tts?.stop()
         lastTrusted=trusted
         val nav=(trip as? TripState.Navigating)?.takeIf{trusted}
         val instruction=nav?.visualInstruction
         val progress=nav?.progress
         // The SDK reports a spoken instruction at its trigger. Only speak an actually
         // processed current fix, and never replay an old utterance after recovery.
+        val deadline=if(trusted&&fix!=null)fix.elapsedRealtimeNanos/1_000_000L+10_000L else 0L
         nav?.spokenInstruction?.let{utterance->
             val id=utterance.utteranceId.toString()
             if(spoken.add(id)){
                 if(spoken.size>256)spoken.remove(spoken.first())
-                if(!muted&&tts?.isInitializedSuccessfully==true)tts?.onSpokenInstructionTrigger(utterance)
+                tts?.speak(utterance.text,deadline)
             }
         }
         OpenGuidanceBridge.publish(OpenGuidanceSnapshot(
             phase=phase,destination=destination.name,instruction=instruction?.primaryContent?.text,
             secondary=instruction?.secondaryContent?.text,nextDistanceM=progress?.distanceToNextManeuver,
             remainingM=progress?.distanceRemaining,remainingSeconds=progress?.durationRemaining,
-            muted=muted,voiceAvailable=tts?.isInitializedSuccessfully==true,status=if(offRoute)routeMessage else null,
+            muted=muted,voiceAvailable=tts?.ready==true,status=if(offRoute)routeMessage else null,
             direction=openManeuverDirection(instruction?.primaryContent?.maneuverModifier?.name,instruction?.primaryContent?.maneuverType?.name),
-            fixDeadlineElapsedMs=if(trusted&&fix!=null)fix.elapsedRealtimeNanos/1_000_000L+10_000L else 0L))
+            fixDeadlineElapsedMs=deadline,voiceInterrupted=trusted&&!muted&&tts?.interrupted==true))
     }
     private fun reroute(e:FieldEngine,destination:OpenPlace,origin:Location){
         lastReroute=SystemClock.elapsedRealtime();rerouteOrigin=Location(origin);routeMessage=null
@@ -333,10 +363,14 @@ class OpenNavigationService:Service(){
                 val latest=e.gps.fresh()
                 if(route==null||latest==null||latest.distanceTo(origin)>100f){routeMessage="Route not current · retrying";return@launch}
                 synchronized(e.gps.lock){
-                    if(!ending&&e.gps.fresh()!=null&&((e.core.state.value.tripState as? TripState.Navigating)?.deviation is RouteDeviation.OffRoute)){
+                    val accepted=e.gps.fresh()
+                    val state=e.core.state.value.tripState as? TripState.Navigating
+                    if(!ending&&accepted!=null&&accepted.distanceTo(origin)<=100f&&
+                        state!=null&&state.deviation is RouteDeviation.OffRoute&&openSdkFixCurrent(accepted.time,state.userLocation.timestamp.toEpochMilli())){
+                        tts?.stop()
                         e.core.replaceRoute(route)
                         spoken.clear()
-                    }
+                    }else routeMessage="Route not current · retrying"
                 }
             }catch(c:CancellationException){throw c}catch(_:Exception){routeMessage="Routing unavailable · retrying"}
         }
@@ -344,7 +378,7 @@ class OpenNavigationService:Service(){
     fun toggleMute(){
         if(ending)return
         muted=!muted;tts?.setMuted(muted)
-        if(muted)tts?.stopAndClearQueue()
+        if(muted)tts?.stop()
         OpenGuidanceBridge.publish(OpenGuidanceBridge.state.value.copy(muted=muted))
     }
     internal fun finishTrip(phase:OpenGuidancePhase,status:String?){
@@ -353,7 +387,7 @@ class OpenNavigationService:Service(){
         // Clear queued work before destroying the native navigation session.
         scope.cancel()
         engine?.let{e->synchronized(e.gps.lock){runCatching{e.core.stopNavigation()};e.gps.stop()}}
-        runCatching{tts?.stopAndClearQueue();tts?.shutdown()};tts=null
+        runCatching{tts?.close()};tts=null
         spoken.clear()
         OpenGuidanceBridge.publish(OpenGuidanceSnapshot(phase,status=status))
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -382,6 +416,7 @@ class OpenNavigationActivity:ComponentActivity(){
     private var preview by mutableStateOf<Route?>(null)
     private var alternatives by mutableStateOf<List<Route>>(emptyList())
     private var previewOrigin:Location?=null
+    private var previewCreated by mutableLongStateOf(0L)
     private val guiding get()=OpenGuidanceBridge.state.value.active
     private var busy by mutableStateOf(false)
     private var message by mutableStateOf("")
@@ -433,7 +468,7 @@ class OpenNavigationActivity:ComponentActivity(){
                         // After arrival or stop the service released GPS; the visible map
                         // may acquire its own fresh fix again, never resurrect an old route.
                         running=e?.gps?.start()==true
-                        selected=null;preview=null;alternatives=emptyList();previewOrigin=null
+                        selected=null;preview=null;alternatives=emptyList();previewOrigin=null;previewCreated=0L
                     }
                     observedTerminal=if(terminal)phase else null
                     wasActive=live
@@ -447,7 +482,7 @@ class OpenNavigationActivity:ComponentActivity(){
     }
     override fun onStop(){
         cancelWork()
-        preview=null;alternatives=emptyList();previewOrigin=null;selected=null;results=emptyList()
+        preview=null;alternatives=emptyList();previewOrigin=null;previewCreated=0L;selected=null;results=emptyList()
         if(!guiding){engine?.gps?.stop();running=false}
         fresh=null
         super.onStop()
@@ -461,7 +496,7 @@ class OpenNavigationActivity:ComponentActivity(){
         cancelWork()
         FieldRouteOwner.end(this)
         if(allowed&&hasFine())running=engine?.gps?.start()==true
-        preview=null;alternatives=emptyList();previewOrigin=null;selected=null
+        preview=null;alternatives=emptyList();previewOrigin=null;previewCreated=0L;selected=null
     }
     private fun returnToSpaces(){
         setResult(RESULT_OK,Intent().putExtra("open_spaces",true))
@@ -486,7 +521,8 @@ class OpenNavigationActivity:ComponentActivity(){
         val e=engine?:return
         val origin=e.gps.fresh()?:run{message="Waiting for a recent accurate GPS fix.";return}
         if(busy||guiding)return
-        selected=place;results=emptyList();preview=null;alternatives=emptyList();previewOrigin=null
+        selected=place;results=emptyList();preview=null;alternatives=emptyList();previewOrigin=null;previewCreated=0L
+        val created=SystemClock.elapsedRealtime()
         busy=true;message="Calculating route…"
         val token=++generation
         task=lifecycleScope.launch{
@@ -495,8 +531,10 @@ class OpenNavigationActivity:ComponentActivity(){
                     .filter{it.usableFieldRoute()}.take(3)
                 if(token!=generation)return@launch
                 val now=e.gps.fresh()
-                if(routes.isEmpty()||now==null||now.distanceTo(origin)>100f){message="No current route. Retry with a fresh GPS fix.";return@launch}
-                alternatives=routes;preview=routes.first();previewOrigin=origin
+                if(routes.isEmpty()||!openPreviewCurrent(SystemClock.elapsedRealtime(),created,now?.distanceTo(origin))){
+                    message="No current route. Retry with a fresh GPS fix.";return@launch
+                }
+                alternatives=routes;preview=routes.first();previewOrigin=origin;previewCreated=created
                 message=""
             }catch(c:CancellationException){throw c}catch(_:Exception){if(token==generation)message="Routing unavailable. Retry when connected."}
             finally{if(token==generation)busy=false}
@@ -508,9 +546,11 @@ class OpenNavigationActivity:ComponentActivity(){
         val place=selected?:return
         val fix=e.gps.fresh()
         val origin=previewOrigin
-        if(fix==null||origin==null||origin.distanceTo(fix)>100f){routeTo(place);return}
-        if(FieldRouteOwner.begin(this,PendingFieldRoute(e,place,route,origin,muted))){
-            preview=null;alternatives=emptyList();message=""
+        if(fix==null||origin==null||!openPreviewCurrent(SystemClock.elapsedRealtime(),previewCreated,origin.distanceTo(fix))){
+            routeTo(place);return
+        }
+        if(FieldRouteOwner.begin(this,PendingFieldRoute(e,place,route,origin,previewCreated,muted))){
+            preview=null;alternatives=emptyList();previewOrigin=null;previewCreated=0L;message=""
         }else message="Navigation could not start. Retry when parked."
     }
     @Composable private fun Consent(){
@@ -550,8 +590,11 @@ class OpenNavigationActivity:ComponentActivity(){
                 }
             }
         }
+        val landscape=LocalConfiguration.current.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        // Offset the tracked position away from the turn panel; keep Lite flat and
+        // leave panning/re-centering to the native SDK.
         val navCamera=MapViewCamera.TrackingUserLocationWithBearing(zoom=16.0,pitch=0.0,
-            padding=CameraPadding.fractionOfScreen(start=0f,top=0f))
+            padding=CameraPadding.fractionOfScreen(start=if(landscape).38f else 0f,top=if(landscape).22f else .44f))
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()){
             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
                 TextButton(onClick={if(guiding)returnToSpaces() else finish()},modifier=Modifier.heightIn(min=48.dp)){Text(if(guiding)"Spaces" else "Back")}
@@ -613,7 +656,10 @@ class OpenNavigationActivity:ComponentActivity(){
             }
             if(guiding){
                 Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-                    Text(ui.progress?.let{"${distance(it.distanceRemaining)} · ${minutes(it.durationRemaining)} · ${arrival(it.durationRemaining)}"}?:"Journey metrics unavailable",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                    Column(Modifier.weight(1f)){
+                        Text(ui.progress?.let{"${distance(it.distanceRemaining)} · ${minutes(it.durationRemaining)} · ${arrival(it.durationRemaining)}"}?:"Journey metrics unavailable",style=MaterialTheme.typography.titleMedium)
+                        if(session.voiceInterrupted)Text("Voice interrupted",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     TextButton(onClick={camera.value=navCamera},modifier=Modifier.heightIn(min=48.dp)){Text("Centre")}
                     TextButton(onClick={FieldRouteOwner.service?.toggleMute()},enabled=session.voiceAvailable,modifier=Modifier.heightIn(min=48.dp)){Text(if(!session.voiceAvailable)"Voice off" else if(session.muted)"Unmute" else "Mute")}
                     Button(onClick={cancelTrip();message="Guidance ended"},modifier=Modifier.heightIn(min=48.dp)){Text("End")}
@@ -626,7 +672,10 @@ class OpenNavigationActivity:ComponentActivity(){
                 }
                 Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically){
                     Text(preview?.let{"${distance(it.distance)} · ${minutes(it.steps.sumOf{step->step.duration})}"}?:"Route preview",Modifier.weight(1f),maxLines=2)
-                    Button(onClick=::startRoute,enabled=fix!=null&&!busy,modifier=Modifier.heightIn(min=56.dp).testTag("open-nav-start")){Text("Start guidance")}
+                    val currentPreview=openPreviewCurrent(SystemClock.elapsedRealtime(),previewCreated,fix?.let{previewOrigin?.distanceTo(it)})
+                    Button(onClick=::startRoute,enabled=fix!=null&&!busy,modifier=Modifier.heightIn(min=56.dp).testTag("open-nav-start")){
+                        Text(if(fix!=null&&!currentPreview)"Refresh route" else "Start guidance")
+                    }
                 }
             }
         }

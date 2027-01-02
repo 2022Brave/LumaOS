@@ -18,7 +18,7 @@ class OpenGuidanceRegressionTest{
     @Test fun actualBandRetainsReturnActionWhileSuppressingExpiredInstruction(){
         val now=mutableLongStateOf(100L)
         val snap=mutableStateOf(OpenGuidanceSnapshot(OpenGuidancePhase.GUIDING,"Test destination",
-            instruction="Turn left",nextDistanceM=150.0,remainingM=2000.0,
+            instruction="Turn left",nextDistanceM=150.0,remainingM=2000.0,remainingSeconds=120.0,
             fixDeadlineElapsedMs=1000,direction=OpenManeuverDirection.LEFT))
         var opens=0
         compose.setContent{
@@ -26,9 +26,11 @@ class OpenGuidanceRegressionTest{
         }
         compose.onNodeWithTag("open-guidance-band").assertIsDisplayed()
         compose.onNodeWithText("Turn left",substring=true).assertExists()
+        compose.onNodeWithText("2 min",substring=true).assertExists()
         compose.onNodeWithTag("open-guidance-return").performClick()
         compose.runOnIdle{assertEquals(1,opens);now.longValue=1001L}
         compose.onNodeWithText("Turn left",substring=true).assertDoesNotExist()
+        compose.onNodeWithText("2 min",substring=true).assertDoesNotExist()
         compose.onNodeWithText("Waiting for current GPS guidance",substring=true).assertExists()
         compose.onNodeWithTag("open-guidance-return").assertIsEnabled()
         compose.runOnIdle{snap.value=snap.value.copy(phase=OpenGuidancePhase.IDLE)}

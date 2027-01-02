@@ -5,6 +5,21 @@ internal fun openFixUsable(lat:Double,lon:Double,accuracy:Float,fixNanos:Long,no
     lat.isFinite()&&lat in -90.0..90.0&&lon.isFinite()&&lon in -180.0..180.0&&
         accuracy.isFinite()&&accuracy in 0f..50f&&fixNanos>0&&nowNanos>=fixNanos&&nowNanos-fixNanos<=10_000_000_000L
 
+/** Reject duplicate/out-of-order fixes even after an inaccurate newer fix cleared the
+ * usable sample. A future timestamp never advances the receipt watermark. */
+internal fun openGpsStampNew(stampNanos:Long,lastSeenNanos:Long,nowNanos:Long):Boolean=
+    stampNanos>0&&stampNanos>lastSeenNanos&&stampNanos<=nowNanos
+
+/** A preview is not a live route. Recalculate after two minutes or more than
+ * 100 m of departure from its request origin; never auto-start the replacement. */
+internal fun openPreviewCurrent(nowMs:Long,createdMs:Long,displacementMetres:Float?):Boolean=
+    createdMs>0&&nowMs>=createdMs&&nowMs-createdMs<=120_000L&&
+        displacementMetres!=null&&displacementMetres.isFinite()&&displacementMetres in 0f..100f
+
+/** Only synthesize bounded provider text while an actually trusted fix is current. */
+internal fun openVoiceEligible(ready:Boolean,muted:Boolean,text:String,nowMs:Long,deadlineMs:Long):Boolean=
+    ready&&!muted&&text.isNotBlank()&&text.length<=1024&&nowMs>=0&&deadlineMs>0&&nowMs<=deadlineMs
+
 /** Only text entered/shared explicitly by the user, or an explicitly selected open provider result. */
 internal fun externalDestination(raw:String):String?=raw.trim().takeIf{it.length in 1..256&&it.none{c->c.isISOControl()}}
 
@@ -40,7 +55,8 @@ internal data class OpenGuidanceSnapshot(
     val status:String?=null,
     val direction:OpenManeuverDirection=OpenManeuverDirection.UNKNOWN,
     val fixDeadlineElapsedMs:Long=0L,
-    val terminalEvent:String?=null
+    val terminalEvent:String?=null,
+    val voiceInterrupted:Boolean=false
 ){
     val active:Boolean get()=phase in setOf(OpenGuidancePhase.STARTING,OpenGuidancePhase.GUIDING,
         OpenGuidancePhase.GPS_WAIT,OpenGuidancePhase.OFF_ROUTE,OpenGuidancePhase.REROUTING)

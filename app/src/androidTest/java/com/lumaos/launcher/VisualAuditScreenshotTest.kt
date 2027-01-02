@@ -323,6 +323,10 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-ROAD").assertIsDisplayed()
                 assertCustomSpaceLayout("ROAD",style)
+                if(Build.VERSION.SDK_INT==28){
+                    compose.onNodeWithText("Observed crawling").assertIsDisplayed()
+                    compose.onNodeWithText("Motion sample coverage").assertIsDisplayed()
+                }
                 snap("spaces_road_custom_$style")
             }
         }

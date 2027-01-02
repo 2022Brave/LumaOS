@@ -25,6 +25,10 @@ import kotlin.math.roundToInt
 private fun openDistance(m:Double?):String?=m?.takeIf{it.isFinite()&&it>=0}?.let{
     if(it>=1000)String.format(Locale.getDefault(),"%.1f km",it/1000)else "${it.roundToInt()} m"
 }
+private fun openDuration(seconds:Double?):String?=seconds?.takeIf{it.isFinite()&&it in 0.0..604800.0}?.let{
+    val mins=kotlin.math.ceil(it/60).toInt()
+    if(mins>=60)"${mins/60} h ${mins%60} min" else "$mins min"
+}
 private fun openStatus(snapshot:OpenGuidanceSnapshot,trust:Boolean)=when{
     trust->snapshot.instruction?: "Waiting for next instruction"
     snapshot.phase==OpenGuidancePhase.STARTING->"Starting navigation…"
@@ -41,6 +45,7 @@ internal fun openGuidanceBandHeight(fontScale:Float)=if(fontScale>1.3f)96.dp els
     val trust=snapshot.trustedAt(now)
     val remaining=if(trust)openDistance(snapshot.remainingM) else null
     val next=if(trust)openDistance(snapshot.nextDistanceM) else null
+    val time=if(trust)openDuration(snapshot.remainingSeconds) else null
     Row(modifier.fillMaxWidth().height(openGuidanceBandHeight(LocalDensity.current.fontScale)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
         .padding(horizontal=12.dp).testTag("open-guidance-band"),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -48,7 +53,7 @@ internal fun openGuidanceBandHeight(fontScale:Float)=if(fontScale>1.3f)96.dp els
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.Center){
             Text(listOfNotNull(next,openStatus(snapshot,trust)).joinToString(" · "),style=MaterialTheme.typography.titleMedium,
                 maxLines=1,overflow=TextOverflow.Ellipsis)
-            Text(remaining?.let{"${it} remaining · ${snapshot.destination}"}?:snapshot.destination,
+            Text(listOfNotNull(remaining?.let{"$it remaining"},time,snapshot.destination.takeIf{it.isNotBlank()}).joinToString(" · "),
                 style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis,
                 color=MaterialTheme.colorScheme.onSurfaceVariant)
         }

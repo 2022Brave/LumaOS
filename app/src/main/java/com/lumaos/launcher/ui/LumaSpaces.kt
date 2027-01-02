@@ -348,6 +348,9 @@ import java.util.Locale
         val roomy=maxWidth>=540.dp&&readable
         val compactWide=!roomy&&maxWidth>=350.dp&&readable
         val compact=compactWide&&maxHeight<=340.dp
+        // At actual API28 split size, stacked hero + 2x2 metrics left the second
+        // band below the dock. Use one narrow readout column beside the hero.
+        val compactSide=compact&&maxWidth>=400.dp
         val hero:@Composable (Modifier)->Unit={m->
             Column(m,verticalArrangement=Arrangement.spacedBy(if(compact)4.dp else 8.dp)){
                 Text(primary.second,style=MaterialTheme.typography.titleMedium,color=c.onSurfaceVariant)
@@ -359,13 +362,13 @@ import java.util.Locale
         }
         val metric:@Composable (Pair<String,String>,Modifier)->Unit={reading,m->
             Column(m,verticalArrangement=Arrangement.spacedBy(2.dp)){
-                Text(reading.first,style=MaterialTheme.typography.headlineMedium,color=c.onSurface)
+                Text(reading.first,style=if(compactSide)MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,color=c.onSurface)
                 Text(reading.second,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
             }
         }
         val matrix:@Composable (Modifier)->Unit={m->
             Column(m,verticalArrangement=Arrangement.spacedBy(if(compact)8.dp else 16.dp)){
-                if(roomy||compactWide){
+                if((roomy||compactWide)&&!compactSide){
                     for(pair in secondary.chunked(2))Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                         for(reading in pair)metric(reading,Modifier.weight(1f))
                         if(pair.size<2)Spacer(Modifier.weight(1f))
@@ -405,9 +408,9 @@ import java.util.Locale
                             hero(Modifier.padding(if(compact)8.dp else 16.dp))
                         }
                     }
-                    if(roomy)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(20.dp),verticalAlignment=Alignment.CenterVertically){
-                        priority(Modifier.weight(1.18f))
-                        matrix(Modifier.weight(1f).padding(vertical=8.dp))
+                    if(roomy||compactSide)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(compactSide)8.dp else 20.dp),verticalAlignment=Alignment.CenterVertically){
+                        priority(Modifier.weight(if(compactSide)1.08f else 1.18f))
+                        matrix(Modifier.weight(1f).padding(vertical=if(compactSide)0.dp else 8.dp))
                     }else{
                         priority(Modifier.fillMaxWidth())
                         matrix(Modifier.fillMaxWidth().padding(horizontal=8.dp))
@@ -416,8 +419,8 @@ import java.util.Locale
                 ShellStyle.GLASS->{
                     // Dark open stage with one lens for supporting metrics, no opaque hero card.
                     val lens:@Composable (Modifier)->Unit={m->LumaSurface(m,useOptics=false){matrix(Modifier.fillMaxWidth().padding(if(compact)8.dp else 16.dp))}}
-                    if(roomy)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(24.dp),verticalAlignment=Alignment.CenterVertically){
-                        hero(Modifier.weight(1.1f).padding(horizontal=12.dp,vertical=16.dp))
+                    if(roomy||compactSide)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(compactSide)8.dp else 24.dp),verticalAlignment=Alignment.CenterVertically){
+                        hero(Modifier.weight(1.1f).padding(horizontal=if(compactSide)4.dp else 12.dp,vertical=if(compactSide)4.dp else 16.dp))
                         lens(Modifier.weight(1f))
                     }else{
                         hero(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=if(compact)2.dp else 8.dp))

@@ -13,6 +13,30 @@ class OpenNavigationPolicyTest{
         assertFalse(openFixUsable(Double.NaN,77.0,5f,now,now))
         assertFalse(openFixUsable(28.0,181.0,5f,now,now))
     }
+    @Test fun invalidFixWatermarkCannotBeRevivedByOlderOrFutureFix(){
+        assertTrue(openGpsStampNew(20L,10L,30L))
+        assertFalse(openGpsStampNew(20L,20L,30L))
+        assertFalse(openGpsStampNew(19L,20L,30L))
+        assertFalse(openGpsStampNew(31L,20L,30L))
+        assertFalse(openGpsStampNew(0L,0L,30L))
+    }
+    @Test fun previewsExpireAndRequireCurrentOrigin(){
+        assertTrue(openPreviewCurrent(121_000L,1_000L,100f))
+        assertFalse(openPreviewCurrent(121_001L,1_000L,0f))
+        assertFalse(openPreviewCurrent(999L,1_000L,0f))
+        assertFalse(openPreviewCurrent(5_000L,0L,0f))
+        assertFalse(openPreviewCurrent(5_000L,1_000L,101f))
+        assertFalse(openPreviewCurrent(5_000L,1_000L,null))
+        assertFalse(openPreviewCurrent(5_000L,1_000L,Float.NaN))
+    }
+    @Test fun onlyCurrentBoundedProviderSpeechIsEligible(){
+        assertTrue(openVoiceEligible(true,false,"Turn left",100L,100L))
+        assertFalse(openVoiceEligible(true,false,"Turn left",101L,100L))
+        assertFalse(openVoiceEligible(false,false,"Turn left",100L,100L))
+        assertFalse(openVoiceEligible(true,true,"Turn left",100L,100L))
+        assertFalse(openVoiceEligible(true,false," ",100L,100L))
+        assertFalse(openVoiceEligible(true,false,"a".repeat(1025),100L,100L))
+    }
     @Test fun explicitDestinationInputOnly(){
         assertEquals("New Delhi",externalDestination(" New Delhi "))
         assertNull(externalDestination(" "))
