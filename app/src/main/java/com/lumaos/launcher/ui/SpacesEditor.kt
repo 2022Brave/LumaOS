@@ -50,13 +50,23 @@ import kotlin.math.roundToInt
 /** A parked-only transactional workspace. The preview is geometry, not a map or media session. */
 @Composable internal fun SpaceWorkspaceEditor(
     order:List<LumaSpace>,layouts:Map<LumaSpace,SpaceLayoutPreference>,initial:LumaSpace,
+    grids:Map<LumaSpace,List<SpaceTileRect>>,profiles:Map<Int,NamedSpaceProfile>,
     paneWidth:Float,paneHeight:Float,fontScale:Float,onDismiss:()->Unit,
-    onSave:(List<LumaSpace>,Map<LumaSpace,SpaceLayoutPreference>)->Unit
+    onSave:(SpaceWorkspace,Map<Int,NamedSpaceProfile>)->Unit
 ){
     var draft by remember(order){mutableStateOf(order)}
     var draftLayouts by remember(layouts){mutableStateOf(layouts)}
-    var layoutTab by remember{mutableStateOf(false)}
+    var draftGrids by remember(grids){mutableStateOf(grids)}
+    var draftProfiles by remember(profiles){mutableStateOf(profiles)}
+    var tab by remember{mutableStateOf("Order")}
+    var selection by remember{mutableStateOf(initial)}
     var chosen by remember{mutableStateOf(initial.takeIf{it in order}?:LumaSpace.NAVIGATION)}
+    fun snapshot()=SpaceWorkspace(draft,restoreSpaceLayouts(encodeSpaceLayouts(draftLayouts)),draftGrids,
+        selectedSpace(draft,selection.name))
+    fun loadWorkspace(workspace:SpaceWorkspace){
+        draft=workspace.order;draftLayouts=workspace.layouts;draftGrids=workspace.grids
+        selection=workspace.selected;chosen=workspace.selected
+    }
     LaunchedEffect(draft){if(chosen !in draft)chosen=LumaSpace.NAVIGATION}
     val preference=draftLayouts[chosen]?:SpaceLayoutPreference()
     val split=resolveSpaceSplit(chosen,preference,paneWidth,paneHeight,fontScale,false)
@@ -68,30 +78,36 @@ import kotlin.math.roundToInt
                 Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                     Text("Arrange Spaces",style=MaterialTheme.typography.titleLarge)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        LumaChoice("Order",!layoutTab,{layoutTab=false},Modifier.weight(1f).testTag("space-editor-order"))
-                        LumaChoice("Layout",layoutTab,{layoutTab=true},Modifier.weight(1f).testTag("space-editor-layout"))
+                        LumaChoice("Order",tab=="Order",{tab="Order"},Modifier.weight(1f).testTag("space-editor-order"))
+                        LumaChoice("Layout",tab=="Layout",{tab="Layout"},Modifier.weight(1f).testTag("space-editor-layout"))
+                        LumaChoice("Profiles",tab=="Profiles",{tab="Profiles"},Modifier.weight(1f).testTag("space-editor-profiles"))
                     }
                     val inspector:@Composable (Modifier)->Unit={modifier->
-                        if(layoutTab)SpaceLayoutInspector(draft,chosen,preference,{chosen=it},changePreference,modifier)
-                        else SpaceOrderList(draft,{next->draft=next},{chosen=it},modifier)
+                        when(tab){
+                            "Layout"->SpaceLayoutInspector(draft,chosen,preference,{chosen=it},changePreference,modifier)
+                            "Profiles"->SpaceProfileInspector(draftProfiles,{loadWorkspace(it)},
+                                {slot,name->draftProfiles=draftProfiles+(slot to NamedSpaceProfile(name,snapshot()))},
+                                {slot->draftProfiles=draftProfiles-slot},modifier)
+                            else->SpaceOrderList(draft,{next->draft=next},{chosen=it},modifier)
+                        }
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
                         val wide=maxWidth>=560.dp&&maxHeight>=160.dp&&LocalDensity.current.fontScale<=1.3f
                         // Capture constraints before entering the nested ColumnScope (Compose DSL marker).
                         val compactPreviewHeight=if(maxHeight>=300.dp)132.dp else 100.dp
                         if(wide)Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-                            SpaceLayoutPreview(chosen,preference,split,paneWidth,paneHeight,Modifier.weight(.95f).fillMaxHeight())
+                            SpaceLayoutPreview(chosen,preference,split,draftGrids[chosen],paneWidth,paneHeight,Modifier.weight(.95f).fillMaxHeight())
                             inspector(Modifier.weight(1.05f).fillMaxHeight())
                         }else Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                            SpaceLayoutPreview(chosen,preference,split,paneWidth,paneHeight,
+                            SpaceLayoutPreview(chosen,preference,split,draftGrids[chosen],paneWidth,paneHeight,
                                 Modifier.fillMaxWidth().heightIn(max=compactPreviewHeight))
                             inspector(Modifier.weight(1f).fillMaxWidth())
                         }
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){
-                        TextButton(onClick={if(layoutTab)draftLayouts=emptyMap()else draft=defaultSpaceOrder},modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Reset")}
+                        TextButton(onClick={when(tab){"Layout"->draftLayouts=emptyMap();"Profiles"->loadWorkspace(SpacePreset.MAP_FIRST.workspace());else->draft=defaultSpaceOrder}},modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Reset")}
                         TextButton(onClick=onDismiss,modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("space-cancel")){Text("Cancel")}
-                        LumaAction("Save",{onSave(draft,draftLayouts)},Modifier.weight(1f).heightIn(min=48.dp).testTag("space-save"),primary=true)
+                        LumaAction("Save",{onSave(snapshot(),draftProfiles)},Modifier.weight(1f).heightIn(min=48.dp).testTag("space-save"),primary=true)
                     }
                 }
             }
@@ -101,7 +117,7 @@ import kotlin.math.roundToInt
 }
 
 @Composable private fun SpaceLayoutPreview(space:LumaSpace,preference:SpaceLayoutPreference,split:SpaceSplit?,
-    viewportWidth:Float,viewportHeight:Float,modifier:Modifier){
+    grid:List<SpaceTileRect>?,viewportWidth:Float,viewportHeight:Float,modifier:Modifier){
     val scheme=MaterialTheme.colorScheme
     val style=LocalShellStyle.current
     val shape=when(style){
@@ -109,10 +125,11 @@ import kotlin.math.roundToInt
         ShellStyle.EXPRESSIVE->RoundedCornerShape(topStart=18.dp,topEnd=6.dp,bottomEnd=18.dp,bottomStart=6.dp)
         ShellStyle.GLASS->RoundedCornerShape(20.dp)
     }
+    val showGrid=grid!=null&&spaceGridFits(grid,viewportWidth,viewportHeight,LocalDensity.current.fontScale)
     Column(modifier.testTag("space-layout-preview"),verticalArrangement=Arrangement.spacedBy(4.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
             Text(space.label,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-            Text(if(split==null)"Full" else "${(split.primaryFraction*100).roundToInt()}/${100-(split.primaryFraction*100).roundToInt()}",
+            Text(if(showGrid)"Custom" else if(split==null)"Full" else "${(split.primaryFraction*100).roundToInt()}/${100-(split.primaryFraction*100).roundToInt()}",
                 color=scheme.onSurfaceVariant,style=MaterialTheme.typography.labelMedium,modifier=Modifier.testTag("space-preview-ratio"))
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){
@@ -129,7 +146,16 @@ import kotlin.math.roundToInt
                 }
             }
             val preview=Modifier.size(w,h).clip(shape).background(scheme.surfaceContainerLowest).padding(3.dp)
-            when(split?.axis){
+            if(showGrid&&grid!=null){
+                BoxWithConstraints(preview){
+                    grid.forEach{rect->
+                        tile(if(rect.tile==SpaceTile.PRIMARY)space.label else rect.tile.label,
+                            Modifier.offset(maxWidth*(rect.x/4f),maxHeight*(rect.y/4f))
+                                .size(maxWidth*(rect.w/4f),maxHeight*(rect.h/4f)).padding(2.dp),
+                            rect.tile==SpaceTile.PRIMARY)
+                    }
+                }
+            }else when(split?.axis){
                 SpaceSplitAxis.HORIZONTAL->Row(preview,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     if(preference.placement==SpacePlacement.COMPANION_FIRST)
                         tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxHeight(),false)
@@ -147,9 +173,52 @@ import kotlin.math.roundToInt
                 null->tile(space.label,preview,true)
             }
         }
-        if(split==null&&preference.companion!=SpaceCompanion.NONE)
+        if(grid!=null)Text(if(showGrid)"Custom canvas overrides split." else "Custom canvas saved; this display uses the standard layout.",
+            style=MaterialTheme.typography.labelSmall,color=scheme.onSurfaceVariant)
+        else if(split==null&&preference.companion!=SpaceCompanion.NONE)
             Text("Companion saved; this display uses one pane.",style=MaterialTheme.typography.labelSmall,color=scheme.onSurfaceVariant)
     }
+}
+
+
+/** Load or store a draft; neither a preset nor a slot modifies persistent state until Save. */
+@Composable private fun SpaceProfileInspector(profiles:Map<Int,NamedSpaceProfile>,
+    onLoad:(SpaceWorkspace)->Unit,onStore:(Int,String)->Unit,onRemove:(Int)->Unit,modifier:Modifier){
+    var name by remember{mutableStateOf("")}
+    var pending by remember{mutableStateOf<Int?>(null)}
+    LazyColumn(modifier.testTag("space-profile-inspector"),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        item{Text("Presets",style=MaterialTheme.typography.titleSmall)}
+        item{Text("Store your layout first if you want to keep it. Save applies all draft changes.",
+            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        items(SpacePreset.entries,key={"preset-"+it.name}){preset->
+            LumaChoice(preset.label,false,{onLoad(preset.workspace())},Modifier.fillMaxWidth().testTag("space-preset-${preset.name}"))
+        }
+        item{Text("My cockpits",style=MaterialTheme.typography.titleSmall)}
+        item{OutlinedTextField(name,{name=it.take(24)},label={Text("Profile name")},
+            singleLine=true,modifier=Modifier.fillMaxWidth().testTag("space-profile-name"))}
+        items((1..SPACE_PROFILE_SLOTS).toList(),key={"slot-"+it}){slot->
+            val profile=profiles[slot]
+            Column(Modifier.fillMaxWidth()){
+                Text(profile?.name?:"Empty slot $slot",style=MaterialTheme.typography.titleSmall,
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick={profile?.let{onLoad(it.workspace);name=it.name}},enabled=profile!=null,
+                        modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("space-profile-load-$slot")){Text("Load")}
+                    TextButton(onClick={
+                        val label=validSpaceProfileName(name)?:profile?.name?:"My layout $slot"
+                        onStore(slot,label);name=""
+                    },enabled=name.isBlank()||validSpaceProfileName(name)!=null,
+                        modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("space-profile-store-$slot")){Text(if(profile==null)"Store" else "Replace")}
+                    if(profile!=null)TextButton(onClick={pending=slot},
+                        modifier=Modifier.weight(1f).heightIn(min=48.dp).testTag("space-profile-remove-$slot")){Text("Remove")}
+                }
+            }
+        }
+    }
+    pending?.let{slot->AlertDialog(onDismissRequest={pending=null},title={Text("Remove saved cockpit?")},
+        text={Text("Your current draft is kept. Save to confirm removal.")},
+        confirmButton={TextButton(onClick={onRemove(slot);pending=null}){Text("Remove")}},
+        dismissButton={TextButton(onClick={pending=null}){Text("Cancel")}})}
 }
 
 @Composable private fun SpaceLayoutInspector(order:List<LumaSpace>,chosen:LumaSpace,preference:SpaceLayoutPreference,

@@ -330,7 +330,7 @@ class MainActivity:ComponentActivity(){
     }
     fun editCanvas(surface:CanvasSurface){
         if(canvasMotionBlocked){parkedEditWarning();return}
-        if(knownParked)openCanvas(surface,true) else pendingCanvas=surface
+        pendingCanvas=surface
     }
     LaunchedEffect(canvasEditBlocked,layoutEditingBlocked,page){
         if(page=="Canvas"&&canvasEditBlocked){page=canvasBack;parkedEditWarning()}
@@ -587,12 +587,19 @@ class MainActivity:ComponentActivity(){
                                 val roadMotion by vm.tripMotionStatus.collectAsStateWithLifecycle()
                                 LumaSpaces(spaceOrder,currentSpace,{space->
                                     currentSpace=space;prefs.edit().putString(spacesKey+"_selected",space.name).apply()
-                                },spaceLayouts,{next,layouts->
-                                    spaceOrder=next;spaceLayouts=layouts
-                                    currentSpace=selectedSpace(next,currentSpace.name)
-                                    prefs.edit().putString(spacesKey+"_order",next.joinToString(","){it.name})
-                                        .putString(spacesKey+"_layouts",encodeSpaceLayouts(layouts))
-                                        .putString(spacesKey+"_selected",currentSpace.name).apply()
+                                },spaceLayouts,{workspace,bank->
+                                    spaceOrder=workspace.order;spaceLayouts=workspace.layouts
+                                    currentSpace=selectedSpace(spaceOrder,workspace.selected.name)
+                                    val transaction=prefs.edit().putString(spacesKey+"_order",spaceOrder.joinToString(","){it.name})
+                                        .putString(spacesKey+"_layouts",encodeSpaceLayouts(spaceLayouts))
+                                        .putString(spacesKey+"_selected",currentSpace.name)
+                                        .putString(spaceGridMapKey(spacesKey),encodeSpaceGridMap(workspace.grids))
+                                    for(slot in 1..SPACE_PROFILE_SLOTS){
+                                        val saved=bank[slot]
+                                        if(saved==null)transaction.remove(spaceProfileKey(spacesKey,slot))
+                                        else transaction.putString(spaceProfileKey(spacesKey,slot),encodeNamedSpaceProfile(saved))
+                                    }
+                                    transaction.apply()
                                 },editBlocked=canvasMotionBlocked,knownParked=knownParked,navigationActive=anyGuidance,
                                     onOpenMap={if(openActive)openOpenNavigation() else page="Cockpit"},canvasProfile=spacesKey,
                                     guidance={
@@ -1212,8 +1219,8 @@ class MainActivity:ComponentActivity(){
         }
         pendingCanvas?.let{surface->AlertDialog(onDismissRequest={pendingCanvas=null},
             title={Text("Confirm parked vehicle")},
-            text={Text("GPS cannot confirm that you are stationary. Only edit the ${surface.label.lowercase()} layout while safely parked. Detected motion or active guidance cancels unsaved changes.")},
-            confirmButton={TextButton(onClick={pendingCanvas=null;openCanvas(surface,false)},enabled=!canvasMotionBlocked){Text("I am parked")}},
+            text={Text("Only edit the ${surface.label.lowercase()} layout while safely parked. Detected motion or active guidance cancels unsaved changes.")},
+            confirmButton={TextButton(onClick={pendingCanvas=null;openCanvas(surface,knownParked)},enabled=!canvasMotionBlocked){Text("I am parked")}},
             dismissButton={TextButton(onClick={pendingCanvas=null}){Text("Cancel")}})
         }
         target?.let{d->AlertDialog(onDismissRequest={target=null},title={Text(d.name)},text={Column{

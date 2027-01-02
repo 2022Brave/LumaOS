@@ -1,5 +1,7 @@
 # LumaOS 2.0 — clean rebuild and release gates
 
+> Historical baseline. The later approved 4.4.x direction supersedes the original Android 11+ and no-Liquid-Glass scope: API 28 compatibility, three native themes including Water Drop, and Lite/Ultra are retained. See [candidate scope and field gates](LUMAOS-4.4.22-STATUS-AND-NEXT.md).
+
 This is a native Kotlin/Compose Material 3 Expressive rebuild, not a StradaOS decluttering patch. Existing release 1.0.1 remains on main until acceptance. No Liquid Glass. Application ID com.lumaos.launcher, Android 11+, versionCode 3, persistent signer and OTA workflow preserved. Development APK uses .debug; no premature stable release.
 
 ## Approved scope

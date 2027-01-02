@@ -57,7 +57,12 @@ class VisualAuditScreenshotTest {
     }
 
     private fun applyStyle(style: String, mode: String = "DARK") {
-        prefs.edit()
+        val editor=prefs.edit()
+        for(profile in listOf("spaces_portrait_v1","spaces_landscape_v1")){
+            editor.remove(profile+"_grids_v2")
+            for(slot in 1..3)editor.remove(profile+"_profile_"+slot+"_v1")
+        }
+        editor
             .putBoolean("startup_animation", false)
             .putBoolean("immersive_restored_208", true)
             .putBoolean("auto_immersive", false)
@@ -249,6 +254,53 @@ class VisualAuditScreenshotTest {
         val afterNavigation=screenBoundsForHandle("Navigation")
         check(afterCockpit.bottom<=afterNavigation.top){"Dropped rows must be visibly stacked: $afterCockpit / $afterNavigation"}
         check(prefs.getString("spaces_landscape_v1_order",null)==null){"Drag must not commit preferences"}
+    }
+
+    @Test fun captureSpaceProfiles(){
+        applyStyle("EXPRESSIVE")
+        val key=if(Build.VERSION.SDK_INT==28)"spaces_landscape_v1" else "spaces_portrait_v1"
+        val slot=key+"_profile_1_v1"
+        // Standalone custom canvas data must be included in a named cockpit.
+        val grid="COCKPIT~SPEED:0:0:2:4;MEDIA:2:0:2:4"
+        prefs.edit().putString(key+"_grids_v2",grid).commit()
+        fun showProfiles(){
+            openSpaceEditor()
+            compose.onNodeWithTag("space-editor-profiles").performClick()
+        }
+        fun choose(tag:String){
+            compose.onNodeWithTag("space-profile-inspector").performScrollToNode(hasTestTag(tag))
+            compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            orient(scenario)
+            compose.onNodeWithTag("home-Spaces").performClick()
+            showProfiles()
+            choose("space-profile-store-1")
+            choose("space-preset-INSTRUMENTS")
+            snap("spaces_profiles_draft")
+            compose.onNodeWithTag("space-cancel").performClick()
+            compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
+            check(prefs.getString(slot,null)==null)
+            check(prefs.getString(key+"_grids_v2",null)==grid)
+            showProfiles()
+            choose("space-profile-store-1")
+            choose("space-preset-INSTRUMENTS")
+            compose.onNodeWithTag("space-save").performClick()
+            compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
+            check(prefs.getString(key+"_order",null)?.startsWith("COCKPIT,")==true)
+            check(prefs.getString(key+"_grids_v2",null)=="")
+            check(prefs.getString(slot,null)?.contains(grid)==true)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            orient(scenario)
+            compose.onNodeWithTag("home-Spaces").performClick()
+            compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
+            showProfiles()
+            choose("space-profile-load-1")
+            compose.onNodeWithTag("space-save").performClick()
+            compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
+            check(prefs.getString(key+"_grids_v2",null)==grid)
+        }
     }
 
     @Test fun captureCustomSpaces(){

@@ -60,16 +60,23 @@ import java.util.Locale
  */
 @Composable internal fun LumaSpaces(
     order:List<LumaSpace>,initial:LumaSpace,onSelected:(LumaSpace)->Unit,
-    layouts:Map<LumaSpace,SpaceLayoutPreference>,onSave:(List<LumaSpace>,Map<LumaSpace,SpaceLayoutPreference>)->Unit,
+    layouts:Map<LumaSpace,SpaceLayoutPreference>,onSave:(SpaceWorkspace,Map<Int,NamedSpaceProfile>)->Unit,
     editBlocked:Boolean,knownParked:Boolean,navigationActive:Boolean,onOpenMap:()->Unit,
     canvasProfile:String="spaces",guidance:@Composable ()->Unit,
     companion:@Composable (SpaceCompanion)->Unit,
     content:@Composable (LumaSpace)->Unit
 ){
-    val gridPrefs=LocalContext.current.getSharedPreferences("luma_spaces_grid_v1",android.content.Context.MODE_PRIVATE)
-    fun gridKey(space:LumaSpace)=canvasProfile+"_"+space.name
-    var grids by remember(canvasProfile){mutableStateOf(LumaSpace.entries.filter{it!=LumaSpace.NAVIGATION}.mapNotNull{space->
-        restoreSpaceGrid(gridPrefs.getString(gridKey(space),null))?.let{space to it}
+    val context=LocalContext.current
+    val gridPrefs=context.getSharedPreferences("luma_spaces_grid_v1",android.content.Context.MODE_PRIVATE)
+    val uiPrefs=context.getSharedPreferences("luma_ui",android.content.Context.MODE_PRIVATE)
+    // Lazily migrate existing canvases. An explicitly empty v2 map never resurrects old tiles.
+    var grids by remember(canvasProfile){mutableStateOf(
+        restoreSpaceGridMap(uiPrefs.getString(spaceGridMapKey(canvasProfile),null))?:
+        LumaSpace.entries.filter{it!=LumaSpace.NAVIGATION}.mapNotNull{space->
+            restoreSpaceGrid(gridPrefs.getString(canvasProfile+"_"+space.name,null))?.let{space to it}
+        }.toMap())}
+    var profiles by remember(canvasProfile){mutableStateOf((1..SPACE_PROFILE_SLOTS).mapNotNull{slot->
+        restoreNamedSpaceProfile(uiPrefs.getString(spaceProfileKey(canvasProfile,slot),null))?.let{slot to it}
     }.toMap())}
     var canvasEdit by remember{mutableStateOf<LumaSpace?>(null)}
     var edit by remember{mutableStateOf(false)}
@@ -90,7 +97,7 @@ import java.util.Locale
     fun startEdit(canvas:LumaSpace?=null){
         if(editBlocked)return
         canvasEdit=canvas
-        if(knownParked){requireFix=true;edit=true}else confirm=true
+        confirm=true
     }
     key(order){
         val pager=rememberPagerState(initialPage=order.indexOf(initial).coerceAtLeast(0)){order.size}
@@ -113,6 +120,11 @@ import java.util.Locale
                     pager.animateScrollToPage(index,animationSpec=pageMotion)
                 else pager.scrollToPage(index)
             }
+        }
+        // A saved profile may change selection without changing page order.
+        LaunchedEffect(initial){
+            val index=order.indexOf(initial).coerceAtLeast(0)
+            if(pager.settledPage!=index){pageJob?.cancel();pager.scrollToPage(index)}
         }
         LaunchedEffect(pager.settledPage){onSelected(order[pager.settledPage.coerceIn(order.indices)])}
         Column(Modifier.fillMaxSize().testTag("luma-spaces")){
@@ -196,8 +208,8 @@ import java.util.Locale
         }
     }
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Confirm parked vehicle")},
-        text={Text("GPS cannot confirm a stationary vehicle. Only arrange Luma Spaces while safely parked.")},
-        confirmButton={TextButton(onClick={confirm=false;requireFix=false;edit=true},enabled=!editBlocked){Text("I am parked")}},
+        text={Text("Only arrange Luma Spaces while safely parked. Detected motion or active guidance cancels unsaved changes.")},
+        confirmButton={TextButton(onClick={confirm=false;requireFix=knownParked;edit=true},enabled=!editBlocked){Text("I am parked")}},
         dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
     val editingCanvas=canvasEdit
     if(edit&&!blocked&&editingCanvas!=null&&editingCanvas!=LumaSpace.NAVIGATION){
@@ -205,21 +217,25 @@ import java.util.Locale
             viewportWidthDp=paneSize.width/viewportDensity.density,viewportHeightDp=paneSize.height/viewportDensity.density,viewportFontScale=viewportDensity.fontScale,
             onDismiss={edit=false},onSave={rects->
                 if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
-                    encodeSpaceGrid(rects)?.let{encoded->
-                        gridPrefs.edit().putString(gridKey(editingCanvas),encoded).apply()
-                        grids=grids+(editingCanvas to rects);edit=false
+                    if(validSpaceGrid(rects)){
+                        grids=grids+(editingCanvas to rects)
+                        uiPrefs.edit().putString(spaceGridMapKey(canvasProfile),encodeSpaceGridMap(grids)).apply()
+                        edit=false
                     }
                 }
             },onReset={
                 if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
-                    gridPrefs.edit().remove(gridKey(editingCanvas)).apply()
-                    grids=grids-editingCanvas;edit=false
+                    grids=grids-editingCanvas
+                    uiPrefs.edit().putString(spaceGridMapKey(canvasProfile),encodeSpaceGridMap(grids)).apply()
+                    edit=false
                 }
             })
-    }else if(edit&&!blocked)SpaceWorkspaceEditor(order,layouts,initial,
+    }else if(edit&&!blocked)SpaceWorkspaceEditor(order,layouts,initial,grids,profiles,
         paneSize.width/viewportDensity.density,paneSize.height/viewportDensity.density,viewportDensity.fontScale,
-        onDismiss={edit=false},onSave={next,layout->
-        if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){onSave(next,layout);edit=false}
+        onDismiss={edit=false},onSave={workspace,bank->
+        if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
+            onSave(workspace,bank);grids=workspace.grids;profiles=bank;edit=false
+        }
     })
 }
 
