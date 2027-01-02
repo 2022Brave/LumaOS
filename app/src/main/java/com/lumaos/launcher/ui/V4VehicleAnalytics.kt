@@ -4,11 +4,19 @@ import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.lumaos.launcher.ui.design.LumaSlider
+import kotlin.math.roundToInt
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
@@ -45,7 +53,7 @@ import java.util.Locale
 
 private fun number(value:Double?)=value?.let{String.format(Locale.getDefault(),"%.1f",it)}?:"—"
 private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",value)
-@Composable fun V4VehicleAnalytics(onBack:()->Unit){
+@Composable fun V4VehicleAnalytics(trips:LocalTripState,onArmTrips:(Boolean)->Unit,onClearTrips:()->Unit,canArmTrips:Boolean,onTraceTrips:(Boolean)->Unit,canReviewTrips:Boolean,motionStatus:RoadMotionState,onCalibrateMotion:()->Unit,onDisableMotion:()->Unit,onBack:()->Unit){
     val ctx=LocalContext.current
     val store=remember(ctx){VehicleLedgerStore(ctx)}
     var entries by remember{mutableStateOf(store.entries())}
@@ -80,6 +88,7 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
             item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Vehicle hub",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.weight(1f));TextButton(onClick=onBack,modifier=Modifier.heightIn(min=48.dp)){Text("Engine")}}}
             item{VehicleEconomyHero(number(stats.kmPerL),range?.let{"$it km"}?:"—",amount(stats.monthlySpend),stats.costPerKm?.let{amount(it)}?:"—")}
             item{Text("Live economy: "+(economy?.let{"${number(it)} km/L"}?:"Unavailable")+" · requires fresh speed and fuel-rate PIDs.");Text("Recorded economy needs two full fills; range also needs tank capacity and live fuel level.",style=MaterialTheme.typography.bodySmall)}
+            item{LocalTripHistory(trips,onArmTrips,onClearTrips,canArmTrips,onTraceTrips,canReviewTrips,motionStatus,onCalibrateMotion,onDisableMotion)}
             item{FinanceLinkPanel{payment->
                 val linked=entries.firstOrNull{it.id==linkedFuelId(payment)}
                 if(linked!=null)status=if(linkedFuelAmountChanged(linked,payment))"Linked refuel amount differs from current net payment (refund or adjustment). Saved measurement unchanged." else "This fuel payment is already linked to a refuel."
@@ -297,4 +306,132 @@ private fun amount(value:Double)=String.format(Locale.getDefault(),"₹%.2f",val
         }},
         confirmButton={TextButton(onClick={error=!onSave(km.toDoubleOrNull()?:Double.NaN,litres.toDoubleOrNull()?:Double.NaN,if(linked)entry.cost else cost.toDoubleOrNull()?:Double.NaN,full)},modifier=Modifier.heightIn(min=48.dp)){Text("Save correction")}},
         dismissButton={TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("Cancel")}})
+}
+
+/** An opt-in local instrument log, not route guidance or an OBD odometer. */
+private fun tripDuration(ms:Long):String{
+    val seconds=ms/1000
+    return if(seconds>=3600)"${seconds/3600}h ${(seconds%3600)/60}m" else "${seconds/60}m ${seconds%60}s"
+}
+@Composable private fun LocalTripHistory(state:LocalTripState,onArm:(Boolean)->Unit,onClear:()->Unit,canArm:Boolean,onTrace:(Boolean)->Unit,canReview:Boolean,motionStatus:RoadMotionState,onCalibrate:()->Unit,onDisable:()->Unit){
+    val c=MaterialTheme.colorScheme
+    val retro=LocalShellStyle.current==ShellStyle.RETRO
+    var confirmClear by remember{mutableStateOf(false)}
+    var replayId by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(canReview,state.armed){if(!canReview||state.armed)replayId=null}
+    Column(Modifier.fillMaxWidth().testTag("local-trip-history"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text(if(retro)"TRIP LOG" else "Trip log",style=MaterialTheme.typography.titleLarge)
+        Text(when{state.recording->"Recording device movement";state.armed->"Waiting for sustained movement";else->"Not recording"},color=c.primary,style=MaterialTheme.typography.titleMedium)
+        Text("Enable while parked. Records GPS speed-derived summaries only while LumaOS stays open. Stops when the launcher leaves the foreground. No transfer or OBD odometer reading.",style=MaterialTheme.typography.bodySmall)
+        if(!state.armed){
+            LumaToggle("Save relative path (optional)",state.traceEnabled,onTrace,Modifier.fillMaxWidth().testTag("trip-trace-consent"),enabled=canArm)
+            Text("Keeps only a relative path shape for parked review, not absolute coordinates. The shape can still reveal travel patterns. Off by default; cleared with trip history.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        }else if(state.traceEnabled)Text("Relative path recording enabled for this session.",style=MaterialTheme.typography.bodySmall)
+        LumaAction(if(state.armed)"Stop recording" else "Enable trip recording",{onArm(!state.armed)},Modifier.fillMaxWidth().testTag("trip-recording-toggle"),enabled=state.armed||canArm,primary=state.armed)
+        if(!canArm&&!state.armed)Text("Park and restore precise GPS access before enabling.",style=MaterialTheme.typography.bodySmall)
+        TripMotionPanel(motionStatus,state.armed,canArm,onCalibrate,onDisable)
+        if(state.history.isEmpty())Text("No completed trips recorded.",color=c.onSurfaceVariant)
+        else {
+            Text("Recent trips · ${state.history.size} saved",style=MaterialTheme.typography.labelLarge)
+            state.history.take(10).forEach{trip->
+                HorizontalDivider(color=c.outlineVariant)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(trip.startedAtMs)),style=MaterialTheme.typography.bodyMedium)
+                        Text("Moving ${tripDuration(trip.movingMs)} · crawling ${tripDuration(trip.crawlingMs)}",style=MaterialTheme.typography.bodySmall)
+                        Text("Stopped ${tripDuration(trip.stoppedMs)} · uncertain ${tripDuration(trip.unknownMs)}",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+                    }
+                    V4Metric(String.format(Locale.getDefault(),"%.1f km",trip.estimatedMetres/1000.0),"Estimated",Modifier.widthIn(min=84.dp,max=120.dp))
+                }
+                trip.motion?.let{m->
+                    Text("Motion observed ${tripDuration(m.observedMs)} · ${m.impulses} possible disturbances",style=MaterialTheme.typography.bodySmall)
+                    Text(String.format(Locale.getDefault(),"Dynamic acceleration RMS %.2f m/s² · peak %.2f m/s²",m.rmsMps2,m.peakMps2),style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+                }
+                trip.trace?.let{trace->
+                    LumaAction(if(replayId==trip.id)"Close path replay" else "Review recorded path",{replayId=if(replayId==trip.id)null else trip.id},enabled=canReview&&!state.armed)
+                    if(replayId==trip.id&&canReview&&!state.armed)RelativeTripReplay(trace)
+                }
+            }
+            Text("Showing up to 10 of the latest 100 summaries. Uncertain time includes speed-band transitions and GPS gaps. Gaps are excluded from distance.",style=MaterialTheme.typography.bodySmall)
+            LumaAction("Clear trip history",{confirmClear=true},enabled=!state.armed)
+        }
+    }
+    if(confirmClear)AlertDialog(onDismissRequest={confirmClear=false},title={Text("Clear trip history?")},text={Text("Only local trip summaries will be removed; refuelling records are retained.")},
+        confirmButton={TextButton(onClick={confirmClear=false;if(!state.armed)onClear()}){Text("Clear")}},dismissButton={TextButton(onClick={confirmClear=false}){Text("Cancel")}})
+}
+
+/** Historic samples, not a live map. No interpolation, timer or animation. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun RelativeTripReplay(trace:TripTrace){
+    if(!trace.valid())return
+    var sample by remember(trace){mutableIntStateOf(0)}
+    var inspectRadius by remember(trace){mutableStateOf<Int?>(null)}
+    val summary=remember(trace){traceSpatialSummary(trace)}?:return
+    val within=remember(trace,sample,inspectRadius){inspectRadius?.let{traceSamplesWithinRadius(trace,sample,it.toDouble())}}
+    val c=MaterialTheme.colorScheme
+    val points=trace.points
+    val minX=remember(trace){points.minOf{it.eastM}}
+    val maxX=remember(trace){points.maxOf{it.eastM}}
+    val minY=remember(trace){points.minOf{it.northM}}
+    val maxY=remember(trace){points.maxOf{it.northM}}
+    Column(Modifier.fillMaxWidth().testTag("relative-trip-replay"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text("Recorded GPS path · schematic",style=MaterialTheme.typography.titleMedium)
+        Text("Historical samples only. Breaks mark unknown movement; no map or turn guidance.",style=MaterialTheme.typography.bodySmall)
+        Canvas(Modifier.fillMaxWidth().height(188.dp).background(c.surfaceContainerLow).clipToBounds().semantics{contentDescription="Relative path; selected sample ${sample+1} of ${points.size}"}){
+            val inset=16.dp.toPx()
+            val spanX=(maxX-minX).coerceAtLeast(1.0);val spanY=(maxY-minY).coerceAtLeast(1.0)
+            val scale=minOf((size.width-2*inset).coerceAtLeast(1f)/spanX,(size.height-2*inset).coerceAtLeast(1f)/spanY)
+            fun position(p:TripTracePoint)=Offset((size.width/2+(p.eastM-(minX+maxX)/2)*scale).toFloat(),(size.height/2-(p.northM-(minY+maxY)/2)*scale).toFloat())
+            inspectRadius?.let{radius->
+                val radiusPx=(radius*scale).toFloat()
+                val centre=position(points[sample])
+                drawCircle(c.primary.copy(alpha=.12f),radiusPx,centre)
+                drawCircle(c.primary.copy(alpha=.75f),radiusPx,centre,style=Stroke(1.5.dp.toPx()))
+                val radiusSquared=radius.toDouble()*radius
+                for(point in points){
+                    val dx=point.eastM-points[sample].eastM;val dy=point.northM-points[sample].northM
+                    if(dx*dx+dy*dy<=radiusSquared)drawCircle(c.primary.copy(alpha=.7f),2.dp.toPx(),position(point))
+                }
+            }
+            for(i in 1 until points.size){
+                if(!points[i].breakBefore)drawLine(if(i<=sample)c.primary else c.onSurfaceVariant.copy(alpha=.5f),position(points[i-1]),position(points[i]),strokeWidth=3.dp.toPx())
+            }
+            drawCircle(c.onSurfaceVariant,4.dp.toPx(),position(points.first()))
+            drawCircle(c.primary,6.dp.toPx(),position(points[sample]))
+        }
+        LumaSlider(sample.toFloat(),{sample=it.roundToInt().coerceIn(points.indices)},0f..points.lastIndex.toFloat(),"Recorded sample",Modifier.fillMaxWidth().testTag("trip-replay-scrub"))
+        Text("Sample ${sample+1}/${points.size} · ${tripDuration(points[sample].elapsedMs)} since first sample",style=MaterialTheme.typography.bodyMedium)
+        Text("Connected sample path: "+(summary.connectedPathMetres?.let{String.format(Locale.getDefault(),"%.0f m",it)}?:"—")+" · ${summary.segmentCount} recorded segments",
+            style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,modifier=Modifier.testTag("trace-spatial-summary"))
+        Text("Inspect around selected sample",style=MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            listOf(50,100,250).forEach{radius->
+                FilterChip(selected=inspectRadius==radius,onClick={inspectRadius=if(inspectRadius==radius)null else radius},
+                    label={Text("$radius m")},modifier=Modifier.heightIn(min=48.dp).testTag("trip-radius-$radius"))
+            }
+        }
+        inspectRadius?.let{radius->
+            Text(within?.let{"$it recorded samples within $radius m"}?:"Area measurement unavailable",style=MaterialTheme.typography.bodyMedium,modifier=Modifier.testTag("trip-radius-count"))
+            Text("Relative positions only; sample count is not travel time, traffic or a road condition.",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        }
+        if(trace.truncated)Text("Partial path: recording limit reached.",color=c.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable internal fun TripMotionPanel(status:RoadMotionState,armed:Boolean,canCalibrate:Boolean,onCalibrate:()->Unit,onDisable:()->Unit){
+    val c=MaterialTheme.colorScheme
+    val retro=LocalShellStyle.current==ShellStyle.RETRO
+    Column(Modifier.fillMaxWidth().testTag("trip-motion-status"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        HorizontalDivider(color=c.outlineVariant)
+        Text(if(retro)"MOTION OBSERVATION" else "Motion observation",style=MaterialTheme.typography.titleMedium)
+        Text(status.message,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+        if(!armed&&status.phase!=RoadMotionPhase.UNAVAILABLE){
+            when(status.phase){
+                RoadMotionPhase.CALIBRATING->LumaAction("Cancel calibration",onDisable)
+                RoadMotionPhase.READY->LumaAction("Disable motion observation",onDisable)
+                else->LumaAction("Calibrate mounted sensor",onCalibrate,enabled=canCalibrate)
+            }
+        }
+        Text("Optional: calibrate while parked, then keep the device fixed. Reports acceleration magnitude and possible disturbances, not confirmed bumps or a driving score.",style=MaterialTheme.typography.bodySmall)
+    }
 }

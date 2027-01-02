@@ -5,6 +5,8 @@ import android.app.ActivityManager
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -28,6 +30,7 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.libraries.navigation.NavigationApi
 import com.google.android.libraries.navigation.NavigationView
 import com.google.android.libraries.navigation.Navigator
+import com.google.android.libraries.navigation.RoutingOptions
 import com.google.android.libraries.navigation.Waypoint
 import com.google.android.libraries.places.api.Places
 import com.google.android.libraries.places.api.model.Place
@@ -56,34 +59,76 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     private var generation=0
     private var closed=false
     private var searchGeneration=0
+    private val acquisition=GoogleNavigatorAcquisition()
+    private val routeEpoch=GoogleRouteEpoch()
+    private var routeFuture:java.util.concurrent.Future<Navigator.RouteStatus>?=null
+    private fun cancelRouteFuture(){val future=routeFuture;routeFuture=null;runCatching{future?.cancel(false)}}
+    private var pendingRoute:((Navigator)->Unit)?=null
+    private var searchPending=false
+    private val handler=Handler(Looper.getMainLooper())
+    private var searchTimeout:Runnable?=null
+    private var routeTimeout:Runnable?=null
+    private fun clearSearchTimeout(){searchTimeout?.let{handler.removeCallbacks(it)};searchTimeout=null}
+    private fun clearRouteTimeout(){routeTimeout?.let{handler.removeCallbacks(it)};routeTimeout=null}
     private var metrics by mutableStateOf<GoogleJourneyMetrics?>(null)
     private var arrivalListener:Navigator.ArrivalListener?=null
     private var remainingListener:Navigator.RemainingTimeOrDistanceChangedListener?=null
     private var routeListener:Navigator.RouteChangedListener?=null
+    private fun failSearch(attempt:Int,message:String){
+        if(closed||attempt!=searchGeneration)return
+        ++searchGeneration;searchPending=false;clearSearchTimeout();busy=false;status=message
+    }
     private val search=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        if(closed||!searchPending)return@registerForActivityResult
+        searchPending=false
+        val attempt=searchGeneration
         val data=result.data
-        if(result.resultCode==RESULT_OK&&data!=null&&!closed){
-            val prediction=PlaceAutocomplete.getPredictionFromIntent(data)
-            if(prediction==null){status="No place selected";return@registerForActivityResult}
-            val title=prediction.getPrimaryText(null).toString()
-            val token=PlaceAutocomplete.getSessionTokenFromIntent(data)
-            val request=FetchPlaceRequest.builder(prediction.placeId,listOf(Place.Field.ID,Place.Field.LOCATION))
-            if(token!=null)request.setSessionToken(token)
-            val id=++searchGeneration
-            busy=true;placeId=null;selectedPoint=null;destination="";placesVerified=false;routeVerified=false;status="Checking selected destination"
-            Places.createClient(this).fetchPlace(request.build()).addOnSuccessListener{
-                if(!closed&&id==searchGeneration){
-                    busy=false
-                    if(it.place.location==null){status="Place location unavailable";return@addOnSuccessListener}
-                    placeId=prediction.placeId;destination=title;placesVerified=true;status="Destination verified by Places. Ready to start guidance."
-                }
+        if(result.resultCode==RESULT_CANCELED){
+            failSearch(attempt,"Google destination search cancelled")
+            return@registerForActivityResult
+        }
+        if(result.resultCode!=RESULT_OK||data==null){
+            failSearch(attempt,"Google destination search could not complete")
+            return@registerForActivityResult
+        }
+        val prediction=runCatching{PlaceAutocomplete.getPredictionFromIntent(data)}.getOrNull()
+        val requestedId=prediction?.placeId
+        if(requestedId.isNullOrBlank()){
+            failSearch(attempt,"No place selected")
+            return@registerForActivityResult
+        }
+        status="Checking selected destination"
+        searchTimeout=Runnable{failSearch(attempt,"Google Place Details timed out. Try again.")}.also{handler.postDelayed(it,20_000L)}
+        runCatching{
+            val request=FetchPlaceRequest.builder(requestedId,listOf(Place.Field.ID,Place.Field.LOCATION))
+            PlaceAutocomplete.getSessionTokenFromIntent(data)?.let{request.setSessionToken(it)}
+            Places.createClient(this).fetchPlace(request.build()).addOnSuccessListener{response->
+                if(closed||attempt!=searchGeneration)return@addOnSuccessListener
+                val place=response.place
+                val loc=place.location
+                val verified=loc?.let{googleVerifiedPlaceSelection(requestedId,place.id,it.latitude,it.longitude)}
+                if(verified==null){failSearch(attempt,"Google did not return a valid destination.");return@addOnSuccessListener}
+                clearSearchTimeout();++searchGeneration;busy=false
+                placeId=verified.placeId;destination="Selected Google place";placesVerified=true
+                status="Destination verified by Places. Ready to preview route."
             }.addOnFailureListener{
-                if(!closed&&id==searchGeneration){busy=false;status="Place Details failed. Verify Places API (New), billing and key restrictions."}
+                failSearch(attempt,"Place Details failed. Verify Places API (New), billing and key restrictions.")
             }
-        }else if(result.resultCode!=RESULT_CANCELED&&!closed)status="Google destination search could not complete"
+        }.onFailure{failSearch(attempt,"Google Place Details could not start.")}
+    }
+    private fun startSearch(){
+        if(closed||!ready||busy||guiding)return
+        if(routeVerified)stop()
+        val attempt=++searchGeneration
+        searchPending=true;busy=true
+        // An interrupted selection must never silently start a previous destination.
+        placeId=null;selectedPoint=null;destination="";placesVerified=false;routeVerified=false
+        status="Opening Google Places"
+        runCatching{search.launch(PlaceAutocomplete.IntentBuilder().build(this))}
+            .onFailure{failSearch(attempt,"Google Places search unavailable.")}
     }
     private val permission=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){
-        status=if(hasFineLocation())"Location granted. Select Start guidance." else "Precise location is required."
+        status=if(hasFineLocation())"Location granted. Select Preview route." else "Precise location is required."
     }
     private fun hasFineLocation()=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
     private fun key():String=packageManager.getApplicationInfo(packageName,PackageManager.GET_META_DATA).metaData?.getString("com.google.android.geo.API_KEY").orEmpty()
@@ -104,18 +149,26 @@ class GoogleNavPreviewActivity:ComponentActivity(){
             navView=NavigationView(this).apply{onCreate(savedInstanceState?.getBundle("google_nav_view"))}
             status="Local checks passed. Search for a destination to verify Places."
             ready=true
-            val lat=intent.getDoubleExtra("latitude",Double.NaN)
-            val lon=intent.getDoubleExtra("longitude",Double.NaN)
-            val selection=googlePlaceSelection(intent.getStringExtra("place_id"),lat,lon)
-            if(selection!=null){
-                placeId=selection.placeId;placesVerified=true
-                destination="Selected Google place";status="Destination checked by Places. Ready to start guidance."
-            }else if(intent.getStringExtra("place_id")==null){
-                selectedPoint=runCatching{Coordinates(lat,lon)}.getOrNull()
-                if(selectedPoint!=null){
-                    destination=intent.getStringExtra("destination_name")?.take(100).orEmpty().ifBlank{"Selected location"}
-                    status="Location selected. Ready to start Google guidance."
-                }
+            // Saved state is authoritative after recreation, including an intentionally
+            // cleared target. Never resurrect the original intent after arrival/end.
+            val target=if(savedInstanceState!=null) {
+                googleResumeTarget(savedInstanceState.getString("resume_place_id"),
+                    savedInstanceState.getDouble("resume_lat",Double.NaN),
+                    savedInstanceState.getDouble("resume_lon",Double.NaN),
+                    savedInstanceState.getString("resume_label"))
+            } else {
+                val lat=intent.getDoubleExtra("latitude",Double.NaN)
+                val lon=intent.getDoubleExtra("longitude",Double.NaN)
+                val id=intent.getStringExtra("place_id")
+                // Only the non-exported launcher/search handoff can supply a verified ID.
+                if(id!=null)googlePlaceSelection(id,lat,lon)?.let{googleResumeTarget(it.placeId,Double.NaN,Double.NaN,null)}
+                else googleResumeTarget(null,lat,lon,intent.getStringExtra("destination_name"))
+            }
+            target?.let{
+                placeId=it.placeId;selectedPoint=it.point;destination=it.label
+                placesVerified=it.placeId!=null
+                status=if(savedInstanceState!=null)"Destination restored. Preview a fresh route."
+                    else "Destination selected. Ready to preview a Google route."
             }
         }catch(_:Exception){status="Google SDK initialization failed. Check the device and API configuration."}
         setContent{
@@ -143,7 +196,7 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                                 notices=runCatching{listOf("NOTICE.txt","LICENSES.txt").joinToString("\n\n"){assets.open("google-nav/$it").bufferedReader().use{r->r.readText()}}}.getOrDefault("Legal notices unavailable")
                             })
                         }
-                        if(guiding)metrics?.let{m->
+                        if(guiding||routeVerified)metrics?.let{m->
                             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 V4Metric(m.distanceLabel(),"Remaining",Modifier.weight(1f))
                                 V4Metric(m.durationLabel(),"Est. time",Modifier.weight(1f))
@@ -153,10 +206,11 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                         if(ready&&!guiding)Text("Places: ${if(placesVerified)"verified" else "not verified"} · Route: ${if(routeVerified)"verified" else "not verified"}",
                             Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         if(ready)Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            LumaAction("Search Google Places",{runCatching{search.launch(PlaceAutocomplete.IntentBuilder().build(this@GoogleNavPreviewActivity))}.onFailure{status="Google Places search unavailable."}},
+                            LumaAction("Search Google Places",::startSearch,
                                 Modifier.weight(1f),enabled=!busy&&!guiding)
-                            LumaAction(if(guiding)"End guidance" else if(busy)"Cancel" else "Start guidance",{
-                                if(guiding||busy)stop()else start()
+                            LumaAction(if(guiding)"End guidance" else if(busy)"Cancel" else if(routeVerified)"Start guidance" else "Preview route",{
+                                if(guiding){stop();placeId=null;selectedPoint=null;destination="";placesVerified=false}
+                                else if(busy)stop()else if(routeVerified)confirmGuidance()else start()
                             },Modifier.weight(1f),enabled=guiding||busy||placeId!=null||selectedPoint!=null,primary=true)
                         }
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
@@ -205,21 +259,21 @@ class GoogleNavPreviewActivity:ComponentActivity(){
             }
         }
     }
-    private fun refreshMetrics(){
-        if(!guiding||closed)return
+    private fun refreshMetrics(request:Int=generation){
+        if((!guiding&&!routeVerified)||closed||request!=generation||!routeEpoch.isActive(request))return
         metrics=runCatching{navigator?.currentTimeAndDistance?.let{GoogleJourneyMetrics.from(it.meters,it.seconds)}}.getOrNull()
     }
-    private fun attachListeners(n:Navigator){
+    private fun attachListeners(n:Navigator,request:Int){
         detachListeners(n)
         val arrival=Navigator.ArrivalListener{event->
-            if(!closed&&guiding&&event.isFinalDestination){
+            if(!closed&&guiding&&navigator===n&&request==generation&&routeEpoch.isActive(request)&&event.isFinalDestination){
                 stop()
-                placeId=null;selectedPoint=null
+                placeId=null;selectedPoint=null;destination="";placesVerified=false
                 status="Arrived at destination"
             }
         }
-        val remaining=Navigator.RemainingTimeOrDistanceChangedListener{refreshMetrics()}
-        val changed=Navigator.RouteChangedListener{refreshMetrics()}
+        val remaining=Navigator.RemainingTimeOrDistanceChangedListener{if(navigator===n)refreshMetrics(request)}
+        val changed=Navigator.RouteChangedListener{if(navigator===n)refreshMetrics(request)}
         arrivalListener=arrival;remainingListener=remaining;routeListener=changed
         n.addArrivalListener(arrival)
         n.addRemainingTimeOrDistanceChangedListener(10,25,remaining)
@@ -232,66 +286,145 @@ class GoogleNavPreviewActivity:ComponentActivity(){
         arrivalListener=null;remainingListener=null;routeListener=null
     }
 
+    private fun failRoute(request:Int,message:String){
+        if(closed||request!=generation)return
+        stop();status=message
+    }
+    private fun confirmGuidance(){
+        val n=navigator?:return
+        val request=generation
+        if(closed||busy||guiding||!routeVerified||!routeEpoch.isActive(request))return
+        if(!hasFineLocation()){failRoute(request,"Precise location permission is required. Preview again.");return}
+        if(!routeEpoch.claimGuidance(request))return
+        val voiceEnabled=getSharedPreferences("luma_navigation",0).getBoolean("voice",true)
+        val voiceApplied=runCatching{ n.setAudioGuidance(if(voiceEnabled)Navigator.AudioGuidance.VOICE_ALERTS_AND_GUIDANCE else Navigator.AudioGuidance.SILENT) }.isSuccess
+        runCatching{
+            guiding=true
+            n.startGuidance()
+            if(!closed&&request==generation&&routeEpoch.isActive(request)&&guiding){
+                refreshMetrics(request)
+                status=if(voiceApplied)"Google guidance active" else "Google guidance active · audio setting unavailable"
+                navView?.let{view->runCatching{view.getMapAsync{map->
+                    if(!closed&&guiding&&navigator===n&&request==generation&&routeEpoch.isActive(request))
+                        runCatching{map.followMyLocation(com.google.android.gms.maps.GoogleMap.CameraPerspective.TILTED)}
+                }}}
+            }
+        }.onFailure{failRoute(request,"Google could not start guidance")}
+    }
     private fun start(){
         val id=placeId
         val point=selectedPoint
-        if(!ready||busy||guiding||(id==null&&point==null)||(id!=null&&!placesVerified))return
+        if(!ready||busy||guiding||routeVerified||(id==null&&point==null)||(id!=null&&!placesVerified))return
         if(!getSharedPreferences("google_nav_acceptance",0).getBoolean("safety_notice_v1",false)){safetyNotice=true;return}
         if(!hasFineLocation()){
             permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION));return
         }
-        busy=true;routeVerified=false;status="Preparing Google guidance"
+        busy=true;routeVerified=false;metrics=null;status="Calculating Google route"
         val request=++generation
+        routeEpoch.begin(request)
+        val preferences=getSharedPreferences("luma_navigation",0)
+        val routingOptions=runCatching{
+            RoutingOptions().avoidTolls(preferences.getBoolean("avoidTolls",false))
+                .avoidHighways(preferences.getBoolean("avoidHighways",false))
+                .locationTimeoutMs(30_000L)
+        }.getOrElse{failRoute(request,"Google route preferences could not initialize");return}
         fun route(n:Navigator){
-            if(closed||request!=generation)return
+            if(closed||request!=generation||!routeEpoch.isPending(request))return
+            if(!hasFineLocation()){failRoute(request,"Precise location permission is required.");return}
             val waypoint=try {
                 val builder=Waypoint.builder()
                 if(id!=null)builder.setPlaceIdString(id) else if(point!=null)builder.setLatLng(point.lat,point.lon)
                 builder.build()
-            } catch(_:Waypoint.UnsupportedPlaceIdException) {
-                busy=false;status="Google Navigation does not support this place. Select another destination."
+            } catch(_:Exception) {
+                failRoute(request,"Google Navigation does not support this destination. Select another destination.")
                 return
             }
-            runCatching{n.setDestination(waypoint).setOnResultListener{routeStatus->
-                if(!closed&&request==generation){
-                    busy=false
-                    if(routeStatus==Navigator.RouteStatus.OK){
-                        routeVerified=true
-                        runCatching{guiding=true;n.startGuidance();refreshMetrics();status="Google guidance active"}.onFailure{guiding=false;metrics=null;status="Google could not start guidance"}
-                    }else status="Google route unavailable: ${routeStatus.name}"
+            // Time only route calculation after a Navigator and waypoint are available.
+            clearRouteTimeout()
+            routeTimeout=Runnable{
+                if(routeEpoch.isPending(request))failRoute(request,"Google route calculation timed out. Retry guidance.")
+            }.also{handler.postDelayed(it,45_000L)}
+            runCatching{
+                val future=n.setDestination(waypoint,routingOptions)
+                routeFuture=future
+                future.setOnResultListener{routeStatus->
+                    if(!closed&&request==generation&&routeEpoch.isPending(request)&&navigator===n){
+                        clearRouteTimeout();routeFuture=null
+                        if(routeStatus==Navigator.RouteStatus.OK){
+                            if(!hasFineLocation()){
+                                failRoute(request,"Precise location permission is required.")
+                                return@setOnResultListener
+                            }
+                            runCatching{
+                                check(routeEpoch.activate(request))
+                                routeVerified=true;busy=false
+                                attachListeners(n,request)
+                                refreshMetrics(request)
+                                status="Route ready. Review the map, then select Start guidance."
+                                runCatching{navView?.showRouteOverview()}
+                            }.onFailure{failRoute(request,"Google could not prepare the route preview")}
+                        }else failRoute(request,"Google route unavailable: ${routeStatus.name}")
+                    }
                 }
-            }}.onFailure{if(!closed&&request==generation){busy=false;metrics=null;status="Google route request failed"}}
+            }.onFailure{failRoute(request,"Google route request failed")}
         }
         navigator?.let{route(it);return}
+        pendingRoute=::route
+        // getNavigator may show Google's terms dialog. Never launch a second
+        // initialization while the first is outstanding, even after Cancel/Retry.
+        val ticket=acquisition.begin(request)?:return
+        fun failed(message:String){
+            val completed=acquisition.complete(ticket)?:return
+            pendingRoute=null
+            if(completed.request==generation)failRoute(generation,message)
+        }
         runCatching{NavigationApi.getNavigator(this,object:NavigationApi.NavigatorListener{
             override fun onNavigatorReady(n:Navigator){
-                if(closed||isFinishing){n.cleanup();return}
-                if(request!=generation){if(navigator==null){navigator=n;attachListeners(n)};return}
-                navigator=n;attachListeners(n);route(n)
+                val completed=acquisition.complete(ticket)?:return
+                if(closed||isFinishing){runCatching{n.cleanup()};return}
+                navigator=n
+                val work=pendingRoute
+                pendingRoute=null
+                if(completed.request==generation)work?.invoke(n)
             }
             override fun onError(errorCode:Int){
-                if(!closed&&request==generation){
-                    busy=false;status=when(errorCode){
+                failed(when(errorCode){
                         NavigationApi.ErrorCode.NOT_AUTHORIZED->"Navigation SDK access was denied. Check SDK enablement, billing and package/signing restrictions."
                         NavigationApi.ErrorCode.TERMS_NOT_ACCEPTED->"Google Navigation terms were not accepted."
                         NavigationApi.ErrorCode.LOCATION_PERMISSION_MISSING->"Precise location permission is required."
                         NavigationApi.ErrorCode.NETWORK_ERROR->"Google Navigator network error. Check connection and retry."
                         else->"Google Navigator initialization error ($errorCode)"
-                    }
-                }
+                    })
             }
-        })}.onFailure{if(!closed&&request==generation){busy=false;status="Google Navigator initialization failed"}}
+        })}.onFailure{failed("Google Navigator initialization failed")}
     }
     private fun stop(){
-        ++generation;++searchGeneration;busy=false;guiding=false;metrics=null
-        navigator?.let{n->runCatching{n.stopGuidance();n.clearDestinations()}}
+        ++generation;++searchGeneration;searchPending=false;clearSearchTimeout();clearRouteTimeout()
+        acquisition.cancel();routeEpoch.cancel();pendingRoute=null;busy=false;guiding=false;routeVerified=false;metrics=null
+        cancelRouteFuture()
+        navigator?.let{n->detachListeners(n);runCatching{n.stopGuidance()};runCatching{n.clearDestinations()}}
         status="Guidance ended"
     }
     override fun onStart(){super.onStart();navView?.onStart()}
-    override fun onResume(){super.onResume();navView?.onResume()}
+    override fun onResume(){
+        super.onResume();navView?.onResume()
+        if((guiding||routeVerified||routeEpoch.isPending(generation))&&!hasFineLocation()){stop();status="Precise location permission is required."}
+        else if(guiding||routeVerified)refreshMetrics()
+    }
     override fun onPause(){navView?.onPause();super.onPause()}
     override fun onStop(){remoteMediaKeys.clear();navView?.onStop();super.onStop()}
-    override fun onSaveInstanceState(outState:Bundle){navView?.let{val state=Bundle();it.onSaveInstanceState(state);outState.putBundle("google_nav_view",state)};super.onSaveInstanceState(outState)}
+    override fun onSaveInstanceState(outState:Bundle){
+        // Never persist a Google Places coordinate or a provider route. A verified
+        // place ID is sufficient for fresh calculation; explicit map pins may
+        // retain their user-selected coordinates in Android's activity state.
+        if(placesVerified&&placeId!=null)outState.putString("resume_place_id",placeId)
+        else selectedPoint?.let{point->
+            outState.putDouble("resume_lat",point.lat);outState.putDouble("resume_lon",point.lon)
+            outState.putString("resume_label",destination)
+        }
+        navView?.let{val state=Bundle();it.onSaveInstanceState(state);outState.putBundle("google_nav_view",state)}
+        super.onSaveInstanceState(outState)
+    }
     override fun onConfigurationChanged(newConfig:Configuration){super.onConfigurationChanged(newConfig);navView?.onConfigurationChanged(newConfig)}
     override fun onTrimMemory(level:Int){super.onTrimMemory(level);navView?.onTrimMemory(level)}
     override fun onDestroy(){closed=true;stop();navigator?.let{n->detachListeners(n);runCatching{n.cleanup()}};navView?.onDestroy();navView=null;navigator=null;super.onDestroy()}

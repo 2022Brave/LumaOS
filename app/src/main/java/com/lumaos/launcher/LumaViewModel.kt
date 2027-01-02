@@ -16,6 +16,30 @@ data class SearchState(val busy:Boolean=false,val results:List<Destination> = em
 }
 class LumaViewModel(app:Application):AndroidViewModel(app){
     val gps=Gps(app)
+    private val tripStore=LocalTripStore(app)
+    private val tripRecorder=LocalTripRecorder()
+    private fun trustedMotionSpeed():Float?{
+        if(!foreground||!gps.diagnostics.value.precisePermission)return null
+        val now=SystemClock.elapsedRealtime()
+        return gps.fixes.value?.takeIf{now-it.receivedAtMs in 0..3000L&&it.accuracyM.isFinite()&&it.accuracyM in 0f..15f}?.speedKmh?.takeIf{it.isFinite()&&it in 0f..220f}
+    }
+    private val roadMotion=TripRoadMotionMonitor(app,{trustedMotionSpeed()?.let{it<=1f}==true},{trustedMotionSpeed()?.let{it>=12f}==true})
+    val tripMotionStatus=roadMotion.status
+    fun calibrateTripMotion(){if(foreground&&!_localTrips.value.armed)roadMotion.calibrate()}
+    fun disableTripMotion(){if(!_localTrips.value.armed)roadMotion.reset()}
+    private val _localTrips=MutableStateFlow(LocalTripState(history=tripStore.entries()))
+    val localTrips=_localTrips.asStateFlow()
+    fun enableLocalTripTrace(enabled:Boolean){if(!_localTrips.value.armed)_localTrips.value=_localTrips.value.copy(traceEnabled=enabled&&foreground)}
+    fun armLocalTrips(armed:Boolean){
+        if(armed){if(foreground&&gps.diagnostics.value.precisePermission){if(roadMotion.status.value.phase==RoadMotionPhase.CALIBRATING)roadMotion.reset();_localTrips.value=_localTrips.value.copy(armed=true)}}
+        else {saveLocalTrip(tripRecorder.finish());roadMotion.reset();_localTrips.value=_localTrips.value.copy(armed=false,recording=false,traceEnabled=false)}
+    }
+    fun clearLocalTrips(){if(!_localTrips.value.armed){tripStore.save(emptyList());_localTrips.value=LocalTripState()}}
+    private fun saveLocalTrip(trip:LocalTrip?){
+        if(trip==null)return
+        val history=boundedLocalTrips(listOf(trip.copy(motion=roadMotion.finishTrip()))+_localTrips.value.history)
+        tripStore.save(history);_localTrips.value=_localTrips.value.copy(history=history)
+    }
     private val repo=PlaceRepository(app)
     private val recentsStore=RecentDestinationsStore(app)
     private val _recents=MutableStateFlow(recentsStore.load())
@@ -76,6 +100,7 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     fun preferExternal(provider:Provider?){_preferred.value=provider;GuidanceBus.prefer(provider)}
     fun setForeground(value:Boolean){
         foreground=value
+        if(!value)armLocalTrips(false)
         if(value)gps.start() else if(!serviceRequested&&!serviceActive){voice.stop();gps.stop()}
     }
     fun backgroundServiceReady(recreated:Boolean=false):Boolean{
@@ -204,6 +229,14 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
                 if(foreground||serviceActive)gps.refresh()
                 val now=SystemClock.elapsedRealtime()
                 val liveFix=gps.fixes.value
+                roadMotion.tick(now)
+                if(_localTrips.value.armed&&!gps.diagnostics.value.precisePermission)armLocalTrips(false)
+                if(foreground&&_localTrips.value.armed){
+                    val sample=liveFix?.takeIf{gps.diagnostics.value.precisePermission}?.let{fix->fix.speedKmh?.let{TripSpeedSample(fix.receivedAtMs,it,fix.accuracyM,fix.point.takeIf{_localTrips.value.traceEnabled})}}
+                    saveLocalTrip(tripRecorder.observe(sample,now,System.currentTimeMillis()))
+                    roadMotion.setRecording(tripRecorder.recording)
+                    if(_localTrips.value.recording!=tripRecorder.recording)_localTrips.value=_localTrips.value.copy(recording=tripRecorder.recording)
+                }
                 maybeResumeRecoveredJourney(liveFix,now)
                 _preview.value?.let{choice->
                     if(routePreviewExpired(choice.origin,choice.created,liveFix,now)){
@@ -560,5 +593,5 @@ class LumaViewModel(app:Application):AndroidViewModel(app){
     fun delete(p:SavedPlace){change{repo.remove(p);"Place removed"}}
     fun clearMessage(){_message.value=null}
     private fun change(action:suspend()->String){viewModelScope.launch{try{_message.value=action()}catch(e:CancellationException){throw e}catch(e:Exception){_message.value="Could not save change. Try again."}}}
-    override fun onCleared(){gps.stop();voice.close();super.onCleared()}
+    override fun onCleared(){armLocalTrips(false);gps.stop();voice.close();super.onCleared()}
 }

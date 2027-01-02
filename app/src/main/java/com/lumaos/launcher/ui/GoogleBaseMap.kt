@@ -176,7 +176,15 @@ private class GoogleRouteOverlay(
     }
     LaunchedEffect(map,dark){map?.setMapStyle(if(dark)MapStyleOptions(NIGHT_STYLE) else null)}
     val padding=with(density){(if(immersive)24.dp else 64.dp).roundToPx()}.coerceAtMost((heightPx/4).coerceAtLeast(0))
-    LaunchedEffect(map,padding){map?.setPadding(0,0,0,padding)}
+    val chrome=LocalDriveChromeInset.current
+    val cutout=WindowInsets.displayCutout
+    val direction=androidx.compose.ui.platform.LocalLayoutDirection.current
+    val left=cutout.getLeft(density,direction)
+    val right=cutout.getRight(density,direction)
+    val top=(cutout.getTop(density)+with(density){chrome.roundToPx()}).coerceAtMost((heightPx/4).coerceAtLeast(0))
+    // Preserve the actual map underneath cutouts and overlay chrome; only provider attribution/controls use safe padding.
+    val bottom=(padding+cutout.getBottom(density)).coerceAtMost((heightPx/3).coerceAtLeast(0))
+    LaunchedEffect(map,bottom,top,left,right){map?.setPadding(left,top,right,bottom)}
     LaunchedEffect(follow,headingUp,perspective){tracking.reset()}
     LaunchedEffect(map,loaded,fix,route,follow,headingUp,perspective,heightPx,destinationReview){
         val g=map?:return@LaunchedEffect
@@ -260,7 +268,7 @@ private class GoogleRouteOverlay(
     BoxWithConstraints(modifier.testTag("live-map").semantics{this[LiveMapIdentity]=System.identityHashCode(view)}){
         val zoomButtons=maxHeight>=400.dp
         AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{heightPx=it.height})
-        if(!immersive)Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End)).padding(top=8.dp,end=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        if(!immersive)Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End+WindowInsetsSides.Top)).padding(top=8.dp+chrome,end=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             FilledTonalIconButton(onClick={follow=!follow;if(follow)autoZoom=true},enabled=destinationReview==null,modifier=Modifier.size(48.dp).semantics{contentDescription=if(follow)"Stop following GPS" else "Follow GPS"}){Text(if(follow)"◎" else "⊙",style=MaterialTheme.typography.titleLarge)}
             FilledTonalIconButton(onClick={headingUp=!headingUp},modifier=Modifier.size(48.dp).semantics{contentDescription=if(headingUp)"Switch north up" else "Switch heading up"}){Text(if(headingUp)"↑" else "N")}
             FilledTonalIconButton(onClick={perspective=!perspective;if(!follow)map?.let{g->g.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(g.cameraPosition).tilt(preferredMapTilt(perspective).toFloat()).build()))}},modifier=Modifier.size(48.dp).semantics{contentDescription="Toggle map perspective"}){Text(if(perspective)"2D" else "3D")}

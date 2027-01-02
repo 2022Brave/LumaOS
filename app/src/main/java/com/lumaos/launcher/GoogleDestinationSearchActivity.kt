@@ -25,7 +25,7 @@ import com.google.android.libraries.places.api.Places
 import com.google.android.libraries.places.api.model.Place
 import com.google.android.libraries.places.api.net.FetchPlaceRequest
 import com.google.android.libraries.places.widget.PlaceAutocomplete
-import com.lumaos.launcher.core.googlePlaceSelection
+import com.lumaos.launcher.core.googleVerifiedPlaceSelection
 
 /** Google-owned autocomplete and one Place Details request. No alternate
  * geocoder, query log, recent destination cache or persistent Places content. */
@@ -63,7 +63,7 @@ class GoogleDestinationSearchActivity:ComponentActivity(){
                 if(closed||attempt!=generation)return@addOnSuccessListener
                 val place=response.place
                 val loc=place.location
-                val selected=if(place.id==id&&loc!=null)googlePlaceSelection(id,loc.latitude,loc.longitude) else null
+                val selected=if(loc!=null)googleVerifiedPlaceSelection(id,place.id,loc.latitude,loc.longitude) else null
                 if(selected==null){fail(attempt,"Google did not return a valid destination.");return@addOnSuccessListener}
                 clearTimeout();generation++;busy=false
                 // Return ephemeral data only to the internal launcher.

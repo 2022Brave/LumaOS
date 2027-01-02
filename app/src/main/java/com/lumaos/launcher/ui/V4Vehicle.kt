@@ -51,13 +51,29 @@ import kotlinx.coroutines.CancellationException
         BoxWithConstraints(Modifier.fillMaxSize()){
         val columns=when{maxWidth<390.dp->2;maxWidth>=780.dp->4;else->3}
         LazyColumn(Modifier.fillMaxSize().padding(horizontal=8.dp).testTag("vehicle-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(when{diagnostics&&style==ShellStyle.RETRO->"VEHICLE DIAGNOSTICS";diagnostics->"Vehicle diagnostics";style==ShellStyle.RETRO->"ENGINE";else->"Engine"},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold);Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)};if(!diagnostics)LumaAction("Diagnostics",onDiagnostics)}}
-            if(!diagnostics)item{LumaAction("Vehicle hub · fuel, parking & reminders",onAnalytics,Modifier.fillMaxWidth(),primary=true)}
+            item{
+                val title=when{diagnostics&&style==ShellStyle.RETRO->"VEHICLE DIAGNOSTICS";diagnostics->"Vehicle diagnostics";style==ShellStyle.RETRO->"ENGINE";else->"Engine"}
+                val status:@Composable (Modifier)->Unit={m->Column(m,verticalArrangement=Arrangement.spacedBy(2.dp)){
+                    Text(title,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+                    Text(state.detail,style=MaterialTheme.typography.bodyMedium,color=if(state.connected)c.primary else c.onSurfaceVariant)
+                }}
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    status(Modifier.fillMaxWidth())
+                    if(!diagnostics)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        LumaAction("Vehicle hub · fuel, parking & reminders",onAnalytics,primary=style==ShellStyle.EXPRESSIVE)
+                        LumaAction("Diagnostics",onDiagnostics)
+                    }
+                    if(style==ShellStyle.RETRO)HorizontalDivider(color=c.primary.copy(alpha=.35f))
+                }
+            }
+            if(!diagnostics)item{
+                VehicleInstrumentOverview(state.value(0x0C,now)?.toFloat(),value(0x0C),value(0x0D),value(0x05))
+            }
             if(state.connected||state.connecting)item{
                 ObdLinkHealth(health,state.connected,state.fromPhone)
             }
             if(!state.connected){
-                item{Text("Select a Classic or BLE ELM-compatible scanner. Turn ignition on while parked. Only read requests are sent.",style=MaterialTheme.typography.bodyMedium)}
+                item{Text("Select a Classic or BLE ELM-compatible scanner. Turn ignition on while parked. Only read requests are sent.",Modifier.testTag("scanner-setup"),style=MaterialTheme.typography.bodyMedium)}
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     LumaChoice("Classic Bluetooth",!ble,{ble=false;peer=""},enabled=!state.connecting&&!scanning)
                     LumaChoice("BLE scanner",ble,{ble=true;peer=""},enabled=!state.connecting&&!scanning)
@@ -84,21 +100,6 @@ import kotlinx.coroutines.CancellationException
                 item{FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){devices.forEach{(address,name)->LumaChoice(name,peer==address,{peer=address},enabled=!state.connecting&&!scanning)}};if(devices.isEmpty())Text(if(ble)"No listed BLE adapters. Scan or pair the scanner." else "No Android-visible paired devices.",style=MaterialTheme.typography.bodySmall)}
                 item{scanMessage?.let{Text(it,style=MaterialTheme.typography.bodySmall)};LumaAction("Connect scanner",{ObdBridge.connect(context,peer,ble)},Modifier.fillMaxWidth(),enabled=peer.isNotBlank()&&!state.connecting&&!scanning,primary=true)}
             }else item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${obdParameters.count{it.pid in state.supported}} supported readings",Modifier.weight(1f),color=c.primary);if(state.fromPhone)Text("Disconnect on phone",style=MaterialTheme.typography.bodySmall) else LumaAction("Disconnect",ObdBridge::disconnect)}}
-            if(!diagnostics){item{
-                BoxWithConstraints(Modifier.fillMaxWidth()){
-                    val height=if(maxWidth>=600.dp)144.dp else 120.dp
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
-                        // No estimated RPM: render the same live, freshness-checked OBD reading.
-                        val rpm=state.value(0x0C,now)?.toFloat()
-                        if(style==ShellStyle.EXPRESSIVE)Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){V4Gauge(rpm,8000f,"RPM",Modifier.height(height).fillMaxWidth());Text("Engine speed",style=MaterialTheme.typography.labelMedium)}
-                        else V4Glass(Modifier.weight(1f).height(height)){V4Gauge(rpm,8000f,"RPM",Modifier.fillMaxSize())}
-                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                            V4Metric(value(0x0D),"Vehicle speed",Modifier.fillMaxWidth())
-                            V4Metric(value(0x05),"Coolant",Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            }}
             item{Text(when{diagnostics&&style==ShellStyle.RETRO->"SUPPORTED PARAMETERS";diagnostics->"Supported parameters";style==ShellStyle.RETRO->"LIVE READINGS";else->"Live readings"},style=MaterialTheme.typography.titleLarge)}
             if(diagnostics){items(obdParameters,key={it.pid}){parameter->Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){Text(parameter.name,Modifier.weight(1f));val status=state.status(parameter.pid,now)
                 Text(when(status){
@@ -159,4 +160,49 @@ import kotlinx.coroutines.CancellationException
     if(style==ShellStyle.EXPRESSIVE)LumaSurface(Modifier.fillMaxWidth(),useOptics=false){summary()}
     else if(style==ShellStyle.GLASS)Column(Modifier.fillMaxWidth().background(c.primary.copy(alpha=.07f),MaterialTheme.shapes.medium)){summary()}
     else Column(Modifier.fillMaxWidth()){summary();HorizontalDivider(color=c.primary.copy(alpha=.3f))}
+}
+
+/** Instrument readings stay ahead of setup; unavailable data never produces a synthetic gauge. */
+@Composable private fun VehicleInstrumentOverview(rpm:Float?,engine:String,speed:String,coolant:String){
+    val style=LocalShellStyle.current
+    val c=MaterialTheme.colorScheme
+    val engineReadout:@Composable (Modifier)->Unit={m->
+        V4Metric(engine,if(style==ShellStyle.RETRO)"ENGINE RPM" else "Engine speed",m.testTag("vehicle-rpm"))
+    }
+    val speedReadout:@Composable (Modifier)->Unit={m->V4Metric(speed,if(style==ShellStyle.RETRO)"ROAD SPEED" else "Vehicle speed",m.testTag("vehicle-speed"))}
+    val coolantReadout:@Composable (Modifier)->Unit={m->V4Metric(coolant,if(style==ShellStyle.RETRO)"COOLANT" else "Coolant",m.testTag("vehicle-coolant"))}
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("engine-overview-${style.name}")){
+        val wide=maxWidth>=600.dp
+        when(style){
+            ShellStyle.RETRO->Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                HorizontalDivider(color=c.primary.copy(alpha=.4f))
+                Row(Modifier.fillMaxWidth().padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    engineReadout(Modifier.weight(1.2f));speedReadout(Modifier.weight(1f));coolantReadout(Modifier.weight(1f))
+                }
+                HorizontalDivider(color=c.primary.copy(alpha=.4f))
+            }
+            ShellStyle.EXPRESSIVE->{
+                if(wide)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    LumaSurface(Modifier.weight(1.3f),useOptics=false){engineReadout(Modifier.fillMaxWidth().padding(16.dp))}
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        speedReadout(Modifier.fillMaxWidth());coolantReadout(Modifier.fillMaxWidth())
+                    }
+                }else Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    LumaSurface(Modifier.fillMaxWidth(),useOptics=false){engineReadout(Modifier.fillMaxWidth().padding(12.dp))}
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){speedReadout(Modifier.weight(1f));coolantReadout(Modifier.weight(1f))}
+                }
+            }
+            ShellStyle.GLASS->LumaSurface(Modifier.fillMaxWidth(),useOptics=false){
+                val hero:@Composable (Modifier)->Unit={m->Column(m,horizontalAlignment=Alignment.CenterHorizontally){
+                    if(rpm!=null)V4Gauge(rpm,8000f,"RPM",Modifier.fillMaxWidth().height(100.dp))
+                    engineReadout(Modifier.fillMaxWidth())
+                }}
+                if(wide)Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                    hero(Modifier.weight(1.3f));Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){speedReadout(Modifier.fillMaxWidth());HorizontalDivider(color=c.onSurface.copy(alpha=.12f));coolantReadout(Modifier.fillMaxWidth())}
+                }else Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    hero(Modifier.fillMaxWidth());HorizontalDivider(color=c.onSurface.copy(alpha=.12f));Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){speedReadout(Modifier.weight(1f));coolantReadout(Modifier.weight(1f))}
+                }
+            }
+        }
+    }
 }

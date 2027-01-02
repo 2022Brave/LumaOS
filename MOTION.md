@@ -9,3 +9,18 @@ See docs/native-motion-resource-audit.md and docs/NATIVE_MOTION_DESIGN_REFERENCE
 - NumberFlow, Motion, Torph, Bezier Easing, dnd-kit and LottieFiles are concept references for numerical continuity, bounded spring and layout interpolation, controlled shape paths, easing and manipulation respectively; no JS runtime or copied web component code. GSAP and Embla only if a concrete native feature benefits. Keep map pan and camera moves SDK-controlled.
 
 Before calling motion finished, record on actual HU and supported phones, test 60/120/144 Hz where available, resize and rotate, interrupt each interaction, verify reduced-motion behavior, track missed frames and thermal/memory status. Emulator compilation or target refresh setting alone is not acceptance.
+
+## 4.4.21 interaction refinement
+Separate cheap semantic interaction feedback from optical/decorative eligibility. VFD: linear 70ms press/100ms release; Expressive: 90ms press and 0.84 damping/500 stiffness release when the tier allows, 180ms tween otherwise; Water Drop: 110ms press/240ms controlled release. Dock transition is 100/180/240ms respectively on supported non-driving devices; snap on Lite, moving/active guidance, reduced motion and accessibility touch exploration. Playback progress interpolates paint only; actual media clock/seek semantics remain authoritative, elapsed digit animation only at the verified parked high tier. Actual speed and manoeuvres never wait. Layout edit cancellation uses detected motion or guidance; absence of GPS doesn't establish that a car is parked. No web animation package bundled.
+
+## Moving optical focus
+Water Drop dock has one paint-only lens, 240ms continuity easing; tab geometry/semantic selection does not animate. No animated lens in Map/Drive or restricted motion. Switch/slider lens contact uses the existing 110ms press/240ms release, clamps progress and preserves native target bounds; stationary fallback on Lite/reduced-motion. Avoid moving the entire button or the control's actual gesture region.
+
+## Parked Drive editor
+During direct manipulation the ghost follows the pointer without interpolation; existing hit targets and saved geometry stay unchanged. Drop is transactional and rejects incompatible overlaps. Optional high-tier, paint-only outline settles toward the accepted snapped position; no geometry/semantic motion and no effect when Lite, reduced-motion or conservative tier is active. Actual driver surfaces never use the editor's settling effect. Cancel on detected movement, active guidance, verified GPS loss or background; unknown GPS requires explicit parked confirmation.
+
+## F1: Native Spaces snapping
+Safe instrument surfaces may follow the native horizontal pager drag and use themed snapping. Dedicated selector remains universal; map transitions snap, driving/reduced-motion paths retain immediate state changes, and interactive media/map surfaces keep their gestures. Split layout measurement preserves the primary composition; no new renderer is created for a companion.
+
+## F2: Direct parked Spaces manipulation
+Keep source slot during a dedicated handle drag, paint the ghost at raw pointer offset and mark the nearest visible target. Native lazy placement settles other rows after draft drop; the dropped row snaps to the accepted target, no effect on live navigation. Cancellation leaves the draft order unchanged. Native slider follows direct input and updates only schematic geometry; actual layout is applied once on Save. Lite/reduced-motion use existing snap policy. No gesture auto-scroll or additional animation engine.

@@ -22,25 +22,34 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.UUID
 
-data class PhoneLinkState(val running:Boolean=false,val connected:Boolean=false,val phone:Boolean=false,val detail:String="Not connected")
+enum class PhoneLinkPhase(val label:String){
+    DISCONNECTED("Not connected"), CONNECTING("Connecting"), WAITING_FOR_PEER("Waiting for phone"),
+    NEGOTIATING("Checking link"), CONNECTED("Connected"), RETRYING("Reconnecting"), RADIO_OFF("Bluetooth off")
+}
+data class PhoneLinkState(val running:Boolean=false,val connected:Boolean=false,val phone:Boolean=false,val detail:String="Not connected",
+    val phase:PhoneLinkPhase=if(connected)PhoneLinkPhase.CONNECTED else if(running)PhoneLinkPhase.CONNECTING else PhoneLinkPhase.DISCONNECTED)
 object PhoneLink {
     private val _state=MutableStateFlow(PhoneLinkState())
     val state=_state.asStateFlow()
     internal fun update(value:PhoneLinkState){_state.value=value}
     @Volatile internal var owner:PhoneLinkService?=null
     @Volatile internal var sender:((String,Long)->Boolean)?=null
-    @Volatile internal var destinationSender:((String)->Boolean)?=null
+    @Volatile internal var destinationSender:((String)->String?)?=null
+    internal val destinationTracker=DestinationDeliveryTracker()
+    internal val destinationDelivery=destinationTracker.state
     @Volatile internal var advancedSender:((String,Long,Long,Long)->Boolean)?=null
     private val _controlEvents=MutableSharedFlow<String>(extraBufferCapacity=4)
     val controlEvents=_controlEvents.asSharedFlow()
     internal fun controlRejected(){_controlEvents.tryEmit("Playback request rejected by phone; refresh or try again.")}
     fun advancedCommand(action:String,revision:Long,contentRevision:Long,value:Long)=
         if(validAdvancedLinkCommand(action,revision,contentRevision,value))advancedSender?.invoke(action,revision,contentRevision,value)?:false else false
-    private val _destination=MutableStateFlow<String?>(null)
-    val destination=_destination.asStateFlow()
-    internal fun receiveDestination(query:String?){_destination.value=query}
-    fun dismissDestination(){_destination.value=null}
-    fun sendDestination(query:String)=if(query.length in 3..180)destinationSender?.invoke(query)?:false else false
+    private val inbox=SharedDestinationInbox()
+    val destination=inbox.value
+    internal fun receiveDestination(query:String?):Boolean=if(query==null){inbox.clear();true}else inbox.offer(query)
+    fun dismissDestination(){inbox.clear()}
+    fun claimDestination(expected:String)=inbox.claim(expected)
+    internal fun sendDestinationTracked(query:String)=normalizedSharedDestination(query)?.let{destinationSender?.invoke(it)}
+    fun sendDestination(query:String)=sendDestinationTracked(query)!=null
     fun command(command:String,revision:Long)=sender?.invoke(command,revision)?:false
     fun hasPermission(c:Context)=Build.VERSION.SDK_INT<31||ContextCompat.checkSelfPermission(c,Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED
     fun devices(c:Context):List<Pair<String,String>> = runCatching {
@@ -60,8 +69,7 @@ class PhoneLinkService:Service(){
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val main=Handler(Looper.getMainLooper())
     private val uuid=UUID.fromString("977b738e-6992-4868-877d-d4e8bc97ce6d")
-    @Volatile private var socket:BluetoothSocket?=null
-    @Volatile private var server:BluetoothServerSocket?=null
+    private val resources=PhoneLinkResources()
     @Volatile private var output:DataOutputStream?=null
     @Volatile private var received=0L
     @Volatile private var phone=false
@@ -71,6 +79,9 @@ class PhoneLinkService:Service(){
     @Volatile private var peerVehicleData=false
     @Volatile private var peerAdvancedMedia=false
     @Volatile private var peerMediaKeys=false
+    @Volatile private var peerDestinationReceipts=false
+    @Volatile private var destinationTimeout:Job?=null
+    private val destinationReceipts=DestinationReceiptCache()
     private var connectedAt=0L
     private val requestIds=java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastAdvancedId=0L
@@ -81,14 +92,18 @@ class PhoneLinkService:Service(){
     private var receivedArt:android.graphics.Bitmap?=null
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
-        if(intent==null||!PhoneLink.hasPermission(this)){stopSelf();return START_NOT_STICKY}
         // One session at a time; a running session must be disconnected before reconfiguration.
         if(worker!=null)return START_NOT_STICKY
+        if(intent==null){stopSelf();return START_NOT_STICKY}
         phone=intent.getBooleanExtra("phone",false)
         retry=intent.getBooleanExtra("retry",true)
         val peer=intent.getStringExtra("peer").orEmpty()
-        if(peer.isBlank()||PhoneLink.devices(this).none{it.first.equals(peer,true)}){
-            PhoneLink.update(PhoneLinkState(detail="Selected device is not paired; pair and connect again"));stopSelf();return START_NOT_STICKY
+        if(peer.isBlank()){
+            PhoneLink.update(PhoneLinkState(detail="Choose a paired device first"));stopSelf();return START_NOT_STICKY
+        }
+        val initial=linkReadiness(peer)
+        if(!initial.retryable||(!retry&&initial!=LinkRetryDecision.RETRY)){
+            PhoneLink.update(PhoneLinkState(detail=linkEndDetail(initial)));stopSelf();return START_NOT_STICKY
         }
         try{
             val nm=getSystemService(NotificationManager::class.java)
@@ -102,72 +117,125 @@ class PhoneLinkService:Service(){
             if(Build.VERSION.SDK_INT>=29)startForeground(326,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) else startForeground(326,n)
         }catch(_:Exception){PhoneLink.update(PhoneLinkState(detail="Allow Nearby devices access, then connect again"));stopSelf();return START_NOT_STICKY}
         PhoneLink.owner=this
-        PhoneLink.update(PhoneLinkState(true,false,phone,if(phone)"Connecting to head unit…" else "Waiting for selected phone…"))
+        PhoneLink.update(PhoneLinkState(true,false,phone,if(phone)"Opening connection…" else "Preparing listener…"))
         worker=scope.launch{
             var attempt=0
             var endDetail="Link ended · reconnect on both devices"
             try{
                 do {
-                    connectedAt=0
-                    try{
-                        connectOnce(peer)
-                    }catch(e:CancellationException){throw e}
-                    catch(_:Exception){}
-                    finally{
-                        val stable=if(connectedAt>0)SystemClock.elapsedRealtime()-connectedAt else 0L
-                        attempt=linkFailureCount(attempt,stable)
-                        output=null;runCatching{socket?.close()};socket=null;runCatching{server?.close()};server=null
-                        withContext(NonCancellable+Dispatchers.Main){if(PhoneLink.owner===this@PhoneLinkService)clearRemote()}
+                    val readiness=linkReadiness(peer)
+                    if(readiness==LinkRetryDecision.RETRY){
+                        connectedAt=0
+                        try{connectOnce(peer)}
+                        catch(e:CancellationException){throw e}
+                        catch(_:Exception){}
+                        finally{
+                            val stable=if(connectedAt>0)SystemClock.elapsedRealtime()-connectedAt else 0L
+                            attempt=linkFailureCount(attempt,stable)
+                            output=null
+                            resources.closeAttempt()
+                            withContext(NonCancellable+Dispatchers.Main){
+                                if(PhoneLink.owner===this@PhoneLinkService){
+                                    clearRemote(clearPending=false)
+                                    PhoneLink.update(PhoneLinkState(true,false,phone,"Connection ended",PhoneLinkPhase.RETRYING))
+                                }
+                            }
+                        }
+                    }else if(readiness!=LinkRetryDecision.RADIO_OFF){
+                        attempt=linkFailureCount(attempt,0)
                     }
-                    if(!isActive||!retry)break
-                    val adapter=getSystemService(BluetoothManager::class.java)?.adapter
-                    val permission=PhoneLink.hasPermission(this@PhoneLinkService)
-                    val radio=permission&&runCatching{adapter?.isEnabled==true}.getOrDefault(false)
-                    val bonded=radio&&runCatching{adapter?.bondedDevices?.any{it.address.equals(peer,true)}==true}.getOrDefault(false)
-                    val decision=linkRetryDecision(permission,adapter!=null,radio,bonded)
-                    endDetail=when(decision){
-                        LinkRetryDecision.PERMISSION_REVOKED->"Nearby devices permission removed. Allow access and connect again."
-                        LinkRetryDecision.DEVICE_UNPAIRED->"Selected device was unpaired. Pair it before connecting again."
-                        LinkRetryDecision.NO_ADAPTER->"Bluetooth unavailable on this device."
-                        else->"Link ended · reconnect on both devices"
+                    if(!isActive)break
+                    val decision=linkReadiness(peer)
+                    endDetail=linkEndDetail(decision)
+                    if(!retry||!decision.retryable)break
+                    // Do not open sockets while the radio is off. Check for recovery
+                    // every three seconds; actual failures retain bounded backoff.
+                    val backoff=if(decision==LinkRetryDecision.RADIO_OFF)3000L else phoneReconnectDelay(attempt)
+                    val detail=when(decision){
+                        LinkRetryDecision.RADIO_OFF->"Waiting for Bluetooth to return"
+                        LinkRetryDecision.STATUS_UNAVAILABLE->"Bluetooth status unavailable · retrying in ${backoff/1000}s"
+                        else->"Retrying selected device in ${backoff/1000}s"
                     }
-                    if(decision !in setOf(LinkRetryDecision.RETRY,LinkRetryDecision.RADIO_OFF))break
-                    val backoff=phoneReconnectDelay(attempt)
-                    val detail=if(decision==LinkRetryDecision.RADIO_OFF)"Bluetooth off · waiting for it to return" else
-                        "Link lost · retrying selected device in ${backoff/1000}s"
-                    if(PhoneLink.owner===this@PhoneLinkService)PhoneLink.update(PhoneLinkState(true,false,phone,detail))
+                    publishState(PhoneLinkState(true,false,phone,detail,if(decision==LinkRetryDecision.RADIO_OFF)PhoneLinkPhase.RADIO_OFF else PhoneLinkPhase.RETRYING))
                     delay(backoff)
                 }while(isActive)
             }finally{
-                if(PhoneLink.owner===this@PhoneLinkService){PhoneLink.update(PhoneLinkState(detail=endDetail));stopSelf()}
+                withContext(NonCancellable+Dispatchers.Main){
+                    if(PhoneLink.owner===this@PhoneLinkService){
+                        clearRemote()
+                        PhoneLink.update(PhoneLinkState(detail=endDetail))
+                        stopSelf()
+                    }
+                }
             }
         }
         return START_NOT_STICKY
     }
+
+    private suspend fun publishState(state:PhoneLinkState)=withContext(Dispatchers.Main){
+        if(PhoneLink.owner===this@PhoneLinkService)PhoneLink.update(state)
+    }
+
+    private fun linkEndDetail(decision:LinkRetryDecision)=when(decision){
+        LinkRetryDecision.PERMISSION_REVOKED->"Nearby devices permission removed. Allow access and connect again."
+        LinkRetryDecision.DEVICE_UNPAIRED->"Selected device is no longer paired. Pair it before connecting again."
+        LinkRetryDecision.NO_ADAPTER->"Bluetooth unavailable on this device."
+        LinkRetryDecision.RADIO_OFF->"Bluetooth is off. Turn it on and connect again."
+        LinkRetryDecision.STATUS_UNAVAILABLE->"Bluetooth status unavailable. Check system Bluetooth settings."
+        LinkRetryDecision.RETRY->"Link ended · reconnect on both devices"
+    }
+
+    /** Failed capability queries are unknown, not evidence of an unpaired device. */
+    private fun linkReadiness(peer:String):LinkRetryDecision{
+        if(!PhoneLink.hasPermission(this))return LinkRetryDecision.PERMISSION_REVOKED
+        val adapter=runCatching{getSystemService(BluetoothManager::class.java)?.adapter}
+            .getOrElse{return LinkRetryDecision.STATUS_UNAVAILABLE}
+        if(adapter==null)return LinkRetryDecision.NO_ADAPTER
+        val radio=runCatching{adapter.isEnabled}.getOrNull()
+        val bonded=if(radio==true)runCatching{adapter.bondedDevices.any{it.address.equals(peer,true)}}.getOrNull() else null
+        return linkRetryDecision(PhoneLink.hasPermission(this),true,radio,bonded)
+    }
+
     private suspend fun connectOnce(peer:String)=coroutineScope{
+        publishState(PhoneLinkState(true,false,phone,if(phone)"Opening connection…" else "Preparing listener…"))
         val adapter=getSystemService(BluetoothManager::class.java)?.adapter?:error("Bluetooth unavailable")
         require(adapter.isEnabled&&PhoneLink.hasPermission(this@PhoneLinkService))
         val selected=adapter.bondedDevices.firstOrNull{it.address.equals(peer,true)}?:error("Pair in Bluetooth settings first")
-        if(phone){
-            val client=selected.createRfcommSocketToServiceRecord(uuid);socket=client
+        val active=if(phone){
+            val client=resources.own(selected.createRfcommSocketToServiceRecord(uuid))
             val timeout=scope.launch{delay(15000);runCatching{client.close()}}
-            try{client.connect()}finally{timeout.cancel()}
+            try{client.connect();client}finally{timeout.cancel()}
         }else{
-            val listener=adapter.listenUsingRfcommWithServiceRecord("LumaOS Phone Link",uuid);server=listener
-            while(isActive){
-                val incoming=listener.accept(15000)
-                if(PhoneLinkPolicy.acceptsPeer(peer,incoming.remoteDevice.address,incoming.remoteDevice.bondState==BluetoothDevice.BOND_BONDED)){
-                    socket=incoming;break
-                }else incoming.close()
+            val listener=resources.own(adapter.listenUsingRfcommWithServiceRecord("LumaOS Phone Link",uuid))
+            publishState(PhoneLinkState(true,false,false,"Ready for the selected paired phone",PhoneLinkPhase.WAITING_FOR_PEER))
+            // Idle listening is not a failed connection. Android close() aborts accept()
+            // from another thread; monitor capability loss independently of incoming traffic.
+            val health=launch{
+                while(isActive){
+                    delay(5000L)
+                    if(linkReadiness(peer)!=LinkRetryDecision.RETRY){resources.release(listener);break}
+                }
             }
-            listener.close();server=null
+            try{
+                var accepted:BluetoothSocket?=null
+                while(isActive&&accepted==null){
+                    val incoming=resources.own(listener.accept())
+                    if(PhoneLinkPolicy.acceptsPeer(peer,incoming.remoteDevice.address,incoming.remoteDevice.bondState==BluetoothDevice.BOND_BONDED))
+                        accepted=incoming
+                    else resources.release(incoming)
+                }
+                checkNotNull(accepted)
+            }finally{
+                health.cancel()
+                resources.release(listener)
+            }
         }
-        val active=checkNotNull(socket)
+        publishState(PhoneLinkState(true,false,phone,"Checking companion compatibility",PhoneLinkPhase.NEGOTIATING))
         val stream=DataOutputStream(active.outputStream);output=stream
         val input=DataInputStream(active.inputStream)
         val helloTimeout=scope.launch{delay(10000);runCatching{active.close()}}
         val hello=try{
-            write(stream,JSONObject().put("type","hello").put("phone",phone).put("mediaDetails",true).put("vehicleData",true).put("advancedMedia",true).put("mediaKeysV2",true))
+            write(stream,JSONObject().put("type","hello").put("phone",phone).put("mediaDetails",true).put("vehicleData",true).put("advancedMedia",true).put("mediaKeysV2",true).put("destinationReceiptsV1",true))
             read(input)
         }finally{helloTimeout.cancel()}
         require(hello.getString("type")=="hello"&&hello.getBoolean("phone")!=phone)
@@ -175,15 +243,15 @@ class PhoneLinkService:Service(){
         peerVehicleData=hello.optBoolean("vehicleData",false)
         peerAdvancedMedia=hello.optBoolean("advancedMedia",false)
         peerMediaKeys=hello.optBoolean("mediaKeysV2",false)
+        peerDestinationReceipts=hello.optBoolean("destinationReceiptsV1",false)
         lastAdvancedId=0L;lastMediaId=0L;connectedAt=SystemClock.elapsedRealtime()
         lastArt=null;encodedArt=null;receivedArtCode=null;receivedArt=null
         received=SystemClock.elapsedRealtime()
         if(PhoneLink.owner!==this@PhoneLinkService)error("Link stopped")
-        PhoneLink.update(PhoneLinkState(true,true,phone,"Connected · Bluetooth audio uses the factory player"))
         // Serial order for closely spaced steering-wheel/onscreen inputs.
         // A full queue reports rejection rather than silently dropping a press.
         val mediaCommands=Channel<JSONObject>(16)
-        PhoneLink.sender={command,revision->
+        val mediaSender:(String,Long)->Boolean={command,revision->
             if(phone||!PhoneLinkPolicy.supportsMediaCommand(command,peerMediaKeys)||output!==stream||!PhoneLink.state.value.connected)false
             else{
                 val id=requestIds.incrementAndGet()
@@ -198,12 +266,35 @@ class PhoneLinkService:Service(){
             try{for(frame in mediaCommands)write(stream,frame)}
             catch(e:CancellationException){throw e}catch(_:Exception){runCatching{active.close()}}
         }
-        PhoneLink.destinationSender={query->
-            if(!phone||output!==stream||!PhoneLink.state.value.connected)false else{
-                scope.launch{runCatching{write(stream,JSONObject().put("type","destination").put("query",PhoneLinkPolicy.text(query,180)))}.onFailure{runCatching{active.close()}}};true
+        val destinationSender:(String)->String?={query->
+            if(!phone||output!==stream||PhoneLink.owner!==this@PhoneLinkService||!PhoneLink.state.value.connected)null else{
+                val expectsReceipt=peerDestinationReceipts
+                val id=PhoneLink.destinationTracker.begin(expectsReceipt)
+                if(id==null)null else{
+                    val frame=JSONObject().put("type","destination").put("query",query)
+                    if(expectsReceipt)frame.put("id",id)
+                    destinationTimeout?.cancel()
+                    destinationTimeout=scope.launch{
+                        delay(10_000L)
+                        val current=PhoneLink.destinationDelivery.value
+                        // A blocked write must not continue into a subsequent send.
+                        if(current.id==id&&current.phase==DestinationDeliveryPhase.SENDING)runCatching{active.close()}
+                        PhoneLink.destinationTracker.uncertain(id)
+                    }
+                    scope.launch{
+                        try{
+                            if(PhoneLink.destinationDelivery.value.id==id&&PhoneLink.destinationDelivery.value.phase==DestinationDeliveryPhase.SENDING){
+                                write(stream,frame)
+                                PhoneLink.destinationTracker.written(id)
+                            }
+                        }catch(e:CancellationException){PhoneLink.destinationTracker.uncertain(id);throw e}
+                        catch(_:Exception){PhoneLink.destinationTracker.uncertain(id);runCatching{active.close()}}
+                    }
+                    id
+                }
             }
         }
-        PhoneLink.advancedSender={action,revision,content,value->
+        val advancedSender:(String,Long,Long,Long)->Boolean={action,revision,content,value->
             if(phone||!peerAdvancedMedia||output!==stream||!PhoneLink.state.value.connected||!validAdvancedLinkCommand(action,revision,content,value))false
             else{
                 val id=requestIds.incrementAndGet();lastAdvancedId=id
@@ -212,13 +303,51 @@ class PhoneLinkService:Service(){
                 true
             }
         }
+        // Publish readiness and all handlers together on the UI thread. A stopped
+        // service cannot install old handlers over a replacement instance.
+        withContext(Dispatchers.Main){
+            check(PhoneLink.owner===this@PhoneLinkService&&output===stream)
+            PhoneLink.sender=mediaSender
+            PhoneLink.destinationSender=destinationSender
+            PhoneLink.advancedSender=advancedSender
+            PhoneLink.update(PhoneLinkState(true,true,phone,"Bluetooth audio uses the factory player"))
+        }
+        val mailbox=LatestPhoneSnapshot<RemotePhoneSnapshot>()
         val writer=launch{
             try{while(isActive){write(stream,if(phone)snapshot() else JSONObject().put("type","ping"));delay(1000)}}
             catch(e:CancellationException){throw e}catch(_:Exception){runCatching{active.close()}}
         }
-        val watchdog=launch{while(isActive){delay(2000);if(!PhoneLinkPolicy.fresh(received,SystemClock.elapsedRealtime())){runCatching{active.close()};break}}}
-        try{while(isActive){val frame=read(input);received=SystemClock.elapsedRealtime();consume(frame)}}
-        finally{mediaCommands.close();mediaWriter.cancel();writer.cancel();watchdog.cancel();runCatching{active.close()}}
+        val watchdog=launch{
+            var checks=0
+            var expiredAt=0L
+            while(isActive){
+                delay(2000)
+                val now=SystemClock.elapsedRealtime()
+                if(!PhoneLinkPolicy.fresh(received,now)||(++checks%3==0&&linkReadiness(peer)!=LinkRetryDecision.RETRY)){
+                    runCatching{active.close()};break
+                }
+                val last=mailbox.lastReceivedAt
+                if(!phone&&last>0L&&last!=expiredAt&&!PhoneLinkPolicy.freshSnapshot(last,now)){
+                    expiredAt=last
+                    main.post{
+                        if(PhoneLink.owner===this@PhoneLinkService&&output===stream&&mailbox.lastReceivedAt==last&&
+                            !PhoneLinkPolicy.freshSnapshot(last,SystemClock.elapsedRealtime()))clearRemoteSnapshots()
+                    }
+                }
+            }
+        }
+        try{
+            while(isActive){
+                val frame=read(input)
+                val receivedAt=SystemClock.elapsedRealtime()
+                received=receivedAt
+                consume(frame,mailbox,receivedAt)
+            }
+        }finally{
+            output=null // invalidate queued main-thread callbacks before transport cleanup
+            mediaCommands.close();mediaWriter.cancel();writer.cancel();watchdog.cancel()
+            resources.release(active)
+        }
     }
     private fun read(input:DataInputStream):JSONObject{
         val n=input.readInt();require(PhoneLinkPolicy.validFrameSize(n))
@@ -293,7 +422,8 @@ class PhoneLinkService:Service(){
         }
         return frame
     }
-    private fun consume(frame:JSONObject){
+    private data class RemotePhoneSnapshot(val guidance:NotificationSample?,val media:MediaSnapshot?,val vehicle:ObdState?)
+    private fun consume(frame:JSONObject,mailbox:LatestPhoneSnapshot<RemotePhoneSnapshot>,receivedAt:Long){
         val link=output
         fun deliver(block:()->Unit){main.post{if(PhoneLink.owner===this&&link!=null&&link===output)block()}}
         when(frame.getString("type")){
@@ -345,13 +475,43 @@ class PhoneLinkService:Service(){
                     }}
                     ObdState(connected=true,detail="Read-only OBD-II via phone",supported=supported,readings=readings,fromPhone=true)
                 }
-                deliver{GuidanceBus.phoneSnapshot(sample);MediaBridge.phoneSnapshot(m);ObdBridge.phoneSnapshot(vehicle)}
+                // Unlike commands and receipts, periodic snapshots can be replaced.
+                // Do not replay a backlog of old turns/media/telemetry after UI stalls.
+                if(mailbox.offer(RemotePhoneSnapshot(sample,m,vehicle),receivedAt))deliver{
+                    val newest=mailbox.take(SystemClock.elapsedRealtime())
+                    if(newest!=null){
+                        GuidanceBus.phoneSnapshot(newest.guidance)
+                        MediaBridge.phoneSnapshot(newest.media)
+                        ObdBridge.phoneSnapshot(newest.vehicle)
+                    }else if(!PhoneLinkPolicy.freshSnapshot(mailbox.lastReceivedAt,SystemClock.elapsedRealtime()))clearRemoteSnapshots()
+                }
             }
             "destination"->{
                 require(!phone)
-                val query=PhoneLinkPolicy.text(frame.getString("query"),180).trim()
-                require(query.length>=3)
-                deliver{PhoneLink.receiveDestination(query)}
+                val query=frame.opt("query") as? String
+                if(peerDestinationReceipts){
+                    val id=frame.opt("id") as? String ?: error("Missing destination receipt ID")
+                    require(validDestinationReceiptId(id))
+                    deliver{
+                        val accepted=destinationReceipts.accept(id){query!=null&&PhoneLink.receiveDestination(query)}
+                        val reply=link?:return@deliver
+                        scope.launch{
+                            // Confirm inbox acceptance only, not search, route or guidance.
+                            try{write(reply,JSONObject().put("type","destination_receipt").put("id",id).put("accepted",accepted))}
+                            catch(e:CancellationException){throw e}catch(_:Exception){/* Sender will time out; never resend automatically. */}
+                        }
+                    }
+                }else{
+                    // Legacy peers send no ID and receive no new frame type.
+                    query?.let{value->deliver{PhoneLink.receiveDestination(value)}}
+                }
+            }
+            "destination_receipt"->{
+                require(phone&&peerDestinationReceipts)
+                val id=frame.opt("id") as? String ?: error("Missing destination receipt ID")
+                require(validDestinationReceiptId(id))
+                val accepted=frame.opt("accepted") as? Boolean ?: error("Invalid destination receipt")
+                deliver{PhoneLink.destinationTracker.receipt(id,accepted)}
             }
             "advanced_command"->{
                 require(phone&&peerAdvancedMedia)
@@ -418,10 +578,14 @@ class PhoneLinkService:Service(){
         }.getOrNull()
         return receivedArt
     }
-    private fun clearRemote(){PhoneLink.sender=null;PhoneLink.destinationSender=null;PhoneLink.advancedSender=null;lastAdvancedId=0L;lastMediaId=0L;PhoneLink.receiveDestination(null);GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null);ObdBridge.phoneSnapshot(null)}
+    private fun clearRemoteSnapshots(){GuidanceBus.phoneSnapshot(null);MediaBridge.phoneSnapshot(null);ObdBridge.phoneSnapshot(null)}
+    private fun clearRemote(clearPending:Boolean=true){PhoneLink.sender=null;PhoneLink.destinationSender=null;destinationTimeout?.cancel();destinationTimeout=null;PhoneLink.destinationTracker.disconnect();PhoneLink.advancedSender=null;lastAdvancedId=0L;lastMediaId=0L;if(clearPending)PhoneLink.receiveDestination(null);clearRemoteSnapshots()}
     override fun onDestroy(){
-        scope.cancel();runCatching{socket?.close()};runCatching{server?.close()}
-        output=null;if(PhoneLink.owner===this){PhoneLink.owner=null;clearRemote();val previous=PhoneLink.state.value;PhoneLink.update(PhoneLinkState(detail=if(previous.running||previous.connected)"Disconnected" else previous.detail))};super.onDestroy()
+        output=null
+        if(PhoneLink.owner===this){PhoneLink.owner=null;clearRemote();val previous=PhoneLink.state.value;PhoneLink.update(PhoneLinkState(detail=if(previous.running||previous.connected)"Disconnected" else previous.detail))}
+        scope.cancel()
+        resources.stop()
+        super.onDestroy()
     }
 }
 /** Notification action stays a service action and never steals the foreground. */

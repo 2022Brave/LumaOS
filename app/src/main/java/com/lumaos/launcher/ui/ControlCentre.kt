@@ -67,7 +67,7 @@ import java.util.Locale
     val connectivity:@Composable (Modifier)->Unit={m->
         ControlSection("Connectivity",m){
             val wifi=when(state.wifi){true->"Active";false->"Not active";null->"Unknown"}
-            if(style==ShellStyle.RETRO){
+            if(style!=ShellStyle.EXPRESSIVE){
                 ControlStatusRow("Bluetooth",state.bluetooth)
                 ControlStatusRow("Wi-Fi transport",wifi)
             }else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -97,7 +97,7 @@ import java.util.Locale
                 "Battery voltage" to (state.batteryVolts?.let{String.format(Locale.getDefault(),"%.2f V",it)}?:"Unavailable"),
                 "Battery temperature" to (state.batteryTempC?.let{String.format(Locale.getDefault(),"%.1f °C",it)}?:"Unavailable"),
                 "Ambient sensor" to (automotive.ambientC?.let{String.format(Locale.getDefault(),"%.1f °C",it)}?:if(automotive.ambientSensor)"Waiting for sensor" else "Not exposed"))
-            if(style==ShellStyle.RETRO)readings.forEach{(label,value)->ControlStatusRow(label,value)}
+            if(style!=ShellStyle.EXPRESSIVE)readings.forEach{(label,value)->ControlStatusRow(label,value)}
             else readings.chunked(2).forEach{group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 group.forEach{(label,value)->ControlStatusTile(label,value,Modifier.weight(1f))}
                 repeat(2-group.size){Spacer(Modifier.weight(1f))}
@@ -109,24 +109,39 @@ import java.util.Locale
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=8.dp).testTag("control-layout-${style.name}"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text(if(style==ShellStyle.RETRO)"CONTROL CENTRE" else "Control centre",style=MaterialTheme.typography.headlineMedium)
         BoxWithConstraints(Modifier.fillMaxWidth()){
-            if(maxWidth>=720.dp)when(style){
-                ShellStyle.RETRO->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-                    Column(Modifier.weight(.85f),verticalArrangement=Arrangement.spacedBy(8.dp)){audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth())}
-                    Column(Modifier.weight(1.15f),verticalArrangement=Arrangement.spacedBy(8.dp)){connectivity(Modifier.fillMaxWidth());telemetry(Modifier.fillMaxWidth())}
-                }
-                ShellStyle.EXPRESSIVE->Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){audio(Modifier.weight(1f));display(Modifier.weight(1f))}
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){connectivity(Modifier.weight(1.1f));telemetry(Modifier.weight(1f))}
-                }
-                ShellStyle.GLASS->Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Column(Modifier.weight(.8f),verticalArrangement=Arrangement.spacedBy(8.dp)){audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth())}
-                        connectivity(Modifier.weight(1.2f))
+            val wide=maxWidth>=600.dp
+            // The receiver/lens is one shared material plane. At landscape widths
+            // put both primary sliders in the first row, not a tall stack beside
+            // diagnostic content. Narrow displays retain full-width native targets.
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                when(style){
+                    ShellStyle.RETRO->Column(Modifier.fillMaxWidth().testTag("control-receiver-plane")){
+                        HorizontalDivider(color=c.primary.copy(alpha=.45f))
+                        if(wide)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(16.dp)){
+                            audio(Modifier.weight(1f));display(Modifier.weight(1f))
+                        }else{audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth())}
+                        HorizontalDivider(color=c.primary.copy(alpha=.45f))
                     }
-                    telemetry(Modifier.fillMaxWidth())
+                    ShellStyle.EXPRESSIVE->{
+                        if(wide)Row(Modifier.fillMaxWidth().testTag("control-expressive-plane"),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            audio(Modifier.weight(1.25f));display(Modifier.weight(1f))
+                        }else Column(Modifier.fillMaxWidth().testTag("control-expressive-plane"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth())
+                        }
+                    }
+                    ShellStyle.GLASS->LumaSurface(Modifier.fillMaxWidth().testTag("control-optical-plane"),useOptics=false){
+                        if(wide)Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            audio(Modifier.weight(1f));display(Modifier.weight(1f))
+                        }else Column(Modifier.fillMaxWidth()){
+                            audio(Modifier.fillMaxWidth());HorizontalDivider(color=c.onSurface.copy(alpha=.15f));display(Modifier.fillMaxWidth())
+                        }
+                    }
                 }
-            }else Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                audio(Modifier.fillMaxWidth());display(Modifier.fillMaxWidth());connectivity(Modifier.fillMaxWidth());telemetry(Modifier.fillMaxWidth())
+                if(wide)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    connectivity(Modifier.weight(1.15f));telemetry(Modifier.weight(1f))
+                }else{
+                    connectivity(Modifier.fillMaxWidth());telemetry(Modifier.fillMaxWidth())
+                }
             }
         }
         if(onMapNightDim!=null)ControlSection("Night map dimming",Modifier.fillMaxWidth()){
@@ -149,8 +164,11 @@ import java.util.Locale
         Text(if(t.materials.kind==MaterialKind.VFD)title.uppercase()else title,style=MaterialTheme.typography.titleLarge)
         content()
     }}
-    if(t.materials.kind!=MaterialKind.VFD&&hero)LumaSurface(modifier){body()}
-    else SignatureSurface(modifier){body()}
+    when{
+        hero&&t.materials.kind!=MaterialKind.TONAL->Box(modifier){body()}
+        t.materials.kind==MaterialKind.TONAL&&hero->LumaSurface(modifier){body()}
+        else->SignatureSurface(modifier){body()}
+    }
 }
 @Composable private fun ControlStatusRow(label:String,value:String){
     Row(Modifier.fillMaxWidth().heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
