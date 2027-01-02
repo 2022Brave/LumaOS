@@ -39,13 +39,16 @@ import kotlinx.coroutines.delay
 /** Cached optical finish. The focus indicator and content remain sharp; no
  * animated blur or framebuffer allocation, including on the head unit. */
 internal fun Modifier.waterDropFinish(accent:Color,strength:Float)=drawWithCache{
-    val amount=strength.coerceIn(0f,1f)
+    val amount=strength.takeIf{it.isFinite()}?.coerceIn(0f,1f)?:0f
     val width=size.width.coerceAtLeast(1f);val height=size.height.coerceAtLeast(1f)
-    val light=Brush.radialGradient(listOf(Color.White.copy(alpha=.10f*amount),Color.Transparent),
-        center=Offset(width*.17f,0f),radius=maxOf(width*.78f,height*.72f))
-    val edge=Brush.radialGradient(listOf(Color.White.copy(alpha=.025f*amount),Color.Transparent),
-        center=Offset(width,height),radius=maxOf(width*.62f,height*.9f))
-    val sheen=Brush.verticalGradient(listOf(Color.White.copy(alpha=.055f*amount),Color.Transparent),endY=(height*.25f).coerceAtLeast(1f))
+    // Local white specular highlights rather than flooding the whole pane with haze.
+    // These cached brushes are also the lightweight API 28 material.
+    val light=Brush.radialGradient(listOf(Color.White.copy(alpha=.075f*amount),Color.Transparent),
+        center=Offset(width*.17f,0f),radius=maxOf(width*.44f,height*.40f))
+    val edge=Brush.radialGradient(listOf(Color.White.copy(alpha=.045f*amount),Color.Transparent),
+        center=Offset(width,height),radius=maxOf(width*.37f,height*.42f))
+    val sheen=Brush.verticalGradient(listOf(Color.White.copy(alpha=.085f*amount),Color.Transparent),
+        endY=(height*.09f).coerceIn(1f,12.dp.toPx().coerceAtLeast(1f)))
     onDrawBehind{drawRect(light);drawRect(edge);drawRect(sheen)}
 }
 

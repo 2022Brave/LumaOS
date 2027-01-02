@@ -47,10 +47,11 @@ fun spaceTarget(index:Int,step:Int,count:Int):Int =
     if(count<=0)0 else (index.coerceIn(0,count-1)+step.coerceIn(-1,1)).coerceIn(0,count-1)
 
 /** One stable primary pane, plus an optional companion. */
-enum class SpaceCompanion(val label:String){ NONE("Full space"), SPEED("Speed"), MEDIA("Music"), VEHICLE("Vehicle"), TRIP("Trip") }
+enum class SpaceCompanion(val label:String){ NONE("Full space"), SPEED("Speed"), MEDIA("Music"), VEHICLE("Vehicle"), TRIP("Trip"), CLOCK("Clock") }
 enum class SpaceBalance(val label:String){ PRIMARY("Larger primary"), EVEN("Balanced") }
+enum class SpacePlacement { PRIMARY_FIRST, COMPANION_FIRST }
 data class SpaceLayoutPreference(val companion:SpaceCompanion=SpaceCompanion.NONE,val balance:SpaceBalance=SpaceBalance.PRIMARY,
-    val primaryPercent:Int?=null) // Optional persisted custom ratio; old three-token layouts remain valid.
+    val primaryPercent:Int?=null,val placement:SpacePlacement=SpacePlacement.PRIMARY_FIRST) // Optional persisted custom ratio; old three-token layouts remain valid.
 fun requestedSpacePrimaryPercent(layout:SpaceLayoutPreference):Int =
     layout.primaryPercent?.coerceIn(50,75)?:if(layout.balance==SpaceBalance.PRIMARY)66 else 50
 enum class SpaceSplitAxis { HORIZONTAL, VERTICAL }
@@ -72,19 +73,24 @@ fun restoreSpaceLayouts(raw:String?):Map<LumaSpace,SpaceLayoutPreference>{
     if(raw==null||raw.length>1024)return emptyMap()
     return raw.split(';').mapNotNull{entry->
         val parts=entry.split(':')
-        if(parts.size !in 3..4)return@mapNotNull null
+        if(parts.size !in 3..5)return@mapNotNull null
         val space=LumaSpace.entries.firstOrNull{it.name==parts[0]}?:return@mapNotNull null
         val companion=SpaceCompanion.entries.firstOrNull{it.name==parts[1]}?:return@mapNotNull null
         val balance=SpaceBalance.entries.firstOrNull{it.name==parts[2]}?:return@mapNotNull null
-        val ratio=if(parts.size==4){parts[3].toIntOrNull()?.takeIf{it in 50..75}?:return@mapNotNull null}else null
-        space to normalizeSpaceLayout(space,SpaceLayoutPreference(companion,balance,ratio))
+        val ratio=if(parts.size>=4&&!(parts.size==5&&parts[3]=="AUTO")){
+            parts[3].toIntOrNull()?.takeIf{it in 50..75}?:return@mapNotNull null
+        }else null
+        val placement=if(parts.size==5)SpacePlacement.entries.firstOrNull{it.name==parts[4]}?:return@mapNotNull null
+            else SpacePlacement.PRIMARY_FIRST
+        space to normalizeSpaceLayout(space,SpaceLayoutPreference(companion,balance,ratio,placement))
     }.toMap().filterValues{it.companion!=SpaceCompanion.NONE}
 }
 fun encodeSpaceLayouts(layouts:Map<LumaSpace,SpaceLayoutPreference>):String =
     LumaSpace.entries.mapNotNull{space->
         val value=normalizeSpaceLayout(space,layouts[space]?:SpaceLayoutPreference())
         if(value.companion==SpaceCompanion.NONE)null else "${space.name}:${value.companion.name}:${value.balance.name}"+
-            (value.primaryPercent?.let{":$it"}?:"")
+            (if(value.placement==SpacePlacement.COMPANION_FIRST)":"+(value.primaryPercent?.toString()?:"AUTO")+":"+value.placement.name
+                else value.primaryPercent?.let{":$it"}?:"")
     }.joinToString(";")
 
 /** Keep sufficient room for both panes; active guidance and large fonts take precedence. */
@@ -122,7 +128,7 @@ fun moveSpaceTo(order:List<LumaSpace>,space:LumaSpace,target:LumaSpace):List<Lum
     return safe.toMutableList().apply{add(to,removeAt(from))}
 }
 
-/** Drag coordinates and visible row centers share the LazyColumn coordinate space.
+/** Drag coordinates and visible row centers share the measured editor viewport.
  * Disabled/offscreen rows are never inferred; arrows cover the remainder. */
 fun spaceDropTarget(order:List<LumaSpace>,visibleCenters:Map<LumaSpace,Float>,pointerCenter:Float,original:LumaSpace):LumaSpace{
     if(!pointerCenter.isFinite()||original !in order)return original
@@ -130,3 +136,8 @@ fun spaceDropTarget(order:List<LumaSpace>,visibleCenters:Map<LumaSpace,Float>,po
         .minWithOrNull(compareBy<LumaSpace>{kotlin.math.abs(visibleCenters.getValue(it)-pointerCenter)}
             .thenBy{if(it==original)0 else 1})?:original
 }
+
+/** No animated traversal through the native map, even on a multi-page request. */
+fun spacePageAnimationAllowed(order:List<LumaSpace>,from:Int,to:Int,motion:Boolean):Boolean=
+    motion&&from in order.indices&&to in order.indices&&from!=to&&
+        (minOf(from,to)..maxOf(from,to)).none{order[it]==LumaSpace.NAVIGATION}

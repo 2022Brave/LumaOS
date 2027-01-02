@@ -64,7 +64,7 @@ import kotlin.math.roundToInt
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
         CompositionLocalProvider(LocalGlassField provides null,LocalOwnedGlassBackdrop provides false){
         Box(Modifier.fillMaxSize().padding(8.dp),contentAlignment=Alignment.Center){
-            LumaSurface(Modifier.widthIn(max=960.dp).fillMaxWidth().fillMaxHeight(.96f).testTag("space-editor"),useOptics=false){
+            LumaSurface(Modifier.widthIn(max=960.dp).fillMaxWidth().fillMaxHeight(.96f).testTag("space-editor"),useOptics=false,modal=true){
                 Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                     Text("Arrange Spaces",style=MaterialTheme.typography.titleLarge)
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -131,12 +131,18 @@ import kotlin.math.roundToInt
             val preview=Modifier.size(w,h).clip(shape).background(scheme.surfaceContainerLowest).padding(3.dp)
             when(split?.axis){
                 SpaceSplitAxis.HORIZONTAL->Row(preview,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    if(preference.placement==SpacePlacement.COMPANION_FIRST)
+                        tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxHeight(),false)
                     tile(space.label,Modifier.weight(split.primaryFraction).fillMaxHeight(),true)
-                    tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxHeight(),false)
+                    if(preference.placement==SpacePlacement.PRIMARY_FIRST)
+                        tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxHeight(),false)
                 }
                 SpaceSplitAxis.VERTICAL->Column(preview,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    if(preference.placement==SpacePlacement.COMPANION_FIRST)
+                        tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxWidth(),false)
                     tile(space.label,Modifier.weight(split.primaryFraction).fillMaxWidth(),true)
-                    tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxWidth(),false)
+                    if(preference.placement==SpacePlacement.PRIMARY_FIRST)
+                        tile(preference.companion.label,Modifier.weight(1f-split.primaryFraction).fillMaxWidth(),false)
                 }
                 null->tile(space.label,preview,true)
             }
@@ -165,6 +171,13 @@ import kotlin.math.roundToInt
                 LumaSlider(requestedSpacePrimaryPercent(preference).toFloat(),
                     {onPreference(preference.copy(primaryPercent=it.roundToInt().coerceIn(50,75)))},
                     50f..75f,"Primary pane size",Modifier.fillMaxWidth().testTag("space-layout-size"))
+            }
+            item{
+                Text("Pane placement",style=MaterialTheme.typography.titleSmall)
+                LumaChoice("Companion first",preference.placement==SpacePlacement.COMPANION_FIRST,
+                    {onPreference(preference.copy(placement=if(preference.placement==SpacePlacement.COMPANION_FIRST)
+                        SpacePlacement.PRIMARY_FIRST else SpacePlacement.COMPANION_FIRST))},
+                    Modifier.fillMaxWidth().testTag("space-layout-companion-first"))
             }
             items(SpaceBalance.entries,key={"balance-"+it.name}){balance->
                 LumaChoice(balance.label,preference.primaryPercent==null&&preference.balance==balance,

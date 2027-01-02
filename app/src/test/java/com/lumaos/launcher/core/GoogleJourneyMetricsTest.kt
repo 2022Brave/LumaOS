@@ -18,4 +18,18 @@ class GoogleJourneyMetricsTest {
     @Test fun formatsLongDurations() {
         assertEquals("1 h 5 min",GoogleJourneyMetrics.from(5000,3900)!!.durationLabel())
     }
+    @Test fun sdkFreshnessRejectsStaleFutureAndOutOfOrderLocations(){
+        val f=GoogleLocationFreshness()
+        val second=1_000_000_000L
+        assertFalse(f.isRecent(20*second))
+        assertFalse(f.observe(0,20*second))
+        assertFalse(f.observe(21*second,20*second))
+        assertFalse(f.observe(5*second,20*second))
+        assertTrue(f.observe(20*second,20*second))
+        assertTrue(f.observe(19*second,30*second))
+        assertFalse(f.observe(20*second,30*second+1))
+        assertTrue(f.observe(31*second,31*second))
+        f.reset()
+        assertFalse(f.isRecent(31*second))
+    }
 }

@@ -7,6 +7,8 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.location.Location
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -30,6 +32,7 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.libraries.navigation.NavigationApi
 import com.google.android.libraries.navigation.NavigationView
 import com.google.android.libraries.navigation.Navigator
+import com.google.android.libraries.navigation.RoadSnappedLocationProvider
 import com.google.android.libraries.navigation.RoutingOptions
 import com.google.android.libraries.navigation.Waypoint
 import com.google.android.libraries.places.api.Places
@@ -71,6 +74,12 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     private fun clearSearchTimeout(){searchTimeout?.let{handler.removeCallbacks(it)};searchTimeout=null}
     private fun clearRouteTimeout(){routeTimeout?.let{handler.removeCallbacks(it)};routeTimeout=null}
     private var metrics by mutableStateOf<GoogleJourneyMetrics?>(null)
+    private var resumed=false
+    private val locationFreshness=GoogleLocationFreshness()
+    private var sdkLocationRecent by mutableStateOf(false)
+    private var sdkProvider:RoadSnappedLocationProvider?=null
+    private var sdkLocationListener:RoadSnappedLocationProvider.LocationListener?=null
+    private var freshnessTick:Runnable?=null
     private var arrivalListener:Navigator.ArrivalListener?=null
     private var remainingListener:Navigator.RemainingTimeOrDistanceChangedListener?=null
     private var routeListener:Navigator.RouteChangedListener?=null
@@ -196,12 +205,16 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                                 notices=runCatching{listOf("NOTICE.txt","LICENSES.txt").joinToString("\n\n"){assets.open("google-nav/$it").bufferedReader().use{r->r.readText()}}}.getOrDefault("Legal notices unavailable")
                             })
                         }
-                        if(guiding||routeVerified)metrics?.let{m->
+                        if(guiding||routeVerified){
+                            val m=metrics
+                            if(m!=null){
                             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 V4Metric(m.distanceLabel(),"Remaining",Modifier.weight(1f))
                                 V4Metric(m.durationLabel(),"Est. time",Modifier.weight(1f))
                                 V4Metric(m.arrivalLabel(),"Est. arrival",Modifier.weight(1f))
                             }
+                            }else Text(if(sdkLocationRecent)"Journey estimates unavailable" else "Waiting for recent SDK location",
+                                Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if(ready&&!guiding)Text("Places: ${if(placesVerified)"verified" else "not verified"} · Route: ${if(routeVerified)"verified" else "not verified"}",
                             Modifier.padding(horizontal=8.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -261,7 +274,42 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     }
     private fun refreshMetrics(request:Int=generation){
         if((!guiding&&!routeVerified)||closed||request!=generation||!routeEpoch.isActive(request))return
+        sdkLocationRecent=resumed&&locationFreshness.isRecent(SystemClock.elapsedRealtimeNanos())
+        if(!sdkLocationRecent){metrics=null;return}
         metrics=runCatching{navigator?.currentTimeAndDistance?.let{GoogleJourneyMetrics.from(it.meters,it.seconds)}}.getOrNull()
+    }
+    private fun detachLocationFeed(){
+        freshnessTick?.let{handler.removeCallbacks(it)};freshnessTick=null
+        val provider=sdkProvider
+        val listener=sdkLocationListener
+        sdkProvider=null;sdkLocationListener=null
+        if(listener!=null)runCatching{provider?.removeLocationListener(listener)}
+        locationFreshness.reset();sdkLocationRecent=false;metrics=null
+    }
+    private fun attachLocationFeed(n:Navigator,request:Int){
+        if(!resumed||closed||navigator!==n||!routeEpoch.isActive(request)||sdkLocationListener!=null)return
+        val provider=runCatching{NavigationApi.getRoadSnappedLocationProvider(application)}.getOrNull()?:return
+        val listener=object:RoadSnappedLocationProvider.LocationListener{
+            override fun onLocationChanged(location:Location){
+                if(!resumed||closed||navigator!==n||request!=generation||!routeEpoch.isActive(request)||sdkLocationListener!==this)return
+                val wasRecent=sdkLocationRecent
+                sdkLocationRecent=locationFreshness.observe(location.elapsedRealtimeNanos,SystemClock.elapsedRealtimeNanos())
+                if(!sdkLocationRecent)metrics=null
+                else if(!wasRecent||metrics==null)refreshMetrics(request)
+            }
+        }
+        sdkProvider=provider;sdkLocationListener=listener
+        if(runCatching{provider.addLocationListener(listener)}.isFailure){detachLocationFeed();return}
+        val tick=object:Runnable{
+            override fun run(){
+                if(!resumed||closed||navigator!==n||request!=generation||!routeEpoch.isActive(request)||freshnessTick!==this)return
+                sdkLocationRecent=locationFreshness.isRecent(SystemClock.elapsedRealtimeNanos())
+                if(!sdkLocationRecent)metrics=null
+                else if(metrics==null)refreshMetrics(request)
+                handler.postDelayed(this,1_000L)
+            }
+        }
+        freshnessTick=tick;handler.postDelayed(tick,1_000L)
     }
     private fun attachListeners(n:Navigator,request:Int){
         detachListeners(n)
@@ -359,6 +407,7 @@ class GoogleNavPreviewActivity:ComponentActivity(){
                                 check(routeEpoch.activate(request))
                                 routeVerified=true;busy=false
                                 attachListeners(n,request)
+                                attachLocationFeed(n,request)
                                 refreshMetrics(request)
                                 status="Route ready. Review the map, then select Start guidance."
                                 runCatching{navView?.showRouteOverview()}
@@ -401,17 +450,18 @@ class GoogleNavPreviewActivity:ComponentActivity(){
     private fun stop(){
         ++generation;++searchGeneration;searchPending=false;clearSearchTimeout();clearRouteTimeout()
         acquisition.cancel();routeEpoch.cancel();pendingRoute=null;busy=false;guiding=false;routeVerified=false;metrics=null
+        detachLocationFeed()
         cancelRouteFuture()
         navigator?.let{n->detachListeners(n);runCatching{n.stopGuidance()};runCatching{n.clearDestinations()}}
         status="Guidance ended"
     }
     override fun onStart(){super.onStart();navView?.onStart()}
     override fun onResume(){
-        super.onResume();navView?.onResume()
+        super.onResume();resumed=true;navView?.onResume()
         if((guiding||routeVerified||routeEpoch.isPending(generation))&&!hasFineLocation()){stop();status="Precise location permission is required."}
-        else if(guiding||routeVerified)refreshMetrics()
+        else if(guiding||routeVerified){navigator?.let{attachLocationFeed(it,generation)};refreshMetrics()}
     }
-    override fun onPause(){navView?.onPause();super.onPause()}
+    override fun onPause(){resumed=false;detachLocationFeed();navView?.onPause();super.onPause()}
     override fun onStop(){remoteMediaKeys.clear();navView?.onStop();super.onStop()}
     override fun onSaveInstanceState(outState:Bundle){
         // Never persist a Google Places coordinate or a provider route. A verified

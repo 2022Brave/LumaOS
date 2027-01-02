@@ -96,4 +96,23 @@ class LumaSpacesTest {
         assertEquals(order,moveSpaceTo(order,LumaSpace.ROAD,LumaSpace.ROAD))
         assertEquals(order,moveSpaceTo(order,LumaSpace.NAVIGATION,LumaSpace.NAVIGATION))
     }
+    @Test fun reversedPlacementAndClockRoundTripWithoutChangingOldEncoding(){
+        val old=SpaceLayoutPreference(SpaceCompanion.MEDIA,SpaceBalance.EVEN,70)
+        assertEquals("NAVIGATION:MEDIA:EVEN:70",encodeSpaceLayouts(mapOf(LumaSpace.NAVIGATION to old)))
+        val reverse=SpaceLayoutPreference(SpaceCompanion.CLOCK,SpaceBalance.PRIMARY,null,SpacePlacement.COMPANION_FIRST)
+        assertEquals(reverse,restoreSpaceLayouts(encodeSpaceLayouts(mapOf(LumaSpace.NAVIGATION to reverse)))[LumaSpace.NAVIGATION])
+        val sized=reverse.copy(primaryPercent=70)
+        assertEquals(sized,restoreSpaceLayouts(encodeSpaceLayouts(mapOf(LumaSpace.NAVIGATION to sized)))[LumaSpace.NAVIGATION])
+        assertTrue(restoreSpaceLayouts("NAVIGATION:CLOCK:EVEN:AUTO:INVALID").isEmpty())
+        assertTrue(restoreSpaceLayouts("NAVIGATION:CLOCK:EVEN:AUTO").isEmpty())
+        assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,reverse,800f,400f,1f,true))
+    }
+    @Test fun motionNeverTraversesNativeMapOrIgnoresBudget(){
+        val order=listOf(LumaSpace.COCKPIT,LumaSpace.NAVIGATION,LumaSpace.ROAD,LumaSpace.MUSIC)
+        assertFalse(spacePageAnimationAllowed(order,0,3,true))
+        assertFalse(spacePageAnimationAllowed(order,1,2,true))
+        assertTrue(spacePageAnimationAllowed(order,2,3,true))
+        assertFalse(spacePageAnimationAllowed(order,2,3,false))
+        assertFalse(spacePageAnimationAllowed(order,-1,2,true))
+    }
 }

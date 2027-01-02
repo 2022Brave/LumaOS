@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lumaos.launcher.FinanceLink
@@ -42,6 +43,8 @@ import com.lumaos.launcher.MediaSnapshot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.YearMonth
 import java.time.ZoneId
@@ -86,11 +89,15 @@ import java.util.Locale
         val direction=if(LocalLayoutDirection.current==LayoutDirection.Rtl)-1f else 1f
         val density=LocalDensity.current.density
         var drag by remember{mutableFloatStateOf(0f)}
+        var pageJob by remember{mutableStateOf<Job?>(null)}
+        var requestedPage by remember{mutableIntStateOf(pager.currentPage)}
+        fun targetPage()=if(pageJob?.isActive==true)requestedPage else pager.currentPage
         fun go(index:Int){
-            if(index !in order.indices||pager.currentPage==index)return
-            scope.launch{
-                // Navigation transitions snap so the native map is never moved by a pager animation.
-                if(animate&&order[index]!=LumaSpace.NAVIGATION&&order[pager.currentPage]!=LumaSpace.NAVIGATION)
+            if(index !in order.indices||targetPage()==index)return
+            pageJob?.cancel()
+            requestedPage=index
+            pageJob=scope.launch{
+                if(spacePageAnimationAllowed(order,pager.currentPage,index,animate))
                     pager.animateScrollToPage(index,animationSpec=pageMotion)
                 else pager.scrollToPage(index)
             }
@@ -108,14 +115,14 @@ import java.util.Locale
                 val narrow=maxWidth<460.dp||LocalDensity.current.fontScale>1.2f&&maxWidth<640.dp
                 val dragState=rememberDraggableState{delta->drag+=delta/density*direction}
                 val selector:@Composable RowScope.()->Unit={
-                    IconButton(onClick={go(pager.currentPage-1)},enabled=pager.currentPage>0,
+                    IconButton(onClick={go(targetPage()-1)},enabled=targetPage()>0,
                         modifier=Modifier.size(48.dp).testTag("space-previous").semantics{contentDescription="Previous space"}){Text("‹",style=MaterialTheme.typography.headlineMedium)}
                     Column(Modifier.weight(1f).heightIn(min=56.dp).testTag("space-swipe-region")
                         .draggable(state=dragState,orientation=Orientation.Horizontal,onDragStarted={drag=0f},
                             onDragStopped={velocity->
                                 val step=spaceSwipeStep(drag,velocity/density*direction)
                                 drag=0f
-                                go(spaceTarget(pager.currentPage,step,order.size))
+                                go(spaceTarget(targetPage(),step,order.size))
                             }),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                         Text(if(theme==ShellStyle.RETRO)selected.label.uppercase(Locale.ROOT)else selected.label,
                             style=MaterialTheme.typography.titleMedium,maxLines=if(narrow)2 else 1,
@@ -123,7 +130,7 @@ import java.util.Locale
                             modifier=Modifier.testTag("space-title-${selected.name}").padding(horizontal=4.dp))
                         Text("${pager.currentPage+1} / ${order.size}",style=MaterialTheme.typography.labelSmall,color=scheme.onSurfaceVariant)
                     }
-                    IconButton(onClick={go(pager.currentPage+1)},enabled=pager.currentPage<order.lastIndex,
+                    IconButton(onClick={go(targetPage()+1)},enabled=targetPage()<order.lastIndex,
                         modifier=Modifier.size(48.dp).testTag("space-next").semantics{contentDescription="Next space"}){Text("›",style=MaterialTheme.typography.headlineMedium)}
                 }
                 val actions:@Composable RowScope.()->Unit={
@@ -182,7 +189,13 @@ import java.util.Locale
                 if(split!=null&&horizontal)first else w,if(split!=null&&!horizontal)first else h))
             val second=if(split==null)null else measurables[1].measure(Constraints.fixed(
                 if(horizontal)w-gap-first else w,if(horizontal)h else h-gap-first))
-            layout(w,h){a.placeRelative(0,0);second?.placeRelative(if(horizontal)first+gap else 0,if(horizontal)0 else first+gap)}
+            layout(w,h){
+                val reverse=split!=null&&preference.placement==SpacePlacement.COMPANION_FIRST
+                val other=if(horizontal)w-gap-first else h-gap-first
+                // Keep primary composition identity intact; swap only physical placement.
+                a.placeRelative(if(reverse&&horizontal)other+gap else 0,if(reverse&&!horizontal)other+gap else 0)
+                second?.placeRelative(if(!reverse&&horizontal)first+gap else 0,if(!reverse&&!horizontal)first+gap else 0)
+            }
         }
     }
 }
@@ -214,6 +227,24 @@ import java.util.Locale
                     V4Metric(coolant?.roundToInt()?.let{"$it °C"}?:"—","Coolant")
                 }
                 SpaceCompanion.TRIP->V4Metric(tripKm?.let{String.format(Locale.getDefault(),"%.1f km",it)}?:"—","Last GPS trip")
+                SpaceCompanion.CLOCK->{
+                    val context=LocalContext.current
+                    val lifecycle=LocalLifecycleOwner.current.lifecycle
+                    val now by produceState(System.currentTimeMillis(),lifecycle){
+                        // Minute cadence only while composed and started; immediate refresh on return.
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){
+                            while(true){
+                                value=System.currentTimeMillis()
+                                delay((60_000L-System.currentTimeMillis()%60_000L).coerceIn(250L,60_000L))
+                            }
+                        }
+                    }
+                    val date=java.util.Date(now)
+                    Text(android.text.format.DateFormat.getTimeFormat(context).format(date),
+                        style=MaterialTheme.typography.displaySmall,modifier=Modifier.testTag("space-clock-time"))
+                    Text(android.text.format.DateFormat.getMediumDateFormat(context).format(date),
+                        style=MaterialTheme.typography.titleMedium)
+                }
             }
         }
     }
