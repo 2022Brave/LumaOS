@@ -182,6 +182,7 @@ import java.util.Locale
     val editingCanvas=canvasEdit
     if(edit&&!blocked&&editingCanvas!=null&&editingCanvas!=LumaSpace.NAVIGATION){
         SpaceGridEditor(editingCanvas,grids[editingCanvas]?:defaultSpaceGrid(editingCanvas,canvasProfile.contains("portrait")),
+            viewportWidthDp=paneSize.width/viewportDensity.density,viewportHeightDp=paneSize.height/viewportDensity.density,viewportFontScale=viewportDensity.fontScale,
             onDismiss={edit=false},onSave={rects->
                 if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
                     encodeSpaceGrid(rects)?.let{encoded->
@@ -231,7 +232,7 @@ import java.util.Locale
 }
 
 @Composable internal fun SpaceCompanionPanel(companion:SpaceCompanion,speed:Double?,media:MediaSnapshot,
-    rpm:Double?,coolant:Double?,tripKm:Double?,onMusic:()->Unit){
+    rpm:Double?,coolant:Double?,tripKm:Double?,weather:String?=null,onMusic:()->Unit){
     LumaSurface(Modifier.fillMaxSize().padding(4.dp),useOptics=false){
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement=Arrangement.spacedBy(12.dp,Alignment.CenterVertically)){
@@ -257,6 +258,10 @@ import java.util.Locale
                     V4Metric(coolant?.roundToInt()?.let{"$it °C"}?:"—","Coolant")
                 }
                 SpaceCompanion.TRIP->V4Metric(tripKm?.let{String.format(Locale.getDefault(),"%.1f km",it)}?:"—","Last GPS trip")
+                SpaceCompanion.WEATHER->{
+                    Text(weather?.takeIf{it.isNotBlank()}?:"—",style=MaterialTheme.typography.headlineMedium,maxLines=3,overflow=TextOverflow.Ellipsis)
+                    Text(if(weather.isNullOrBlank())"Weather unavailable" else "Online weather",style=MaterialTheme.typography.bodyMedium)
+                }
                 SpaceCompanion.CLOCK->{
                     val context=LocalContext.current
                     val lifecycle=LocalLifecycleOwner.current.lifecycle

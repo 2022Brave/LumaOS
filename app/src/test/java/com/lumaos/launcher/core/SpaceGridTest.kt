@@ -29,4 +29,22 @@ class SpaceGridTest{
         assertFalse(spaceGridFits(grid,240f,350f,1f))
         assertFalse(spaceGridFits(grid,700f,350f,1.5f))
     }
+    @Test fun directDropCanSwapEqualSlotsWithoutResizing(){
+        val grid=defaultSpaceGrid(LumaSpace.COCKPIT,false)
+        val first=grid[0];val second=grid[1]
+        val swapped=dropSpaceTile(grid,first.copy(x=second.x,y=second.y))
+        assertEquals(first.copy(x=second.x,y=second.y),swapped[0])
+        assertEquals(second.copy(x=first.x,y=first.y),swapped[1])
+        assertTrue(validSpaceGrid(swapped))
+        assertEquals(grid,dropSpaceTile(grid,first.copy(x=1)))
+        assertEquals(grid,dropSpaceTile(grid,first.copy(x=2,w=2,h=2)))
+        assertEquals(swapped,swapSpaceTiles(grid,first.tile,second.tile))
+    }
+    @Test fun weatherTilesPersistWithoutChangingOldLayouts(){
+        val initial=listOf(SpaceTileRect(SpaceTile.SPEED,0,0,2,2))
+        val expanded=addSpaceTile(initial,SpaceTile.WEATHER)
+        assertEquals(2,expanded.size)
+        assertEquals(expanded,restoreSpaceGrid(encodeSpaceGrid(expanded)))
+        assertEquals(initial,restoreSpaceGrid("SPEED:0:0:2:2"))
+    }
 }

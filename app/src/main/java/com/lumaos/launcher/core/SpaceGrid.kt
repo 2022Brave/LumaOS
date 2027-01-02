@@ -2,7 +2,7 @@ package com.lumaos.launcher.core
 
 /** Independent Space layouts in integer quarter-screen cells. No overlap or invalid persisted data. */
 internal enum class SpaceTile(val label:String) {
-    PRIMARY("Space content"), SPEED("Speed"), MEDIA("Music"), VEHICLE("Vehicle"), TRIP("Trip"), CLOCK("Clock")
+    PRIMARY("Space content"), SPEED("Speed"), MEDIA("Music"), VEHICLE("Vehicle"), TRIP("Trip"), CLOCK("Clock"), WEATHER("Weather")
 }
 internal data class SpaceTileRect(val tile:SpaceTile,val x:Int,val y:Int,val w:Int,val h:Int){
     fun valid()=x in 0..2&&y in 0..2&&w in 2..4&&h in 2..4&&x+w<=4&&y+h<=4
@@ -47,3 +47,27 @@ internal fun defaultSpaceGrid(space:LumaSpace,portrait:Boolean):List<SpaceTileRe
 internal fun spaceGridFits(rects:List<SpaceTileRect>,width:Float,height:Float,fontScale:Float):Boolean=
     validSpaceGrid(rects)&&width.isFinite()&&height.isFinite()&&fontScale.isFinite()&&fontScale<=1.3f&&
         rects.all{width*it.w/4f>=(if(it.tile==SpaceTile.PRIMARY)240f else 152f)&&height*it.h/4f>=(if(it.tile==SpaceTile.PRIMARY)200f else 124f)}
+
+/** A deliberate drop may exchange two slots; resize never displaces another tile.
+ * Keep sizes independent and reject anything that overlaps a third tile or canvas edge. */
+internal fun swapSpaceTiles(rects:List<SpaceTileRect>,first:SpaceTile,second:SpaceTile):List<SpaceTileRect>{
+    if(first==second)return rects
+    val a=rects.firstOrNull{it.tile==first}?:return rects
+    val b=rects.firstOrNull{it.tile==second}?:return rects
+    val next=rects.map{when(it.tile){
+        first->a.copy(x=b.x,y=b.y)
+        second->b.copy(x=a.x,y=a.y)
+        else->it
+    }}
+    return if(validSpaceGrid(next))next else rects
+}
+internal fun dropSpaceTile(rects:List<SpaceTileRect>,candidate:SpaceTileRect):List<SpaceTileRect>{
+    val original=rects.firstOrNull{it.tile==candidate.tile}?:return rects
+    if(!candidate.valid()||original.w!=candidate.w||original.h!=candidate.h)return rects
+    val moved=changeSpaceTile(rects,candidate)
+    if(moved!=rects||candidate==original)return moved
+    val target=rects.filter{it.tile!=candidate.tile&&candidate.overlaps(it)}.singleOrNull()?:return rects
+    val cx=candidate.x+candidate.w/2f;val cy=candidate.y+candidate.h/2f
+    if(cx<=target.x||cx>=target.x+target.w||cy<=target.y||cy>=target.y+target.h)return rects
+    return swapSpaceTiles(rects,candidate.tile,target.tile)
+}

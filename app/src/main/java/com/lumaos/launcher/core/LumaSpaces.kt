@@ -47,7 +47,7 @@ fun spaceTarget(index:Int,step:Int,count:Int):Int =
     if(count<=0)0 else (index.coerceIn(0,count-1)+step.coerceIn(-1,1)).coerceIn(0,count-1)
 
 /** One stable primary pane, plus an optional companion. */
-enum class SpaceCompanion(val label:String){ NONE("Full space"), SPEED("Speed"), MEDIA("Music"), VEHICLE("Vehicle"), TRIP("Trip"), CLOCK("Clock") }
+enum class SpaceCompanion(val label:String){ NONE("Full space"), SPEED("Speed"), MEDIA("Music"), VEHICLE("Vehicle"), TRIP("Trip"), CLOCK("Clock"), WEATHER("Weather") }
 enum class SpaceBalance(val label:String){ PRIMARY("Larger primary"), EVEN("Balanced") }
 enum class SpacePlacement { PRIMARY_FIRST, COMPANION_FIRST }
 data class SpaceLayoutPreference(val companion:SpaceCompanion=SpaceCompanion.NONE,val balance:SpaceBalance=SpaceBalance.PRIMARY,

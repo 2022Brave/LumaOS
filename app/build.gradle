@@ -38,7 +38,7 @@ android {
         versionCode 71
         versionName '4.4.22'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        manifestPlaceholders = [mapsApiKey: mapsKey, lumaEdition: lumaEdition]
+        manifestPlaceholders = [mapsApiKey: mapsKey, lumaEdition: lumaEdition, lumaOpenNavigationEnabled: openNavEnabled.toString()]
         buildConfigField 'boolean', 'OPEN_NAVIGATION_FIELD', openNavEnabled.toString()
         buildConfigField 'boolean', 'GOOGLE_NAVIGATION_PREVIEW', googleNavPreview.toString()
         buildConfigField 'boolean', 'GOOGLE_NAVIGATION_AUTHORIZED', googleNavAuthorized.toString()

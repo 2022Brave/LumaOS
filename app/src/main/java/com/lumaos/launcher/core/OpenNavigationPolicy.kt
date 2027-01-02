@@ -13,3 +13,71 @@ internal const val OPEN_ROUTE_ENDPOINT="https://valhalla1.openstreetmap.de/route
 internal const val OPEN_SEARCH_ENDPOINT="https://photon.komoot.io/api/"
 internal const val OPEN_MAP_STYLE="https://tiles.openfreemap.org/styles/liberty"
 internal const val OPEN_MAP_DARK_STYLE="https://tiles.openfreemap.org/styles/dark"
+
+/** Guidance must correspond to a recent raw fix that the SDK actually processed.
+ * Location.elapsedRealtimeNanos is checked independently before calling this. */
+internal fun openSdkFixCurrent(fixWallMs:Long?,sdkWallMs:Long?):Boolean=
+    fixWallMs!=null&&sdkWallMs!=null&&fixWallMs>0&&sdkWallMs>0&&
+        sdkWallMs<=fixWallMs&&(fixWallMs-sdkWallMs)<=3_500L
+
+/** Bound retry even if the vehicle stops after a failed request. A new off-route event
+ * must first respect the 20 s cooldown; a stationary failure can retry after 60 s. */
+internal fun openRerouteAllowed(now:Long,lastAttempt:Long,movedMetres:Float?,busy:Boolean):Boolean=
+    !busy&&now>=lastAttempt&&now-lastAttempt>=20_000L&&
+        (movedMetres==null||(movedMetres.isFinite()&&movedMetres>=60f)||now-lastAttempt>=60_000L)
+
+internal enum class OpenGuidancePhase { IDLE, STARTING, GUIDING, GPS_WAIT, OFF_ROUTE, REROUTING, ARRIVED, FAILED }
+internal data class OpenGuidanceSnapshot(
+    val phase:OpenGuidancePhase=OpenGuidancePhase.IDLE,
+    val destination:String="",
+    val instruction:String?=null,
+    val secondary:String?=null,
+    val nextDistanceM:Double?=null,
+    val remainingM:Double?=null,
+    val remainingSeconds:Double?=null,
+    val muted:Boolean=false,
+    val voiceAvailable:Boolean=false,
+    val status:String?=null,
+    val direction:OpenManeuverDirection=OpenManeuverDirection.UNKNOWN,
+    val fixDeadlineElapsedMs:Long=0L
+){
+    val active:Boolean get()=phase in setOf(OpenGuidancePhase.STARTING,OpenGuidancePhase.GUIDING,
+        OpenGuidancePhase.GPS_WAIT,OpenGuidancePhase.OFF_ROUTE,OpenGuidancePhase.REROUTING)
+    val trusted:Boolean get()=phase==OpenGuidancePhase.GUIDING
+    fun trustedAt(now:Long)=trusted&&fixDeadlineElapsedMs>0&&now in 0..fixDeadlineElapsedMs
+}
+
+/** Only provider-reported modifiers, not inferred turn text or synthetic arrows. */
+internal enum class OpenManeuverDirection { UNKNOWN, STRAIGHT, LEFT, RIGHT, SLIGHT_LEFT, SLIGHT_RIGHT, SHARP_LEFT, SHARP_RIGHT, U_TURN }
+internal fun openManeuverDirection(modifier:String?,type:String?=null):OpenManeuverDirection=when{
+    type in setOf("ROUNDABOUT","ROTARY","ROUNDABOUT_TURN","EXIT_ROUNDABOUT","EXIT_ROTARY","ARRIVE","NOTIFICATION")->OpenManeuverDirection.UNKNOWN
+    else->when(modifier){
+    "STRAIGHT"->OpenManeuverDirection.STRAIGHT
+    "LEFT"->OpenManeuverDirection.LEFT
+    "RIGHT"->OpenManeuverDirection.RIGHT
+    "SLIGHT_LEFT"->OpenManeuverDirection.SLIGHT_LEFT
+    "SLIGHT_RIGHT"->OpenManeuverDirection.SLIGHT_RIGHT
+    "SHARP_LEFT"->OpenManeuverDirection.SHARP_LEFT
+    "SHARP_RIGHT"->OpenManeuverDirection.SHARP_RIGHT
+    "UTURN","U_TURN"->OpenManeuverDirection.U_TURN
+    else->OpenManeuverDirection.UNKNOWN
+    }
+}
+internal fun openDirectionSymbol(direction:OpenManeuverDirection):String?=when(direction){
+    OpenManeuverDirection.STRAIGHT->"↑"
+    OpenManeuverDirection.LEFT->"←"
+    OpenManeuverDirection.RIGHT->"→"
+    OpenManeuverDirection.SLIGHT_LEFT->"↖"
+    OpenManeuverDirection.SLIGHT_RIGHT->"↗"
+    OpenManeuverDirection.SHARP_LEFT->"↙"
+    OpenManeuverDirection.SHARP_RIGHT->"↘"
+    OpenManeuverDirection.U_TURN->"↶"
+    OpenManeuverDirection.UNKNOWN->null
+}
+
+/** Process-local presentation channel. No route geometry, coordinates, or persisted trip. */
+internal object OpenGuidanceBridge{
+    private val mutable=kotlinx.coroutines.flow.MutableStateFlow(OpenGuidanceSnapshot())
+    val state:kotlinx.coroutines.flow.StateFlow<OpenGuidanceSnapshot> = mutable
+    fun publish(snapshot:OpenGuidanceSnapshot){mutable.value=snapshot}
+}
