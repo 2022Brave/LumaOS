@@ -57,10 +57,16 @@ import java.util.Locale
     order:List<LumaSpace>,initial:LumaSpace,onSelected:(LumaSpace)->Unit,
     layouts:Map<LumaSpace,SpaceLayoutPreference>,onSave:(List<LumaSpace>,Map<LumaSpace,SpaceLayoutPreference>)->Unit,
     editBlocked:Boolean,knownParked:Boolean,navigationActive:Boolean,onOpenMap:()->Unit,
-    guidance:@Composable ()->Unit,
+    canvasProfile:String="spaces",guidance:@Composable ()->Unit,
     companion:@Composable (SpaceCompanion)->Unit,
     content:@Composable (LumaSpace)->Unit
 ){
+    val gridPrefs=LocalContext.current.getSharedPreferences("luma_spaces_grid_v1",android.content.Context.MODE_PRIVATE)
+    fun gridKey(space:LumaSpace)=canvasProfile+"_"+space.name
+    var grids by remember(canvasProfile){mutableStateOf(LumaSpace.entries.filter{it!=LumaSpace.NAVIGATION}.mapNotNull{space->
+        restoreSpaceGrid(gridPrefs.getString(gridKey(space),null))?.let{space to it}
+    }.toMap())}
+    var canvasEdit by remember{mutableStateOf<LumaSpace?>(null)}
     var edit by remember{mutableStateOf(false)}
     var confirm by remember{mutableStateOf(false)}
     var requireFix by remember{mutableStateOf(false)}
@@ -76,8 +82,9 @@ import java.util.Locale
         lifecycle.addObserver(observer)
         onDispose{lifecycle.removeObserver(observer)}
     }
-    fun startEdit(){
+    fun startEdit(canvas:LumaSpace?=null){
         if(editBlocked)return
+        canvasEdit=canvas
         if(knownParked){requireFix=true;edit=true}else confirm=true
     }
     key(order){
@@ -136,6 +143,8 @@ import java.util.Locale
                 val actions:@Composable RowScope.()->Unit={
                     TextButton(onClick=onOpenMap,modifier=Modifier.heightIn(min=48.dp).testTag("space-open-map")){Text("Map")}
                     TextButton(onClick={startEdit()},enabled=!editBlocked,modifier=Modifier.heightIn(min=48.dp).testTag("space-edit")){Text("Edit")}
+                    if(selected!=LumaSpace.NAVIGATION)TextButton(onClick={startEdit(selected)},enabled=!editBlocked,
+                        modifier=Modifier.heightIn(min=48.dp).testTag("space-canvas-edit")){Text("Canvas")}
                 }
                 if(narrow)Column(Modifier.fillMaxWidth().testTag("space-selector-compact")){
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,content=selector)
@@ -146,7 +155,7 @@ import java.util.Locale
             }
             // Guidance occupies a stable band outside the pager when any non-map Space is selected.
             if(navigationActive&&selected!=LumaSpace.NAVIGATION)guidance()
-            HorizontalPager(state=pager,userScrollEnabled=spaceSurfaceSwipeAllowed(order,pager.settledPage,layouts,animate,editBlocked),
+            HorizontalPager(state=pager,userScrollEnabled=selected !in grids&&spaceSurfaceSwipeAllowed(order,pager.settledPage,layouts,animate,editBlocked),
                 flingBehavior=fling,modifier=Modifier.weight(1f).fillMaxWidth().onSizeChanged{paneSize=it},
                 key={order[it].name}){index->
                 val space=order[index]
@@ -154,8 +163,13 @@ import java.util.Locale
                     // No second native map in the pager's offscreen/precomposed pages.
                     if(space!=LumaSpace.NAVIGATION||pager.currentPage==index){
                         val preference=layouts[space]?:SpaceLayoutPreference()
-                        SpacePane(space,preference,navigationActive&&space==LumaSpace.NAVIGATION,
-                            primary={content(space)},companion={companion(preference.companion)})
+                        val original:@Composable ()->Unit={
+                            SpacePane(space,preference,navigationActive&&space==LumaSpace.NAVIGATION,
+                                primary={content(space)},companion={companion(preference.companion)})
+                        }
+                        val grid=grids[space]
+                        if(grid!=null&&space!=LumaSpace.NAVIGATION)SpaceGridCanvas(grid,primary={content(space)},companion=companion,fallback=original)
+                        else original()
                     }
                 }
             }
@@ -165,7 +179,23 @@ import java.util.Locale
         text={Text("GPS cannot confirm a stationary vehicle. Only arrange Luma Spaces while safely parked.")},
         confirmButton={TextButton(onClick={confirm=false;requireFix=false;edit=true},enabled=!editBlocked){Text("I am parked")}},
         dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
-    if(edit&&!blocked)SpaceWorkspaceEditor(order,layouts,initial,
+    val editingCanvas=canvasEdit
+    if(edit&&!blocked&&editingCanvas!=null&&editingCanvas!=LumaSpace.NAVIGATION){
+        SpaceGridEditor(editingCanvas,grids[editingCanvas]?:defaultSpaceGrid(editingCanvas,canvasProfile.contains("portrait")),
+            onDismiss={edit=false},onSave={rects->
+                if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
+                    encodeSpaceGrid(rects)?.let{encoded->
+                        gridPrefs.edit().putString(gridKey(editingCanvas),encoded).apply()
+                        grids=grids+(editingCanvas to rects);edit=false
+                    }
+                }
+            },onReset={
+                if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){
+                    gridPrefs.edit().remove(gridKey(editingCanvas)).apply()
+                    grids=grids-editingCanvas;edit=false
+                }
+            })
+    }else if(edit&&!blocked)SpaceWorkspaceEditor(order,layouts,initial,
         paneSize.width/viewportDensity.density,paneSize.height/viewportDensity.density,viewportDensity.fontScale,
         onDismiss={edit=false},onSave={next,layout->
         if(!blocked&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){onSave(next,layout);edit=false}

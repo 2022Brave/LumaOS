@@ -13,6 +13,8 @@ if (!(lumaEdition in ['universal', 'lite', 'ultra'])) throw new GradleException(
 // from the signed APK, so restrict the key to the release package and signing SHA-1.
 // Preview replaces Maps SDK (never link both SDKs). Disabled and keyless by default.
 def googleNavPreview = providers.gradleProperty('lumaGoogleNavigation').orElse('false').get().toBoolean()
+// Independent open-navigation field path. No Google place/route data crosses into this renderer.
+def openNavEnabled = !googleNavPreview && providers.gradleProperty('lumaOpenNavigation').orElse('false').get().toBoolean()
 def googleNavAuthorized = providers.gradleProperty('lumaGoogleNavigationAuthorized').orElse('false').get().toBoolean()
 if (googleNavAuthorized && !googleNavPreview) throw new GradleException('Navigation authorization requires the preview variant')
 if (googleNavAuthorized && !['NOTICE.txt','LICENSES.txt'].every { file("src/googleNavigation/assets/google-nav/${it}").isFile() })
@@ -37,6 +39,7 @@ android {
         versionName '4.4.22'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         manifestPlaceholders = [mapsApiKey: mapsKey, lumaEdition: lumaEdition]
+        buildConfigField 'boolean', 'OPEN_NAVIGATION_FIELD', openNavEnabled.toString()
         buildConfigField 'boolean', 'GOOGLE_NAVIGATION_PREVIEW', googleNavPreview.toString()
         buildConfigField 'boolean', 'GOOGLE_NAVIGATION_AUTHORIZED', googleNavAuthorized.toString()
         buildConfigField 'boolean', 'MAPS_CONFIGURED', mapsKey ? 'true' : 'false'
@@ -67,6 +70,7 @@ android {
     sourceSets {
         main {
             java.srcDir(googleNavPreview ? 'src/googleNavigation/java' : 'src/legacyNavigation/java')
+            java.srcDir(openNavEnabled ? 'src/openNavigation/java' : 'src/noOpenNavigation/java')
             if (googleNavPreview) assets.srcDir('src/googleNavigation/assets')
         }
     }
@@ -101,6 +105,14 @@ dependencies {
         coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     } else {
         implementation 'com.google.android.gms:play-services-maps:19.2.0'
+    }
+    // 0.46.0 uses Kotlin 2.2.21, AGP 8.13 and Android minSdk 25; newer versions
+    // currently require a broader toolchain upgrade. Keep Google preview independent.
+    if (openNavEnabled) {
+        implementation 'com.stadiamaps.ferrostar:core:0.46.0'
+        implementation 'com.stadiamaps.ferrostar:maplibreui:0.46.0'
+        implementation platform('com.squareup.okhttp3:okhttp-bom:4.12.0')
+        implementation 'com.squareup.okhttp3:okhttp'
     }
     // Places autocomplete can be verified independently of eligible Navigation SDK use.
     implementation('com.google.android.libraries.places:places:4.4.1') {

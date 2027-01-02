@@ -397,6 +397,14 @@ class MainActivity:ComponentActivity(){
             guidanceLaunchInFlight=false;localMessage="Google Navigation could not open.";false
         }
     }
+    fun openOpenNavigation(initial:String=""){
+        if(!BuildConfig.OPEN_NAVIGATION_FIELD)return
+        if(nativeActive||externalActive||guidanceLaunchInFlight){localMessage="End existing guidance before starting open navigation.";return}
+        guidanceLaunchInFlight=true
+        runCatching{guidanceLauncher.launch(Intent(activity,OpenNavigationActivity::class.java)
+            .putExtra("initial_query",initial.take(256)))}
+            .onFailure{guidanceLaunchInFlight=false;localMessage="Open navigation could not open."}
+    }
     fun openGoogleGuidance(d:Destination,placeId:String?=null):Boolean{
         if(nativeActive||externalActive){localMessage="End current guidance before starting a new Google route.";return false}
         if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY){
@@ -566,7 +574,7 @@ class MainActivity:ComponentActivity(){
                                         .putString(spacesKey+"_layouts",encodeSpaceLayouts(layouts))
                                         .putString(spacesKey+"_selected",currentSpace.name).apply()
                                 },editBlocked=canvasMotionBlocked,knownParked=knownParked,navigationActive=nativeActive||externalActive,
-                                    onOpenMap={page="Cockpit"},
+                                    onOpenMap={page="Cockpit"},canvasProfile=spacesKey,
                                     guidance={
                                         PersistentGuidanceCapsule(native,guidance,externalActive,{page="Cockpit"},
                                             modifier=Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),
@@ -798,9 +806,12 @@ class MainActivity:ComponentActivity(){
                                         Text(query,Modifier.weight(1f).testTag("shared-destination-query"),style=MaterialTheme.typography.bodyLarge)
                                         TextButton(onClick={query=""},modifier=Modifier.heightIn(min=48.dp)){Text("Clear")}
                                     }
+                                    if(BuildConfig.OPEN_NAVIGATION_FIELD)LumaAction("Open navigation (field test)",
+                                        {openOpenNavigation(query)},Modifier.fillMaxWidth().heightIn(min=56.dp).testTag("open-navigation-field"),
+                                        enabled=!nativeActive&&!externalActive&&!guidanceLaunchInFlight,primary=true)
                                     LumaAction(if(query.isBlank())"Search Google Places" else "Search shared destination",
                                         {openGoogleSearch(query)},Modifier.fillMaxWidth().heightIn(min=56.dp).testTag("destination-query"),
-                                        enabled=baseMaps.googleKeyReady&&baseMaps.playServices&&!nativeActive&&!externalActive&&!guidanceLaunchInFlight,primary=true)
+                                        enabled=baseMaps.googleKeyReady&&baseMaps.playServices&&!nativeActive&&!externalActive&&!guidanceLaunchInFlight,primary=!BuildConfig.OPEN_NAVIGATION_FIELD)
                                     if(!baseMaps.googleKeyReady||!baseMaps.playServices)Text(baseMaps.availability.message,style=MaterialTheme.typography.bodyMedium)
                                     if(baseMaps.guidanceAvailability!=GoogleGuidanceAvailability.READY)
                                         Text(baseMaps.guidanceAvailability.message,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
