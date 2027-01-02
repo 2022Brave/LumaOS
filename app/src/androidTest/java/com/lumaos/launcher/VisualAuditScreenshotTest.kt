@@ -119,7 +119,7 @@ class VisualAuditScreenshotTest {
         check(retry.right<=gauge.left||gauge.right<=retry.left||retry.bottom<=gauge.top||gauge.bottom<=retry.top){"Map retry must not overlap speed"}
     }
 
-    private fun assertCustomSpaceLayout(space:String,reverse:Boolean=false){
+    private fun assertCustomSpaceLayout(space:String,style:String,reverse:Boolean=false){
         val panel=hasAnyAncestor(hasTestTag("space-panel-$space"))
         val primary=compose.onNode(hasTestTag("space-primary-pane") and panel).assertIsDisplayed()
         val companion=compose.onNode(hasTestTag("space-companion-pane") and panel)
@@ -129,6 +129,8 @@ class VisualAuditScreenshotTest {
             compose.onNode(hasTestTag("space-split-HORIZONTAL") and panel).assertIsDisplayed()
             val left=primary.fetchSemanticsNode().boundsInRoot
             val right=companion.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            compose.onNode(hasTestTag("space-companion-material-$style") and panel).assertIsDisplayed()
+            compose.onNodeWithTag("space-position-rail").assertIsDisplayed()
             check((if(reverse)right.right<=left.left else left.right<=right.left)&&left.width>0&&right.width>0){"Space panes must be separate and in requested order"}
         }else{
             // The API 30/35 fixtures are 320x640 dp: deliberately too narrow for a split.
@@ -260,7 +262,7 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("home-screen").assertIsDisplayed()
                 compose.onNodeWithTag("home-Spaces").assertIsDisplayed().performClick()
                 compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
-                assertCustomSpaceLayout("NAVIGATION")
+                assertCustomSpaceLayout("NAVIGATION",style)
                 compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
                 assertMapFallback()
                 snap("spaces_navigation_custom_$style")
@@ -314,13 +316,13 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("space-editor").assertDoesNotExist()
                 val key=if(Build.VERSION.SDK_INT==28)"spaces_landscape_v1_layouts" else "spaces_portrait_v1_layouts"
                 check(prefs.getString(key,null)?.contains("NAVIGATION:MEDIA:EVEN:70:COMPANION_FIRST")==true){"Explicit Save must persist ratio and placement"}
-                assertCustomSpaceLayout("NAVIGATION",reverse=true)
+                assertCustomSpaceLayout("NAVIGATION",style,reverse=true)
                 assertMapFallback()
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-ROAD").assertIsDisplayed()
-                assertCustomSpaceLayout("ROAD")
+                assertCustomSpaceLayout("ROAD",style)
                 snap("spaces_road_custom_$style")
             }
         }

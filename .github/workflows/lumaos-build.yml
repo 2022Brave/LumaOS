@@ -19,9 +19,9 @@ on:
         type: boolean
         default: false
       field_edition:
-        description: Edition for signed navigation field test
+        description: Edition for signed navigation field test (both is open-navigation only)
         type: choice
-        options: [lite, ultra]
+        options: [lite, ultra, both]
         default: lite
 
 permissions:
@@ -312,9 +312,100 @@ jobs:
             ${{ runner.temp }}/luma-avd-create.log
             ${{ runner.temp }}/luma-sdk-install.log
           if-no-files-found: warn
+  signed-open-field:
+    needs: [verify, edition-apks, google-navigation-preview, android-runtime]
+    # Explicit owner dispatch only, same repository and exact candidate branch. No PR,
+    # push, fork, tag, release or OTA can use the signing secrets in this job.
+    if: github.repository == '2022Brave/LumaOS' && github.event_name == 'workflow_dispatch' && inputs.open_navigation_field_test && !inputs.navigation_field_test && !inputs.publish && github.ref == 'refs/heads/feature/spaces-waterdrop-motion-navigation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: ${{ fromJSON(inputs.field_edition == 'both' && '["lite","ultra"]' || format('["{0}"]', inputs.field_edition || 'lite')) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Sign personal field APK and verify identity
+        shell: bash
+        env:
+          EDITION: ${{ matrix.edition }}
+          LUMAOS_MAPS_API_KEY: ${{ secrets.LUMAOS_MAPS_API_KEY }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          LUMAOS_KEYSTORE_BASE64: ${{ secrets.LUMAOS_KEYSTORE_BASE64 }}
+          LUMAOS_KEYSTORE_PASSWORD: ${{ secrets.LUMAOS_KEYSTORE_PASSWORD }}
+          LUMAOS_KEY_ALIAS: ${{ secrets.LUMAOS_KEY_ALIAS }}
+          LUMAOS_KEY_PASSWORD: ${{ secrets.LUMAOS_KEY_PASSWORD }}
+          LUMAOS_SIGNER_SHA256: ${{ vars.LUMAOS_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EDITION" == lite || "$EDITION" == ultra ]]
+          : "${LUMAOS_KEYSTORE_BASE64:?Missing persistent keystore secret}"
+          : "${LUMAOS_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${LUMAOS_KEY_ALIAS:?Missing key alias}"
+          : "${LUMAOS_KEY_PASSWORD:?Missing key password}"
+          : "${LUMAOS_SIGNER_SHA256:?Missing pinned certificate variable}"
+          PIN=$(printf '%s' "$LUMAOS_SIGNER_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          [[ "$PIN" =~ ^[a-f0-9]{64}$ ]]
+          umask 077
+          export LUMAOS_KEYSTORE="$RUNNER_TEMP/lumaos-field.jks"
+          trap 'rm -f "$LUMAOS_KEYSTORE"' EXIT
+          printf '%s' "$LUMAOS_KEYSTORE_BASE64" | base64 -d > "$LUMAOS_KEYSTORE"
+          unset LUMAOS_KEYSTORE_BASE64
+          bash gradlew --no-daemon -PlumaEdition="$EDITION" -PlumaOpenNavigation=true :app:assembleRelease
+          VERSION=$(sed -n "s/^[[:space:]]*versionName '\\([0-9.]*\\)'[[:space:]]*$/\\1/p" app/build.gradle)
+          CODE=$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\)[[:space:]]*$/\1/p' app/build.gradle)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$CODE" =~ ^[1-9][0-9]*$ ]]
+          APK="app/build/outputs/apk/release/LumaOS-$VERSION-$EDITION.apk"
+          test -s "$APK"
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          TOOLS=$(dirname "$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)")
+          CERT=$("$TOOLS/apksigner" verify --verbose --print-certs "$APK")
+          ACTUAL=$(printf '%s\n' "$CERT" | bash scripts/verify-signer.sh "$PIN")
+          [[ "$ACTUAL" == "$PIN" ]]
+          BADGING=$("$TOOLS/aapt" dump badging "$APK")
+          HEADER=$(printf '%s\n' "$BADGING" | sed -n '1p')
+          [[ "$HEADER" == *"name='com.lumaos.launcher'"* && "$HEADER" == *"versionCode='$CODE'"* && "$HEADER" == *"versionName='$VERSION'"* ]]
+          grep -Fx "sdkVersion:'28'" <<< "$BADGING"
+          grep -Fx "targetSdkVersion:'35'" <<< "$BADGING"
+          bash scripts/check-edition-apk.sh "$TOOLS/aapt" "$EDITION" "$APK"
+          (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")") > "$APK.sha256"
+          echo "FIELD_APK=$APK" >> "$GITHUB_ENV"
+          echo "Verified signed $EDITION field APK, version $VERSION (code $CODE). No OTA." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify upgrade path from current signed stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG=$(gh release view --json tagName --jq .tagName)
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          OLD="LumaOS-${TAG#v}.apk"
+          DIR="$RUNNER_TEMP/luma-field-previous"
+          mkdir -p "$DIR"
+          gh release download "$TAG" --pattern "$OLD" --pattern "$OLD.sha256" --dir "$DIR"
+          bash scripts/check-release-checksum.sh "$DIR/$OLD" "$DIR/$OLD.sha256"
+          bash scripts/check-upgrade-apks.sh "$DIR/$OLD" "$FIELD_APK"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LumaOS-open-navigation-field-${{ matrix.edition }}
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+
   signed-release:
     needs: [verify, android-runtime]
-    if: github.repository == '2022Brave/LumaOS' && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'workflow_dispatch' && inputs.navigation_field_test && github.ref == 'refs/heads/feature/fullbleed-native-theme-motion') || (github.event_name == 'workflow_dispatch' && inputs.open_navigation_field_test && github.ref == 'refs/heads/feature/spaces-waterdrop-motion-navigation'))
+    if: github.repository == '2022Brave/LumaOS' && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.navigation_field_test && !inputs.open_navigation_field_test))) || (github.event_name == 'workflow_dispatch' && inputs.navigation_field_test && !inputs.open_navigation_field_test && github.ref == 'refs/heads/feature/fullbleed-native-theme-motion'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:

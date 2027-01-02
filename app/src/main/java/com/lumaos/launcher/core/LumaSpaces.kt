@@ -46,6 +46,17 @@ fun spaceSwipeStep(displacementDp:Float,velocityDpPerSecond:Float):Int{
 fun spaceTarget(index:Int,step:Int,count:Int):Int =
     if(count<=0)0 else (index.coerceIn(0,count-1)+step.coerceIn(-1,1)).coerceIn(0,count-1)
 
+/** Paint-only selector progress. Direct drags are bounded to one page; the pager
+ * remains authoritative for committed selection. No animation when motion is restricted. */
+fun spaceSelectorPosition(page:Int,pagerOffset:Float,dragDp:Float,count:Int,motion:Boolean):Float{
+    if(count<=1)return 0f
+    val index=page.coerceIn(0,count-1).toFloat()
+    if(!motion)return index
+    val delta=if(dragDp.isFinite()&&dragDp!=0f)(-dragDp/48f).coerceIn(-1f,1f)
+        else if(pagerOffset.isFinite())pagerOffset.coerceIn(-1f,1f) else 0f
+    return (index+delta).coerceIn(0f,(count-1).toFloat())
+}
+
 /** One stable primary pane, plus an optional companion. */
 enum class SpaceCompanion(val label:String){ NONE("Full space"), SPEED("Speed"), MEDIA("Music"), VEHICLE("Vehicle"), TRIP("Trip"), CLOCK("Clock"), WEATHER("Weather") }
 enum class SpaceBalance(val label:String){ PRIMARY("Larger primary"), EVEN("Balanced") }

@@ -385,6 +385,19 @@ class MainActivity:ComponentActivity(){
     var localMessage by remember{mutableStateOf<String?>(null)}
     val snackbar=remember{SnackbarHostState()}
     LaunchedEffect(message,localMessage){(message?:localMessage)?.let{snackbar.showSnackbar(it);vm.clearMessage();localMessage=null}}
+    // An active route may finish while another Space/app is visible. Surface the
+    // terminal event on return, instead of silently removing its guidance band.
+    var shownOpenTerminal by rememberSaveable{mutableStateOf<String?>(null)}
+    LaunchedEffect(openGuidance.terminalEvent,lifecycle){
+        if(BuildConfig.OPEN_NAVIGATION_FIELD) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            val event=openGuidance.terminalEvent
+            val notice=openGuidance.terminalMessage()
+            if(event!=null&&notice!=null&&event!=shownOpenTerminal){
+                snackbar.showSnackbar(notice,withDismissAction=true,duration=SnackbarDuration.Long)
+                shownOpenTerminal=event
+            }
+        }
+    }
     val chromeLevel=continuityChromeLevel(page,motionBudget,device)
     val rotationProgress=rememberOrientationProgress(motionBudget.copy(level=chromeLevel))
     val pageState=rememberSaveableStateHolder()

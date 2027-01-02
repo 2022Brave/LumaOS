@@ -34,6 +34,23 @@ class OpenNavigationPolicyTest{
         assertFalse(openRerouteAllowed(60_000,0,100f,true))
         assertFalse(openRerouteAllowed(0,20_000,100f,false))
     }
+    @Test fun terminalEventsAreDistinctAndNeverActive(){
+        try{
+            OpenGuidanceBridge.publish(OpenGuidanceSnapshot(OpenGuidancePhase.ARRIVED))
+            val a=OpenGuidanceBridge.state.value
+            assertEquals("Arrived",a.terminalMessage())
+            assertNotNull(a.terminalEvent)
+            assertFalse(a.active)
+            OpenGuidanceBridge.publish(OpenGuidanceSnapshot(OpenGuidancePhase.FAILED))
+            val b=OpenGuidanceBridge.state.value
+            assertNotEquals(a.terminalEvent,b.terminalEvent)
+            assertNotNull(b.terminalMessage())
+            assertFalse(b.active)
+            OpenGuidanceBridge.publish(OpenGuidanceSnapshot(OpenGuidancePhase.GPS_WAIT))
+            assertNull(OpenGuidanceBridge.state.value.terminalEvent)
+            assertNull(OpenGuidanceBridge.state.value.terminalMessage())
+        }finally{OpenGuidanceBridge.publish(OpenGuidanceSnapshot())}
+    }
     @Test fun activeDoesNotImplyReliableInstructions(){
         val snapshot=OpenGuidanceSnapshot(OpenGuidancePhase.GUIDING,instruction="Turn left",fixDeadlineElapsedMs=1000L)
         assertTrue(snapshot.active)

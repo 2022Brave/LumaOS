@@ -47,3 +47,6 @@ Water Drop uses neutral optical materials; palette is an accent, not a tinted sh
 
 ## F2: Parked Spaces workspace
 Provide a measured schematic preview, separate Order/Layout inspector and permanent Save/Cancel/Reset. Actual map and media content are never duplicated or rasterized into editor previews. Present requested size and effective split; compact fallback is explicit. A handle and accessible arrows arrange Spaces, with no committed state during manipulation. Compact split readouts favor real metrics over repeated decoration.
+
+## F5: Space companion identity and optical scope
+Use a continuous receiver instrument plane for Retro, asymmetric solid tonal panel for Expressive, and centered optical companion readouts for Water Drop. The latter may sample only the app-owned ambient field within its separate pane; no capture of the neighboring map or foreground content. Media controls retain actual source and playback actions. Readouts use tabular numerals and explicit unavailable data. The position rail replaces the previous numeric page counter, with accessible position semantics.

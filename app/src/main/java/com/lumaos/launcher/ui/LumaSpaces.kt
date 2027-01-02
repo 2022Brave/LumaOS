@@ -1,6 +1,11 @@
 package com.lumaos.launcher.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -135,7 +140,22 @@ import java.util.Locale
                             style=MaterialTheme.typography.titleMedium,maxLines=if(narrow)2 else 1,
                             textAlign=TextAlign.Center,overflow=TextOverflow.Ellipsis,color=scheme.onSurface,
                             modifier=Modifier.testTag("space-title-${selected.name}").padding(horizontal=4.dp))
-                        Text("${pager.currentPage+1} / ${order.size}",style=MaterialTheme.typography.labelSmall,color=scheme.onSurfaceVariant)
+                        // One paint-only position rail, not another swipe target. Raw drag follows the
+                        // finger; map/driver state and actual page selection remain untouched.
+                        Box(Modifier.padding(top=5.dp).width(64.dp).height(6.dp)
+                            .semantics{stateDescription="Space ${pager.currentPage+1} of ${order.size}"}
+                            .testTag("space-position-rail").drawBehind{
+                                val count=order.size.coerceAtLeast(1)
+                                val progress=spaceSelectorPosition(pager.currentPage,pager.currentPageOffsetFraction,
+                                    drag,count,animate&&!editBlocked)
+                                val segment=size.width/count
+                                val rtl=direction<0f
+                                val pos=if(rtl)(count-1)-progress else progress
+                                val radius=if(theme==ShellStyle.RETRO)0f else size.height/2f
+                                drawRoundRect(scheme.onSurfaceVariant.copy(alpha=.24f),cornerRadius=CornerRadius(radius))
+                                drawRoundRect(scheme.primary,topLeft=Offset(segment*pos,0f),
+                                    size=Size(segment,size.height),cornerRadius=CornerRadius(radius))
+                            })
                     }
                     IconButton(onClick={go(targetPage()+1)},enabled=targetPage()<order.lastIndex,
                         modifier=Modifier.size(48.dp).testTag("space-next").semantics{contentDescription="Next space"}){Text("›",style=MaterialTheme.typography.headlineMedium)}
@@ -233,14 +253,17 @@ import java.util.Locale
 
 @Composable internal fun SpaceCompanionPanel(companion:SpaceCompanion,speed:Double?,media:MediaSnapshot,
     rpm:Double?,coolant:Double?,tripKm:Double?,weather:String?=null,onMusic:()->Unit){
-    LumaSurface(Modifier.fillMaxSize().padding(4.dp),useOptics=false){
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement=Arrangement.spacedBy(12.dp,Alignment.CenterVertically)){
+    val theme=LocalShellStyle.current
+    val scheme=MaterialTheme.colorScheme
+    val stage:@Composable ()->Unit={
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(
+            horizontal=if(theme==ShellStyle.RETRO)12.dp else 16.dp,vertical=16.dp),
+            verticalArrangement=Arrangement.spacedBy(if(theme==ShellStyle.RETRO)16.dp else 12.dp,Alignment.CenterVertically),
+            horizontalAlignment=if(theme==ShellStyle.GLASS&&companion!=SpaceCompanion.MEDIA)Alignment.CenterHorizontally else Alignment.Start){
             when(companion){
                 SpaceCompanion.NONE->Unit
                 SpaceCompanion.SPEED->{
-                    Text(speed?.takeIf{it.isFinite()&&it>=0}?.roundToInt()?.toString()?:"—",style=MaterialTheme.typography.displayLarge)
-                    Text("km/h",style=MaterialTheme.typography.titleMedium)
+                    CompanionReading(speed?.takeIf{it.isFinite()&&it>=0}?.roundToInt()?.toString()?:"—","km/h",hero=true)
                 }
                 SpaceCompanion.MEDIA->{
                     if(media.packageName==null){
@@ -254,10 +277,11 @@ import java.util.Locale
                     if(media.packageName!=null)LumaAction("Open player",onMusic,Modifier.fillMaxWidth())
                 }
                 SpaceCompanion.VEHICLE->{
-                    V4Metric(rpm?.roundToInt()?.let{"$it rpm"}?:"—","Engine speed")
-                    V4Metric(coolant?.roundToInt()?.let{"$it °C"}?:"—","Coolant")
+                    CompanionReading(rpm?.takeIf{it.isFinite()&&it>=0}?.roundToInt()?.let{"$it rpm"}?:"—","Engine speed")
+                    if(theme==ShellStyle.RETRO)HorizontalDivider(color=scheme.onSurfaceVariant.copy(alpha=.3f))
+                    CompanionReading(coolant?.takeIf{it.isFinite()}?.roundToInt()?.let{"$it °C"}?:"—","Coolant")
                 }
-                SpaceCompanion.TRIP->V4Metric(tripKm?.let{String.format(Locale.getDefault(),"%.1f km",it)}?:"—","Last GPS trip")
+                SpaceCompanion.TRIP->CompanionReading(tripKm?.takeIf{it.isFinite()&&it>=0}?.let{String.format(Locale.getDefault(),"%.1f km",it)}?:"—","Last GPS trip",hero=true)
                 SpaceCompanion.WEATHER->{
                     Text(weather?.takeIf{it.isNotBlank()}?:"—",style=MaterialTheme.typography.headlineMedium,maxLines=3,overflow=TextOverflow.Ellipsis)
                     Text(if(weather.isNullOrBlank())"Weather unavailable" else "Online weather",style=MaterialTheme.typography.bodyMedium)
@@ -275,13 +299,43 @@ import java.util.Locale
                         }
                     }
                     val date=java.util.Date(now)
-                    Text(android.text.format.DateFormat.getTimeFormat(context).format(date),
-                        style=MaterialTheme.typography.displaySmall,modifier=Modifier.testTag("space-clock-time"))
-                    Text(android.text.format.DateFormat.getMediumDateFormat(context).format(date),
-                        style=MaterialTheme.typography.titleMedium)
+                    CompanionReading(android.text.format.DateFormat.getTimeFormat(context).format(date),
+                        android.text.format.DateFormat.getMediumDateFormat(context).format(date),hero=true,
+                        valueModifier=Modifier.testTag("space-clock-time"))
                 }
             }
         }
+    }
+    val frame=Modifier.fillMaxSize().testTag("space-companion-material-${theme.name}")
+    when(theme){
+        // Integrated receiver plane. Functional instrument line, no floating card border.
+        ShellStyle.RETRO->Box(frame.background(scheme.background).drawBehind{
+            val x=if(layoutDirection==LayoutDirection.Rtl)size.width-1.dp.toPx() else 1.dp.toPx()
+            drawLine(scheme.primary.copy(alpha=.48f),Offset(x,0f),Offset(x,size.height),1.dp.toPx())
+        }){stage()}
+        // Asymmetric solid tonal panel; content aligned to the action/instrument edge.
+        ShellStyle.EXPRESSIVE->LumaSurface(frame.padding(4.dp),
+            shape=RoundedCornerShape(topStart=32.dp,topEnd=12.dp,bottomStart=12.dp,bottomEnd=32.dp),useOptics=false){stage()}
+        // The companion occupies its own pane on the app-owned Spaces backdrop. Never
+        // capture adjacent map/foreground text; quality policy supplies static fallback.
+        ShellStyle.GLASS->LumaSurface(frame.padding(4.dp),shape=RoundedCornerShape(28.dp),useOptics=true){stage()}
+    }
+}
+
+/** Instrument values update immediately; theme changes alter placement and hierarchy. */
+@Composable private fun CompanionReading(value:String,label:String,hero:Boolean=false,valueModifier:Modifier=Modifier){
+    val theme=LocalShellStyle.current
+    val c=MaterialTheme.colorScheme
+    val valueStyle=(if(hero)MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium)
+        .copy(fontFeatureSettings="tnum")
+    val labelStyle=MaterialTheme.typography.bodyMedium
+    val align=if(theme==ShellStyle.GLASS)TextAlign.Center else TextAlign.Start
+    Column(Modifier.fillMaxWidth(),horizontalAlignment=if(theme==ShellStyle.GLASS)Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement=Arrangement.spacedBy(if(theme==ShellStyle.RETRO)4.dp else 6.dp)){
+        if(theme==ShellStyle.RETRO)Text(label,style=labelStyle,color=c.onSurfaceVariant)
+        Text(value,modifier=valueModifier,style=valueStyle,color=if(theme==ShellStyle.RETRO)c.primary else c.onSurface,
+            textAlign=align)
+        if(theme!=ShellStyle.RETRO)Text(label,style=labelStyle,color=c.onSurfaceVariant,textAlign=align)
     }
 }
 

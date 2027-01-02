@@ -39,12 +39,18 @@ internal data class OpenGuidanceSnapshot(
     val voiceAvailable:Boolean=false,
     val status:String?=null,
     val direction:OpenManeuverDirection=OpenManeuverDirection.UNKNOWN,
-    val fixDeadlineElapsedMs:Long=0L
+    val fixDeadlineElapsedMs:Long=0L,
+    val terminalEvent:String?=null
 ){
     val active:Boolean get()=phase in setOf(OpenGuidancePhase.STARTING,OpenGuidancePhase.GUIDING,
         OpenGuidancePhase.GPS_WAIT,OpenGuidancePhase.OFF_ROUTE,OpenGuidancePhase.REROUTING)
     val trusted:Boolean get()=phase==OpenGuidancePhase.GUIDING
     fun trustedAt(now:Long)=trusted&&fixDeadlineElapsedMs>0&&now in 0..fixDeadlineElapsedMs
+    fun terminalMessage():String?=when(phase){
+        OpenGuidancePhase.ARRIVED->status?.takeIf{it.isNotBlank()}?:"Arrived"
+        OpenGuidancePhase.FAILED->status?.takeIf{it.isNotBlank()}?:"Guidance ended. Preview a new route."
+        else->null
+    }
 }
 
 /** Only provider-reported modifiers, not inferred turn text or synthetic arrows. */
@@ -79,5 +85,10 @@ internal fun openDirectionSymbol(direction:OpenManeuverDirection):String?=when(d
 internal object OpenGuidanceBridge{
     private val mutable=kotlinx.coroutines.flow.MutableStateFlow(OpenGuidanceSnapshot())
     val state:kotlinx.coroutines.flow.StateFlow<OpenGuidanceSnapshot> = mutable
-    fun publish(snapshot:OpenGuidanceSnapshot){mutable.value=snapshot}
+    fun publish(snapshot:OpenGuidanceSnapshot){
+        // Ephemeral token identifies a terminal event even across recreation or consecutive
+        // failed trips. No trip/destination identifiers or persistent history.
+        mutable.value=if(snapshot.terminalMessage()!=null)
+            snapshot.copy(terminalEvent=java.util.UUID.randomUUID().toString()) else snapshot.copy(terminalEvent=null)
+    }
 }
