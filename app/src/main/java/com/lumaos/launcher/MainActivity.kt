@@ -196,6 +196,9 @@ class MainActivity:ComponentActivity(){
     val defaultPalette=legacy.getInt("luma_palette",0).takeIf{it>0}?.minus(1)?:defaultPalettes[make]
     var palette by remember{mutableIntStateOf(prefs.getInt("palette",defaultPalette).coerceIn(palettes.indices))}
     var page by rememberSaveable{mutableStateOf(if(activity.intent?.getBooleanExtra("open_phone_link",false)==true)"Phone" else "Home")}
+    // Shared navigation-result and dock callbacks need the controls state before registration.
+    var immersive by remember{mutableStateOf(false)}
+    var revealEpoch by remember{mutableIntStateOf(0)}
     LaunchedEffect(activity.destinationRequest){activity.destinationRequest?.let{page=it;activity.destinationRequest=null}}
     var modernShell by remember{mutableStateOf(!prefs.getBoolean("legacy_shell",false))}
     var shellStyle by remember{mutableStateOf(if(modernShell&&!prefs.getBoolean("v4_design_selected",false))ShellStyle.EXPRESSIVE else ShellStyle.entries.firstOrNull{it.name==prefs.getString("shell_style",null)}?:ShellStyle.EXPRESSIVE)}
@@ -393,7 +396,7 @@ class MainActivity:ComponentActivity(){
     val guidanceLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
         guidanceLaunchInFlight=false
         if(result.resultCode==android.app.Activity.RESULT_OK&&result.data?.getBooleanExtra("open_spaces",false)==true){
-            immersive=false;page="Spaces"
+            immersive=false;revealEpoch++;page="Spaces"
         }
     }
     fun launchGoogleGuidance(intent:Intent):Boolean{
@@ -474,10 +477,8 @@ class MainActivity:ComponentActivity(){
         ProviderMap(baseMaps,live.valid.value,route.route,m,progress=route.progress,onPin=mapPin,destinationReview=reviewForMap,unavailableUiOwnedByOverlay=unavailableUiOwned)
     }}
     val immersiveEligible=autoImmersive&&!accessibleTouch&&immersivePage(page)&&!editCockpit&&!resizeCockpit&&!showStartup&&!showPit&&target==null&&preview==null&&visibleReview==null&&saving==null&&editing==null&&deleting==null
-    var immersive by remember{mutableStateOf(false)}
     // Reset synchronously only on actual page/eligibility changes, never on touch or GPS updates.
     var expandedMap by remember(page,immersiveEligible){mutableStateOf(false)}
-    var revealEpoch by remember{mutableIntStateOf(0)}
     val fullScreen=immersive&&immersiveEligible
     val overlayMap=immersiveEligible&&immersiveOverlayPage(page)&&expandedMap
     // Leaf observer prevents touchEpoch/touchInProgress from recomposing LumaApp, Settings or Map.
