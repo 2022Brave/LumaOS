@@ -19,3 +19,14 @@ data class GoogleJourneyMetrics private constructor(val meters:Int,val seconds:I
             if(meters>=0&&seconds>=0&&seconds<=7*24*60*60)GoogleJourneyMetrics(meters,seconds,observedAtWallMs)else null
     }
 }
+
+/** Monotonic SDK fix age; cached, future or out-of-order fixes never renew freshness. */
+internal class GoogleLocationFreshness {
+    private var lastFixNanos:Long?=null
+    fun observe(fixNanos:Long,nowNanos:Long):Boolean {
+        if(fixNanos>0 && fixNanos<=nowNanos && fixNanos>(lastFixNanos?:0L))lastFixNanos=fixNanos
+        return isRecent(nowNanos)
+    }
+    fun isRecent(nowNanos:Long):Boolean=lastFixNanos?.let{nowNanos>=it && nowNanos-it<=10_000_000_000L}?:false
+    fun reset(){lastFixNanos=null}
+}

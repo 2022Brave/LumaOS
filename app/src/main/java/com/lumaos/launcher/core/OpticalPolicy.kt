@@ -36,7 +36,9 @@ fun glassEdgeGeometry(width:Float,height:Float,radius:Float,bandLimit:Float):Gla
 
 /** Transmission is allowed only over the application's own contrast-controlled stage.
  * The map and unknown surfaces retain a more opaque legible scrim. */
-fun crystalPanelOpacity(configured:Float,ownedBackground:Boolean,dark:Boolean):Float{
+fun crystalPanelOpacity(configured:Float,ownedBackground:Boolean,dark:Boolean,modal:Boolean=false):Float{
+    // A modal has interactive text over another interactive surface. Suppress bleed-through.
+    if(modal)return if(dark).98f else .99f
     val safe=configured.takeIf{it.isFinite()}?.coerceIn(.78f,.95f)?:.84f
     if(!ownedBackground)return safe.coerceAtLeast(if(dark).86f else .90f)
     val relative=(safe-.78f)/.17f

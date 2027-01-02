@@ -24,3 +24,6 @@ Safe instrument surfaces may follow the native horizontal pager drag and use the
 
 ## F2: Direct parked Spaces manipulation
 Keep source slot during a dedicated handle drag, paint the ghost at raw pointer offset and mark the nearest visible target. Native lazy placement settles other rows after draft drop; the dropped row snaps to the accepted target, no effect on live navigation. Cancellation leaves the draft order unchanged. Native slider follows direct input and updates only schematic geometry; actual layout is applied once on Save. Lite/reduced-motion use existing snap policy. No gesture auto-scroll or additional animation engine.
+
+## F5: Space position feedback
+One bounded paint-only position rail follows the dedicated selector drag (normalized dp), then follows the actual native pager position. Clamp to enabled endpoints and at most one adjacent page during a direct selector drag. Mirror for RTL. Do not move the actual selector title, map, media controls, touch targets or committed selection. Lite/reduced-motion/driving paths use committed index only. No additional frame loop or animation dependency.

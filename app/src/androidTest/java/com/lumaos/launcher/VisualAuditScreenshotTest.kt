@@ -57,7 +57,12 @@ class VisualAuditScreenshotTest {
     }
 
     private fun applyStyle(style: String, mode: String = "DARK") {
-        prefs.edit()
+        val editor=prefs.edit()
+        for(profile in listOf("spaces_portrait_v1","spaces_landscape_v1")){
+            editor.remove(profile+"_grids_v2")
+            for(slot in 1..3)editor.remove(profile+"_profile_"+slot+"_v1")
+        }
+        editor
             .putBoolean("startup_animation", false)
             .putBoolean("immersive_restored_208", true)
             .putBoolean("auto_immersive", false)
@@ -119,7 +124,7 @@ class VisualAuditScreenshotTest {
         check(retry.right<=gauge.left||gauge.right<=retry.left||retry.bottom<=gauge.top||gauge.bottom<=retry.top){"Map retry must not overlap speed"}
     }
 
-    private fun assertCustomSpaceLayout(space:String){
+    private fun assertCustomSpaceLayout(space:String,style:String,reverse:Boolean=false){
         val panel=hasAnyAncestor(hasTestTag("space-panel-$space"))
         val primary=compose.onNode(hasTestTag("space-primary-pane") and panel).assertIsDisplayed()
         val companion=compose.onNode(hasTestTag("space-companion-pane") and panel)
@@ -129,7 +134,9 @@ class VisualAuditScreenshotTest {
             compose.onNode(hasTestTag("space-split-HORIZONTAL") and panel).assertIsDisplayed()
             val left=primary.fetchSemanticsNode().boundsInRoot
             val right=companion.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            check(left.right<=right.left&&left.width>0&&right.width>0){"Space panes must be separate and visible"}
+            compose.onNode(hasTestTag("space-companion-material-$style") and panel).assertIsDisplayed()
+            compose.onNodeWithTag("space-position-rail").assertIsDisplayed()
+            check((if(reverse)right.right<=left.left else left.right<=right.left)&&left.width>0&&right.width>0){"Space panes must be separate and in requested order"}
         }else{
             // The API 30/35 fixtures are 320x640 dp: deliberately too narrow for a split.
             compose.onNode(hasTestTag("space-split-FULL") and panel).assertIsDisplayed()
@@ -249,6 +256,53 @@ class VisualAuditScreenshotTest {
         check(prefs.getString("spaces_landscape_v1_order",null)==null){"Drag must not commit preferences"}
     }
 
+    @Test fun captureSpaceProfiles(){
+        applyStyle("EXPRESSIVE")
+        val key=if(Build.VERSION.SDK_INT==28)"spaces_landscape_v1" else "spaces_portrait_v1"
+        val slot=key+"_profile_1_v1"
+        // Standalone custom canvas data must be included in a named cockpit.
+        val grid="COCKPIT~SPEED:0:0:2:4;MEDIA:2:0:2:4"
+        prefs.edit().putString(key+"_grids_v2",grid).commit()
+        fun showProfiles(){
+            openSpaceEditor()
+            compose.onNodeWithTag("space-editor-profiles").performClick()
+        }
+        fun choose(tag:String){
+            compose.onNodeWithTag("space-profile-inspector").performScrollToNode(hasTestTag(tag))
+            compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            orient(scenario)
+            compose.onNodeWithTag("home-Spaces").performClick()
+            showProfiles()
+            choose("space-profile-store-1")
+            choose("space-preset-INSTRUMENTS")
+            snap("spaces_profiles_draft")
+            compose.onNodeWithTag("space-cancel").performClick()
+            compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
+            check(prefs.getString(slot,null)==null)
+            check(prefs.getString(key+"_grids_v2",null)==grid)
+            showProfiles()
+            choose("space-profile-store-1")
+            choose("space-preset-INSTRUMENTS")
+            compose.onNodeWithTag("space-save").performClick()
+            compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
+            check(prefs.getString(key+"_order",null)?.startsWith("COCKPIT,")==true)
+            check(prefs.getString(key+"_grids_v2",null)=="")
+            check(prefs.getString(slot,null)?.contains(grid)==true)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            orient(scenario)
+            compose.onNodeWithTag("home-Spaces").performClick()
+            compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
+            showProfiles()
+            choose("space-profile-load-1")
+            compose.onNodeWithTag("space-save").performClick()
+            compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
+            check(prefs.getString(key+"_grids_v2",null)==grid)
+        }
+    }
+
     @Test fun captureCustomSpaces(){
         for(style in listOf("EXPRESSIVE","RETRO","GLASS")){
             applyStyle(style)
@@ -260,7 +314,7 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("home-screen").assertIsDisplayed()
                 compose.onNodeWithTag("home-Spaces").assertIsDisplayed().performClick()
                 compose.onNodeWithTag("space-title-NAVIGATION").assertIsDisplayed()
-                assertCustomSpaceLayout("NAVIGATION")
+                assertCustomSpaceLayout("NAVIGATION",style)
                 compose.onNodeWithTag("drive-status-bar").assertIsDisplayed()
                 assertMapFallback()
                 snap("spaces_navigation_custom_$style")
@@ -307,18 +361,24 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("space-layout-size").assertIsDisplayed().performSemanticsAction(SemanticsActions.SetProgress){
                     check(it(70f)){"Resize action not handled"}
                 }
+                compose.onNodeWithTag("space-layout-inspector").performScrollToNode(hasTestTag("space-layout-companion-first"))
+                compose.onNodeWithTag("space-layout-companion-first").assertIsDisplayed().performClick()
                 snap("spaces_editor_layout_$style")
                 compose.onNodeWithTag("space-save").performClick()
                 compose.onNodeWithTag("space-editor").assertDoesNotExist()
                 val key=if(Build.VERSION.SDK_INT==28)"spaces_landscape_v1_layouts" else "spaces_portrait_v1_layouts"
-                check(prefs.getString(key,null)?.contains("NAVIGATION:MEDIA:EVEN:70")==true){"Explicit Save must persist custom ratio"}
-                assertCustomSpaceLayout("NAVIGATION")
+                check(prefs.getString(key,null)?.contains("NAVIGATION:MEDIA:EVEN:70:COMPANION_FIRST")==true){"Explicit Save must persist ratio and placement"}
+                assertCustomSpaceLayout("NAVIGATION",style,reverse=true)
                 assertMapFallback()
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-COCKPIT").assertIsDisplayed()
                 compose.onNodeWithTag("space-next").performClick()
                 compose.onNodeWithTag("space-title-ROAD").assertIsDisplayed()
-                assertCustomSpaceLayout("ROAD")
+                assertCustomSpaceLayout("ROAD",style)
+                if(Build.VERSION.SDK_INT==28){
+                    compose.onNodeWithText("Observed crawling").assertIsDisplayed()
+                    compose.onNodeWithText("Motion sample coverage").assertIsDisplayed()
+                }
                 snap("spaces_road_custom_$style")
             }
         }

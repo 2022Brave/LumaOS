@@ -26,6 +26,15 @@ class LumaSpacesTest {
         assertEquals(0,spaceSwipeStep(4f,2000f))
         assertEquals(0,spaceSwipeStep(Float.NaN,900f))
     }
+    @Test fun positionRailTracksRawDragWithoutMovingSelectionOrWrapping(){
+        assertEquals(2.5f,spaceSelectorPosition(2,0f,-24f,6,true),.001f)
+        assertEquals(1.75f,spaceSelectorPosition(2,-.25f,0f,6,true),.001f)
+        assertEquals(2f,spaceSelectorPosition(2,.5f,-24f,6,false),.001f)
+        assertEquals(0f,spaceSelectorPosition(0,0f,100f,6,true),.001f)
+        assertEquals(5f,spaceSelectorPosition(5,0f,-100f,6,true),.001f)
+        assertEquals(2f,spaceSelectorPosition(2,Float.NaN,Float.NaN,6,true),.001f)
+        assertEquals(0f,spaceSelectorPosition(0,0f,-100f,1,true),.001f)
+    }
     @Test fun snappingNeverWrapsOrEscapesEnabledOrder(){
         assertEquals(0,spaceTarget(0,-1,5))
         assertEquals(4,spaceTarget(4,1,5))
@@ -95,5 +104,24 @@ class LumaSpacesTest {
         assertEquals(order.toSet(),moved.toSet())
         assertEquals(order,moveSpaceTo(order,LumaSpace.ROAD,LumaSpace.ROAD))
         assertEquals(order,moveSpaceTo(order,LumaSpace.NAVIGATION,LumaSpace.NAVIGATION))
+    }
+    @Test fun reversedPlacementAndClockRoundTripWithoutChangingOldEncoding(){
+        val old=SpaceLayoutPreference(SpaceCompanion.MEDIA,SpaceBalance.EVEN,70)
+        assertEquals("NAVIGATION:MEDIA:EVEN:70",encodeSpaceLayouts(mapOf(LumaSpace.NAVIGATION to old)))
+        val reverse=SpaceLayoutPreference(SpaceCompanion.CLOCK,SpaceBalance.PRIMARY,null,SpacePlacement.COMPANION_FIRST)
+        assertEquals(reverse,restoreSpaceLayouts(encodeSpaceLayouts(mapOf(LumaSpace.NAVIGATION to reverse)))[LumaSpace.NAVIGATION])
+        val sized=reverse.copy(primaryPercent=70)
+        assertEquals(sized,restoreSpaceLayouts(encodeSpaceLayouts(mapOf(LumaSpace.NAVIGATION to sized)))[LumaSpace.NAVIGATION])
+        assertTrue(restoreSpaceLayouts("NAVIGATION:CLOCK:EVEN:AUTO:INVALID").isEmpty())
+        assertTrue(restoreSpaceLayouts("NAVIGATION:CLOCK:EVEN:AUTO").isEmpty())
+        assertNull(resolveSpaceSplit(LumaSpace.NAVIGATION,reverse,800f,400f,1f,true))
+    }
+    @Test fun motionNeverTraversesNativeMapOrIgnoresBudget(){
+        val order=listOf(LumaSpace.COCKPIT,LumaSpace.NAVIGATION,LumaSpace.ROAD,LumaSpace.MUSIC)
+        assertFalse(spacePageAnimationAllowed(order,0,3,true))
+        assertFalse(spacePageAnimationAllowed(order,1,2,true))
+        assertTrue(spacePageAnimationAllowed(order,2,3,true))
+        assertFalse(spacePageAnimationAllowed(order,2,3,false))
+        assertFalse(spacePageAnimationAllowed(order,-1,2,true))
     }
 }

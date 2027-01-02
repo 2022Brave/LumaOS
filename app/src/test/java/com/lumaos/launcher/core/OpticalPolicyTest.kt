@@ -22,4 +22,11 @@ class OpticalPolicyTest{
         assertFalse(artworkRefractionAllowed(35,3,3000,100,true))
     }
     @Test fun flatAndPerspectiveCamera(){assertEquals(0.0,preferredMapTilt(false),0.0);assertEquals(45.0,preferredMapTilt(true),0.0)}
+    @Test fun crystalTransmissionStaysOnOwnedBackgroundAndModalTextIsIsolated(){
+        assertTrue(crystalPanelOpacity(.84f,true,true)<.5f)
+        assertTrue(crystalPanelOpacity(.84f,false,true)>=.86f)
+        assertTrue(crystalPanelOpacity(.78f,false,false)>=.90f)
+        assertEquals(.98f,crystalPanelOpacity(.78f,true,true,true),.001f)
+        assertEquals(.99f,crystalPanelOpacity(Float.NaN,false,false,true),.001f)
+    }
 }
