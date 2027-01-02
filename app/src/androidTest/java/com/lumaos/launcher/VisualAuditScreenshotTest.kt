@@ -269,6 +269,25 @@ class VisualAuditScreenshotTest {
                 compose.onNodeWithTag("space-editor").assertDoesNotExist()
                 openSpaceEditor()
                 if(Build.VERSION.SDK_INT==28){
+                    // Cancel must restore the original order, while a second drag and
+                    // explicit Save must survive closing and reopening the workspace.
+                    assertDragState("NAVIGATION","Position 1 of 6")
+                    assertDragState("COCKPIT","Position 2 of 6")
+                    dragCockpitBeforeNavigation(style)
+                    compose.onNodeWithTag("space-save").performClick()
+                    compose.onNodeWithTag("space-editor").assertDoesNotExist()
+                    val saved=prefs.getString("spaces_landscape_v1_order",null)
+                    check(saved?.split(",")?.take(2)==listOf("COCKPIT","NAVIGATION")){
+                        "Explicit Save must persist the dragged order: $saved"
+                    }
+                    openSpaceEditor()
+                    assertDragState("COCKPIT","Position 1 of 6")
+                    assertDragState("NAVIGATION","Position 2 of 6")
+                    // Restore defaults so the remaining navigation/layout audit is independent.
+                    compose.onNodeWithText("Reset").performClick()
+                    compose.onNodeWithTag("space-save").performClick()
+                    compose.onNodeWithTag("space-editor").assertDoesNotExist()
+                    openSpaceEditor()
                     assertDragState("NAVIGATION","Position 1 of 6")
                     assertDragState("COCKPIT","Position 2 of 6")
                 }
